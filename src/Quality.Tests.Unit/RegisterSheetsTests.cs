@@ -539,12 +539,39 @@ public sealed class RegisterSheetsTests
     public void B10_H5_a_percentage_heading_merged_over_a_counted_column_names_its_figure()
     {
         var pct = CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Rejection % of production\""), ("Q40", ""), ("MERGE", "P40:R40"), ("P41", "23")));
-        Assert.Equal("Rej. Trends!P41", Assert.Single(pct.Controls).Where);
+        Assert.Contains(pct.Controls, c => c.Where == "Rej. Trends!P41");
         Assert.False(pct.AllAgree);
         // the same words on P alone (not merged) are calculated, as before
         Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Rejection % of production\""), ("P41", "0.05"))).AllAgree);
         // the B9 M5 merge over O40:P40 stays quiet
         Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
+    }
+
+    /// <summary>B11 (Astra H5): the heading of a counted column is checked too. With "Rejection % of production" merged over P40:R40,
+    /// P41 blank and the export's own warm-up 4 left in R41, the reader no longer gives an all-clear: R41 is named with the heading
+    /// and its merge. A calculated heading typed over a counted column alone is named the same way; the dispatch merge O40:P40 and the
+    /// export's own headings stay quiet.</summary>
+    [Fact]
+    public void B11_H5_a_counted_column_under_a_percentage_heading_is_named()
+    {
+        var export = Export();
+        var r41 = ReadBack(export).Days.Single(d => d.Date == D1).WarmUp;
+        Assert.Equal(4, r41);   // the synthetic export's own warm-up figure on day 1
+        var merged = CompareWith(Patch(export, DprSheets.Trends, ("P40", "\"Rejection % of production\""), ("Q40", ""), ("MERGE", "P40:R40")));
+        Assert.False(merged.AllAgree);
+        var c = Assert.Single(merged.Controls, x => x.Where == "Rej. Trends!R41");
+        Assert.Equal(DprControl.Fails, c.Kind);
+        Assert.Contains("merged P40:R40", c.What);
+        Assert.Contains("Rejection % of production", c.What);
+        Assert.Equal("4", c.Recorded);
+        Assert.DoesNotContain(merged.Controls, x => x.Where == "Rej. Trends!P41");
+        // a calculated heading over a counted column alone (no merge)
+        var typed = CompareWith(Patch(export, DprSheets.Trends, ("R40", "\"Rate\"")));
+        Assert.False(typed.AllAgree);
+        Assert.Contains(typed.Controls, x => x.Where == "Rej. Trends!R41" && !x.What.Contains("merged"));
+        // controls: the export's own headings, and the dispatch merge, still agree
+        Assert.True(CompareWith(export).AllAgree);
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
     }
 
     /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not

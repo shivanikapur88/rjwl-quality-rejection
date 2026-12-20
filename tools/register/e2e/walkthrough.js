@@ -59,6 +59,8 @@ async function signOut(page) {
 async function settle(page) { await page.waitForLoadState('networkidle').catch(() => { }); await page.waitForTimeout(150); }
 const text = page => page.evaluate(() => document.getElementById('app').innerText);
 
+// B11: a value that reaches the screen as "null", "undefined" or "NaN" (a DOM append of a missing note) is named here
+const strays = [];
 async function shot(page, name, view, desc) {
   const prev = page.viewportSize();
   const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
@@ -67,6 +69,8 @@ async function shot(page, name, view, desc) {
   await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; window.scrollTo(0, 0); });
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
   shots.push({ file, view: VIEW_NAME[view], desc });
+  const stray = await page.evaluate(() => document.body.innerText.split('\n').map(s => s.trim()).filter(s => /^(null|undefined|NaN|\[object Object\])$/.test(s)));
+  if (stray.length) strays.push(`${file}: ${stray.join(', ')}`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (view === 'phone' || view === 'tablet') check(`layout: ${name} fits the ${VIEW_NAME[view]} without sideways scrolling`, overflow <= 0, overflow > 0 ? `${overflow}px too wide` : '');
   if (change) { await page.setViewportSize(prev); await page.waitForTimeout(100); }
@@ -1707,7 +1711,7 @@ async function main() {
     await na.locator('input[name=quantity]').fill('12'); await save(na); await sent(na);
     await na.unroute('**/api/register/submissions');
     const chain = rem(await gdcC(), 'SYN-B10-CHAIN'), sentBody = bodies.find(b => b.payload && b.payload.remarks === 'SYN-B10-CHAIN') || {};
-    const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: 10 });
+    const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: 11 });
     check('B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected',
       rx.status === 200 && ry.status === 200 && chain.length === 1 && cur(chain[0].submission).quantity === 12 && sentBody.replacesSubmissionId === X && sentBody.replacesAttemptId === Y && second.status === 409 && second.body.code === 'already_corrected',
       `original ${X}, attempt ${Y}, sent ${sentBody.submissionId} (replaces ${sentBody.replacesSubmissionId}, attempt ${sentBody.replacesAttemptId}); server rows ${chain.map(v => v.submission.submissionId).join(',')}; second correction ${second.status} ${second.body && second.body.code}`);
@@ -1741,7 +1745,7 @@ async function main() {
     const notSavedAfter = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
     await shot(nc, '57_b10_h3_form_after_handover_not_saved', 'tablet', 'B10 (Astra H3, trial T29): this reject form was open in another tab when the operator handed over the shift. Its Save now stores nothing ("You handed over this shift at this station"); the values stay on the screen.');
     // the server refuses a punch of that stint after the handover as well (a tablet that never saw the Close)
-    const late = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B10-LATEPOST' }), app: 10 });
+    const late = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B10-LATEPOST' }), app: 11 });
     const lateRows = rem(await gdcC(), 'SYN-B10-LATEPOST').length, openRows = rem(await gdcC(), 'SYN-B10-OPENFORM').length;
     await na.unroute('**/api/register/shifts/close'); await nb.unroute('**/api/register/shifts/close');
     check('B10 H2 (T28): two Closes at once: the second Close sends nothing and says the shift is already being closed; a save of the shift during the first Close is refused, also with the tab\'s clock 121 s behind (no time limit)',
@@ -1751,8 +1755,230 @@ async function main() {
       /handed over this shift/.test(afterMsg) && kept === '1' && notSavedAfter && openRows === 0 && late.status === 409 && ['stint_ended', 'shift_closed'].includes(late.body.code) && lateRows === 0,
       `form "${afterMsg.slice(0, 60)}", quantity kept "${kept}", on tablet ${!notSavedAfter}; late POST ${late.status} ${late.body && late.body.code}, rows ${lateRows}`);
     await nc.close(); await nb.close();
+
+    // ======================================================== B11 (Astra's B10 review): trial additions to T27-T30
+    const gitAt = (rev, f) => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', rev + ':' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
+    const b9Reg = gitAt('f9a4f53', 'src/Quality.Api/wwwroot/register/register.js'), b9Out = gitAt('f9a4f53', 'src/Quality.Api/wwwroot/register/outbox.js');
+    const dbVersion = p => p.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const v = o.result.version; o.result.close(); res(v); }; o.onerror = () => res(null); }));
+    const toastLike = (p, re, ms = 8000) => p.waitForFunction(src => new RegExp(src).test((document.getElementById('toast') || {}).textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
+    const markOf = p => p.evaluate(o => Outbox.closeMark(o), own);
+    const formMsg = p => p.locator('#app form .error').innerText().catch(() => '');
+    const u11 = await actor(browser, 'op.gdc (B11)', 'tablet'); actors.push(u11);
+
+    // B11 H1 (T27, B9 step): two copies of one reject saved by the B8 app; the B9 app then opens the tablet's queue once (its sign-in
+    // screen only: nothing is sent); then the B11 app opens. Both copies are held, whatever version last opened the queue.
+    let t27b = { ok: false, detail: 'the B8 or B9 files could not be read from git' };
+    let n11;
+    const K9 = crypto.randomUUID(), K11 = crypto.randomUUID();
+    if (oldReg && oldOut && b9Reg && b9Out) {
+      const o8 = u11.page;
+      await o8.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldReg }));
+      await o8.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldOut }));
+      await signIn(o8, 'op.gdc'); await ready(o8);
+      const v8 = await dbVersion(o8);
+      await u11.ctx.setOffline(true);
+      const t0 = new Date().toISOString();
+      await put(o8, rec(K9, 'SYN-B11-LEGACY-9', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 9 }));
+      await put(o8, rec(K11, 'SYN-B11-LEGACY-11', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 11 }));
+      await o8.close();
+      await u11.ctx.setOffline(false);
+      const o9 = await newPage(u11);
+      await o9.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b9Reg }));
+      await o9.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b9Out }));
+      await o9.goto(BASE + '/register/'); await o9.waitForSelector('#loginForm'); await o9.waitForTimeout(1500);
+      const v9 = await dbVersion(o9), q9 = await queue(o9);
+      const unmarked = q9.filter(x => (x.id === K9 || x.id === K11) && !x.held).length;
+      await o9.close();
+      n11 = await newPage(u11); await signIn(n11, 'op.gdc'); await ready(n11);
+      await n11.waitForTimeout(3000); await reloadTo(n11);
+      const q = await queue(n11), h9 = q.find(x => x.id === K9), h11 = q.find(x => x.id === K11), v11 = await dbVersion(n11);
+      const before = rem(await gdcC(), 'SYN-B11-LEGACY-9').length + rem(await gdcC(), 'SYN-B11-LEGACY-11').length;
+      const pg = await text(n11);
+      await shot(n11, '58_b11_h1_b9_opened_queue_held', 'tablet', 'B11 (Astra H1, trial T27): two copies of one reject were saved by the B8 version; the B9 version then opened the tablet\'s queue once without sending them. The B11 version holds both ("Check before sending"), each warning of the other; neither was sent.');
+      await card(n11, 'SYN-B11-LEGACY-9').getByRole('button', { name: 'Discard' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk'); await n11.waitForTimeout(800);
+      await card(n11, 'SYN-B11-LEGACY-11').getByRole('button', { name: 'Send', exact: true }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
+      const s11 = await storedWith('SYN-B11-LEGACY-11'); await n11.waitForTimeout(1500);
+      const s9 = rem(await gdcC(), 'SYN-B11-LEGACY-9'), s11b = rem(await gdcC(), 'SYN-B11-LEGACY-11');
+      t27b = { ok: v8 === 2 && v9 === 3 && unmarked === 2 && v11 === 5 && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && h9.inheritedFrom === 3 && before === 0 && /Check before sending/.test(pg) && /same action, machine, day and shift/.test(pg)
+          && s9.length === 0 && s11.length === 1 && s11b.length === 1 && s11b[0].submission.submissionId === K11 && cur(s11b[0].submission).quantity === 11,
+        detail: `database versions B8 ${v8}, after B9 opened it ${v9} (entries left unmarked by B9: ${unmarked}), B11 ${v11}; tablet ${K9} (9) held ${h9 && h9.held} from ${h9 && h9.inheritedFrom}, ${K11} (11) held ${h11 && h11.held}; stored before a person acted ${before}; after Discard of ${K9} and Send of ${K11}: server rows ${s11b.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(',')}, rows of ${K9} ${s9.length}` };
+    }
+    check('B11 H1 (T27): an old queue opened once by B9 (database version 3) before B11: both older copies are held (neither sent by B9 or B11 on its own); the operator discards one and sends the other: exactly one stored, under its own number', t27b.ok, t27b.detail);
+    if (!n11) { n11 = await newPage(u11); await signIn(n11, 'op.gdc'); await ready(n11); }
+
+    // B11 H2 (T30): a stored POST answered 201 with the right number, person, place, day, shift and version 1 but payload {}, and one
+    // answered with a complete receipt of different content; the look-ups say absent. Both stay awaiting under their own numbers.
+    // The send loop stops at an entry whose outcome is uncertain (no later entry overtakes it), so the two answers are tried in turn.
+    const pfwd = [];
+    const partialRun = async (rk, qty, change) => {
+      let seen = false;
+      await n11.route(subsRe, async r => {
+        const u = new URL(r.request().url());
+        if (r.request().method() === 'GET') return /submissions$/.test(u.pathname) ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+          : r.fulfill({ status: 404, contentType: 'application/problem+json', body: JSON.stringify({ status: 404, code: 'not_found', title: 'Not found.' }) });
+        if (r.request().method() !== 'POST' || !/submissions$/.test(u.pathname)) return r.continue();
+        if (seen) return r.abort();
+        const resp = await r.fetch(); pfwd.push(resp.status()); seen = true;
+        const b = await resp.json();
+        b.submission.versions = b.submission.versions.map(v => v.versionNo !== 1 ? v : Object.assign({}, v, { payload: change(v.payload) }));
+        return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(b) });
+      });
+      await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty, model: 'SYN-MODEL-A', die: 'S1', remarks: rk });
+      for (let i = 0; i < 60 && !seen; i++) await n11.waitForTimeout(250);
+      await n11.waitForTimeout(800); await reloadTo(n11);
+      const it = (await queue(n11)).find(x => x.payload && x.payload.remarks === rk);
+      const correct = await card(n11, rk).getByRole('button', { name: 'Correct and send again' }).count(), txt = await card(n11, rk).innerText().catch(() => '');
+      return { it, correct, txt };
+    };
+    const sendAll = async () => { await n11.unroute(subsRe); await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11); };
+    const P1 = await partialRun('SYN-B11-PARTIAL', 9, () => ({}));
+    await shot(n11, '59_b11_h2_partial_receipt_stays_awaiting', 'tablet', 'B11 (Astra H2, trial T30): the server stored a reject of 9, but its 201 answer carried an empty payload while the look-ups said "absent" (the resend shown here was then cut off, so its note says there is no answer yet). The entry stays "Awaiting server confirmation" under its own number; no correction is offered.');
+    await sendAll();
+    const P2 = await partialRun('SYN-B11-OTHERRECEIPT', 4, v => Object.assign({}, v, { quantity: (v.quantity || 0) + 1 }));
+    await sendAll();
+    const pr = P1.it, po = P2.it, prCorrect = P1.correct, poCorrect = P2.correct, prText = P1.txt;
+    const prRows = rem(await gdcC(), 'SYN-B11-PARTIAL'), poRows = rem(await gdcC(), 'SYN-B11-OTHERRECEIPT');
+    check('B11 H2 (T30): a 201 whose receipt has the right number, person, place, day, shift and version but an empty payload, and a 201 naming different content, with the look-ups absent: each stays awaiting under its own number (no "different entry", no correction); the next send is answered with the stored entry; one row each, same numbers',
+      pfwd.length === 2 && pfwd.every(s => s === 201) && !!pr && !!po && pr.state === 'awaiting' && po.state === 'awaiting' && pr.code !== 'receipt_mismatch' && po.code !== 'receipt_mismatch' && prCorrect === 0 && poCorrect === 0 && /Awaiting server confirmation/.test(prText)
+        && prRows.length === 1 && prRows[0].submission.submissionId === pr.id && cur(prRows[0].submission).quantity === 9 && poRows.length === 1 && poRows[0].submission.submissionId === po.id && cur(poRows[0].submission).quantity === 4,
+      `server answered ${pfwd.join(',')}; tablet ${pr && pr.id} ${pr && pr.state} (${pr && pr.code}), ${po && po.id} ${po && po.state} (${po && po.code}); correct offered ${prCorrect}/${poCorrect}; server rows ${prRows.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(',')} | ${poRows.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(',')}`);
+
+    // B11 H3 (T28): a Close whose answer is lost before it reaches the server. Its mark stays; a form open in another tab cannot save
+    // ("no answer yet", values kept); the shift screen shows the Close with its number; Check says the server has not seen it; Cancel
+    // settles it as never done (the server records it), and the form then saves
+    const n11b = await newPage(u11); await signIn(n11b, 'op.gdc'); await ready(n11b);
+    await fillReject(n11b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 2, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-LOSTCLOSE' });
+    await reloadTo(n11); await closeMyShift(n11);
+    const visit11 = await n11.evaluate(() => null);
+    const lost = []; await n11.route('**/api/register/shifts/close', r => { try { lost.push(JSON.parse(r.request().postData())); } catch { } return r.abort(); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    const lostToast = await toastLike(n11, /may or may not be closed/);
+    await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
+    const mk = await markOf(n11);
+    await n11b.locator('#app form button[type=submit]').click(); await n11b.waitForTimeout(1200);
+    const pendMsg = await formMsg(n11b), pendKept = await n11b.locator('#app form input[name=quantity]').inputValue().catch(() => '');
+    const pendNotSaved = !(await queue(n11b)).some(x => x.payload && x.payload.remarks === 'SYN-B11-LOSTCLOSE');
+    await shot(n11, '60_b11_h3_close_without_answer', 'tablet', 'B11 (Astra H3, trial T28): Close my shift was pressed and its answer was lost before it reached the server. The Close keeps its number on the tablet; until it is settled nothing of the shift is saved here. "Check the Close" asks the server about that number; "Cancel the Close" settles it as never done.');
+    await n11.getByRole('button', { name: 'Check the Close' }).click(); await n11.waitForTimeout(1200);
+    const checkMsg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
+    await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
+    const cancelToast = await toastLike(n11, /cancelled: your shift stays open/);
+    const settled = mk ? await call(opTok, 'POST', `/api/register/shifts/close/${mk.token}/settle`, { cancel: false }) : { body: {} };
+    await n11b.locator('#app form button[type=submit]').click(); await n11b.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(n11b).catch(() => { });
+    const lostRows = rem(await gdcC(), 'SYN-B11-LOSTCLOSE');
+    await n11.unroute('**/api/register/shifts/close');
+    check('B11 H3 (T28): a Close whose answer is lost keeps its number; a form in another tab cannot save meanwhile (values kept); Check asks the server about that Close (not seen); Cancel settles it as never done on the server, and the form then saves once',
+      lost.length === 1 && !!mk && lost[0].closeId === mk.token && !!lost[0].attendanceId && lost[0].attendanceId === mk.visit && lostToast && /no answer from the server yet/.test(pendMsg) && pendKept === '2' && pendNotSaved
+        && /has not received that Close/.test(checkMsg) && cancelToast && settled.body.outcome === 'Cancelled' && !(await markOf(n11)) && lostRows.length === 1,
+      `close sent ${lost.length} (number ${lost[0] && lost[0].closeId}, stint ${lost[0] && lost[0].attendanceId}); mark ${mk && mk.token}; other tab "${pendMsg.slice(0, 60)}", quantity kept "${pendKept}", saved ${!pendNotSaved}; check "${checkMsg.slice(0, 50)}"; cancel toast ${cancelToast}; server ${settled.body.outcome}; stored after ${lostRows.length}`);
+
+    // B11 H3 (T28): a Close that reached the server but whose answer was lost. Pressed again, it is sent under the SAME number: the
+    // server answers it without closing twice. A form open across it cannot save (handed over).
+    await reloadTo(n11); await reloadTo(n11b);
+    await fillReject(n11b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 3, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-REACHED' });
+    await closeMyShift(n11);
+    const reached = []; let dropFirst = true, blockCtx = true;
+    // the network is down after the Close reached the server: its answer and the context look-ups are lost, so the tablet cannot
+    // tell whether the shift closed (with the network up, the handover screen reads the context and shows the Close to check)
+    await n11.route('**/api/register/context', r => blockCtx ? r.abort() : r.continue());
+    await n11.route('**/api/register/shifts/close', async r => { try { reached.push(JSON.parse(r.request().postData())); } catch { } if (dropFirst) { dropFirst = false; await r.fetch(); return r.abort(); } return r.continue(); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    const reachedToast = await toastLike(n11, /may or may not be closed/);
+    await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
+    blockCtx = false;
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(n11);
+    const backToStart = await onStart(n11);
+    await n11.unroute('**/api/register/context');
+    const st = reached[0] ? await call(opTok, 'POST', `/api/register/shifts/close/${reached[0].closeId}/settle`, { cancel: false }) : { body: {} };
+    await n11b.locator('#app form button[type=submit]').click(); await n11b.waitForTimeout(1500);
+    const reachedMsg = await formMsg(n11b);
+    const reachedRows = rem(await gdcC(), 'SYN-B11-REACHED');
+    await n11.unroute('**/api/register/shifts/close');
+    check('B11 H3 (T28): a Close done on the server whose answer was lost is sent again under the same number when pressed again; the server answers it (one Close), the tablet ends on the start screen, and a form open across it cannot save',
+      reached.length === 2 && reached[0].closeId === reached[1].closeId && reached[0].attendanceId === reached[1].attendanceId && reachedToast && backToStart && st.body.outcome === 'Closed' && st.body.attendanceId === reached[0].attendanceId && /handed over this shift/.test(reachedMsg) && reachedRows.length === 0,
+      `close requests ${reached.length}, numbers ${reached.map(x => x.closeId).join(' / ')}; start screen ${backToStart}; server ${st.body.outcome} for stint ${st.body.attendanceId}; form "${reachedMsg.slice(0, 50)}", rows ${reachedRows.length}`);
+
+    // B11 H3 (T28), network up: a Close done on the server whose answer was lost. The handover screen reads the shift again: it has
+    // ended, so the start screen shows the Close with its number; "Check the Close" finds it done, and the mark goes
+    await ready(n11); await closeMyShift(n11);
+    let upPosts = 0; await n11.route('**/api/register/shifts/close', async r => { upPosts++; await r.fetch(); return r.abort(); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.waitForSelector('#closePending', { timeout: 20000 }).catch(() => { }); await settle(n11);
+    const upStart = await onStart(n11), upBanner = await n11.locator('#closePending').count(), upMark = await markOf(n11);
+    await shot(n11, '62_b11_h3_close_done_answer_lost_check', 'tablet', 'B11 (Astra H3, trial T28): a Close reached the server but its answer was lost. With the network up, the register reads the shift again: it has ended, so the start screen shows that Close with its number until it is checked.');
+    await n11.getByRole('button', { name: 'Check the Close' }).click();
+    const upToast = await toastLike(n11, /That Close went through/);
+    await settle(n11);
+    const upAfter = await markOf(n11), upBannerAfter = await n11.locator('#closePending').count();
+    await n11.unroute('**/api/register/shifts/close');
+    check('B11 H3 (T28), network up: a Close done on the server whose answer was lost leaves the tablet on the start screen with that Close shown; "Check the Close" finds it done and settles its mark',
+      upPosts === 1 && upStart && upBanner === 1 && !!upMark && upToast && !upAfter && upBannerAfter === 0,
+      `close requests ${upPosts}; start screen ${upStart}, Close shown ${upBanner} (number ${upMark && upMark.token}); check toast ${upToast}; mark after ${!!upAfter}, shown after ${upBannerAfter}`);
+
+    // B11 M1 (T28): sign-out in another tab while a Close is on its way. The Close's request finishes (it is not dropped), its lock is
+    // released, and after signing in again the operator can start and close a shift (no "already being closed")
+    await ready(n11); await reloadTo(n11b);
+    await closeMyShift(n11);
+    let relS; const holdS = new Promise(r => { relS = r; }); let sPosts = 0;
+    await n11.route('**/api/register/shifts/close', async r => { sPosts++; await holdS; return r.continue(); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    for (let i = 0; i < 60 && !sPosts; i++) await n11.waitForTimeout(100);
+    await signOut(n11b);
+    await n11.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    relS(); await n11.waitForTimeout(2500);
+    const heldLocks = await n11.evaluate(async () => ((await navigator.locks.query()).held || []).map(l => l.name));
+    const stuck = heldLocks.some(n => n.startsWith('qr.register.close.'));
+    const mkAfter = await markOf(n11);
+    await n11.unroute('**/api/register/shifts/close');
+    await signIn(n11, 'op.gdc');
+    const startAfter = await onStart(n11);
+    await ready(n11); await closeMyShift(n11);
+    let m1Posts = 0; await n11.route('**/api/register/shifts/close', r => { m1Posts++; return r.continue(); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(n11);
+    const closedAgain = await onStart(n11), busyAfter = /already being closed/.test(await n11.locator('#toast').innerText().catch(() => ''));
+    await n11.unroute('**/api/register/shifts/close');
+    check('B11 M1 (T28): a sign-out in another tab during a Close does not strand the close lock: the Close request finishes and the lock is released; signed in again, the operator starts and closes a shift normally',
+      sPosts === 1 && !stuck && !mkAfter && startAfter && m1Posts === 1 && closedAgain && !busyAfter,
+      `close requests ${sPosts}; locks held after release ${JSON.stringify(heldLocks)}; mark left ${!!mkAfter}; start screen after sign-in ${startAfter}; next Close requests ${m1Posts}, closed ${closedAgain}, "already being closed" ${busyAfter}`);
+    await n11b.close();
+
+    // B11 H3 (T28) without Web Locks: the first Close is on its way; a second Close sends nothing (its outcome is not known yet) and a
+    // form in a third tab cannot save; once the first Close is answered, the form's stint is handed over
+    const u12 = await actor(browser, 'op.gdc (B11, no Web Locks)', 'tablet'); actors.push(u12);
+    await u12.ctx.addInitScript(() => { try { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); } catch { } });
+    await u12.page.close();
+    const w1 = await newPage(u12), w2 = await newPage(u12), w3 = await newPage(u12);
+    await signIn(w1, 'op.gdc'); await ready(w1); await signIn(w2, 'op.gdc'); await ready(w2); await signIn(w3, 'op.gdc'); await ready(w3);
+    const noLocks = await w1.evaluate(() => !navigator.locks);
+    await fillReject(w3, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 5, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-NOLOCKS' });
+    await closeMyShift(w1); await closeMyShift(w2);
+    let relW; const holdW = new Promise(r => { relW = r; }); let wp1 = 0, wp2 = 0;
+    await w1.route('**/api/register/shifts/close', async r => { wp1++; await holdW; return r.continue(); });
+    await w2.route('**/api/register/shifts/close', r => { wp2++; return r.continue(); });
+    await w1.getByRole('button', { name: 'Close my shift' }).click();
+    for (let i = 0; i < 60 && !wp1; i++) await w1.waitForTimeout(100);
+    await w2.getByRole('button', { name: 'Close my shift' }).click();
+    const w2Toast = await toastLike(w2, /earlier Close of your shift has no answer/);
+    await w2.waitForSelector('#closePending', { timeout: 10000 }).catch(() => { });
+    await shot(w2, '61_b11_h3_no_web_locks_second_close_waits', 'tablet', 'B11 (Astra H3, trial T28): a browser without Web Locks. The first tab\'s Close is on its way; a Close pressed in a second tab sends nothing: the server has not seen the first Close yet, so it is shown with its number until it is answered, checked or cancelled.');
+    await w3.locator('#app form button[type=submit]').click(); await w3.waitForTimeout(1200);
+    const w3During = await formMsg(w3);
+    relW();
+    await w1.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(w1);
+    const w1Closed = await onStart(w1);
+    await w3.locator('#app form button[type=submit]').click(); await w3.waitForTimeout(1500);
+    const w3After = await formMsg(w3);
+    const wRows = rem(await gdcC(), 'SYN-B11-NOLOCKS');
+    await w1.unroute('**/api/register/shifts/close'); await w2.unroute('**/api/register/shifts/close');
+    check('B11 H3 (T28) without Web Locks: while the first Close is on its way, a second Close sends nothing and says the earlier Close has no answer yet, and a save in a third tab is refused (values kept); after the first Close is answered, that form cannot save (handed over); one close request in all',
+      noLocks && wp1 === 1 && wp2 === 0 && w2Toast && /no answer from the server yet/.test(w3During) && w1Closed && /handed over this shift/.test(w3After) && wRows.length === 0,
+      `Web Locks off ${noLocks}; close requests: first tab ${wp1}, second tab ${wp2}; second-tab toast ${w2Toast}; third tab during "${w3During.slice(0, 50)}", after "${w3After.slice(0, 50)}"; first Close on the start screen ${w1Closed}; rows ${wRows.length}`);
+    await w1.close(); await w2.close(); await w3.close();
     }
 
+    check('screens: no screenshot shows a stray "null", "undefined" or "NaN" line', strays.length === 0, strays.slice(0, 5).join(' | '));
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {
     check('walkthrough ran to the end', false, e.stack || e.message);

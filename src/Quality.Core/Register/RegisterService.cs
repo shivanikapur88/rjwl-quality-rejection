@@ -30,9 +30,21 @@ public interface IRegisterStore
     Task<(Submission? Held, int? RetiredBy)> RetireIdAsync(Guid id, int userId, DateTime at);
     /// <summary>B9 (Astra H1): inside the insert's transaction, under the retired id's lock: records <paramref name="replacementId"/>
     /// as the one correction of <paramref name="retiredId"/> (retired by <paramref name="userId"/>), or says why it cannot.</summary>
-    Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId);
-    /// <summary>B10 (Astra M4): the retired ids whose correction is this submission (empty for an ordinary entry).</summary>
-    Task<IReadOnlyList<Guid>> ReplacedForAsync(Guid replacementId);
+    /// B11 (Astra L1): <paramref name="role"/> is <see cref="ReplacedRoles.Original"/> or <see cref="ReplacedRoles.Attempt"/>.
+    Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId, string role);
+    /// <summary>B10 (Astra M4): the retired ids whose correction is this submission (empty for an ordinary entry), each with the role
+    /// it was named in (B11, Astra L1).</summary>
+    Task<IReadOnlyList<ReplacedLink>> ReplacedForAsync(Guid replacementId);
+    /// <summary>B11 (Astra H3): inside the Close's transaction: takes the close number's lock (held to commit) and reads its record.</summary>
+    Task<CloseOp?> HoldCloseOpAsync(Guid closeId);
+    /// <summary>B11 (Astra H3): inside the Close's transaction, after <see cref="HoldCloseOpAsync"/>: records the Close as done.</summary>
+    Task AddCloseOpAsync(CloseOp op);
+    /// <summary>B11 (Astra H3): in its own transaction, under the close number's lock: the record of that Close; when there is none
+    /// and <paramref name="cancel"/> is true, records it as Cancelled (by <paramref name="userId"/>) so that it is refused if it
+    /// arrives later. Null: not seen, nothing recorded.</summary>
+    Task<CloseOp?> SettleCloseOpAsync(Guid closeId, int userId, bool cancel, DateTime at);
+    /// <summary>B11 (Astra H4): ends exactly these attendance records (those still open) at <paramref name="at"/>.</summary>
+    Task<int> EndAttendanceByIdsAsync(IReadOnlyCollection<Guid> ids, DateTime at);
     /// <summary>B7 (Astra H1): inside the caller's transaction, take the id's lock (held to commit); true when the id is retired.</summary>
     Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
@@ -105,13 +117,21 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
 /// <param name="App">B9 (Astra H1): the register app's version (<see cref="RegisterApp.Current"/>); an operator's entry from an
 /// older version is refused (<c>app_out_of_date</c>) so that a tab left open on an old version cannot add a correction.</param>
 public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null,
-    Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null);
+    Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 10; }
+public static class RegisterApp { public const int Current = 11; }
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
+/// <summary>B11 (Astra L1): a retired id a correction replaces, and the role it was named in.</summary>
+public sealed record ReplacedLink(Guid Id, string Role);
+public static class ReplacedRoles { public const string Original = "Original", Attempt = "Attempt"; }
+/// <summary>B11 (Astra H3/H4): one "Close my shift" by its own number: the stint it closed (Closed), or Cancelled by a settle.</summary>
+public sealed record CloseOp(Guid CloseId, int UserId, Guid? AttendanceId, int? ShopId, DateOnly? ProductionDate, string? ShiftCode, string Outcome, DateTime At);
+public static class CloseOutcomes { public const string Closed = "Closed", Cancelled = "Cancelled", Unknown = "Unknown"; }
+/// <summary>B11 (Astra H3): the answer to a settle of a Close: Closed (with the stint it closed), Cancelled, or Unknown.</summary>
+public sealed record CloseSettlement(Guid CloseId, string Outcome, Guid? AttendanceId, int? ShopId, DateOnly? ProductionDate, string? ShiftCode);
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
 public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
 public sealed record DecideRequest(int Version, string Decision, string? Note, Guid? DuplicateOf);
@@ -131,7 +151,7 @@ public sealed record MorningReport(DateOnly Date, string Source, bool Provisiona
 /// they may hand a shift to (Quality Managers). Nothing here is a figure.</summary>
 public sealed record RegisterContext(string RegisterRole, int UserId, string DisplayName, string Source, bool Synthetic, DateOnly Date,
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
-    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People);
+    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
 public sealed record ShopMachineRef(int Id, int ShopId, string Code, string Name, string? StationCode, bool IsActive);
 public sealed record StationContext(string Code, int ShopId, string Name, string Stage, IReadOnlyList<string> Kinds, IReadOnlyList<MachineRef> Machines);
@@ -341,6 +361,9 @@ public sealed class RegisterService
             var stints = (await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode)).Where(a => a.StationCode == station.Code).ToList();
             if (stints.Count == 0)
                 return Fail<SubmitResult>(ErrorKind.Conflict, "shift_not_started", "Start your shift at this station first (sign in, choose the station and your machines).");
+            // B11 (Astra M2): the entry names the stint it was punched in; it must be one of this operator's stints at this station
+            if (r.AttendanceId is { } stint && !stints.Any(a => a.Id == stint))
+                return Fail<SubmitResult>(ErrorKind.Validation, "attendance_mismatch", AttendanceMismatch);
         }
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && s.IsActive)) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
@@ -365,7 +388,8 @@ public sealed class RegisterService
             // B10 (Astra H3): the stint is checked here, under the lock "Close my shift" takes, so a handover cannot slip between the
             // check and the insert. After the operator handed over at this station (and has not started there again), a punch is
             // refused unless the plant QM reopened the shift after that handover (the B3 recovery of a late entry).
-            if (!amendment && HandedOverHere(await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode), station.Code,
+            // B11 (Astra M2): the stint the entry was punched in decides (not the last handed-over one)
+            if (!amendment && StintEndedFor(await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode), station.Code, r.AttendanceId,
                     await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode)))
                 return Fail<SubmitResult>(ErrorKind.Conflict, "stint_ended", StintEnded);
             // B7 (Astra H1): the id's lock, shared with retiring it; a retired id never becomes an entry
@@ -382,9 +406,9 @@ public sealed class RegisterService
             // and a lost insert roll the whole transaction back (Abort), so a refused correction never consumes a link.
             if (!amendment && r.ReplacesSubmissionId is { } replaced)
             {
-                var first = await _store.LinkReplacementAsync(replaced, r.SubmissionId, u.Id);
+                var first = await _store.LinkReplacementAsync(replaced, r.SubmissionId, u.Id, ReplacedRoles.Original);
                 if (LinkRefusal(first) is { } bad1) return bad1;
-                if (r.ReplacesAttemptId is { } attempt && LinkRefusal(await _store.LinkReplacementAsync(attempt, r.SubmissionId, u.Id)) is { } bad2) throw new Abort(bad2);
+                if (r.ReplacesAttemptId is { } attempt && LinkRefusal(await _store.LinkReplacementAsync(attempt, r.SubmissionId, u.Id, ReplacedRoles.Attempt)) is { } bad2) throw new Abort(bad2);
             }
             var now = Now;
             var s = new Submission
@@ -427,27 +451,32 @@ public sealed class RegisterService
                    && existing.AmendsSubmissionId == r.AmendsSubmissionId && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload);
         if (same)
         {
-            var linked = (await _store.ReplacedForAsync(existing.SubmissionId)).ToHashSet();
-            var asked = new[] { r.ReplacesSubmissionId, r.ReplacesAttemptId }.Where(x => x is not null).Select(x => x!.Value).ToHashSet();
-            same = linked.SetEquals(asked);
+            // B11 (Astra L1): each id in the role it was linked in: the original as the original, the attempt as the attempt
+            var linked = await _store.ReplacedForAsync(existing.SubmissionId);
+            Guid? original = linked.Where(x => x.Role != ReplacedRoles.Attempt).Select(x => (Guid?)x.Id).SingleOrDefault();
+            Guid? attempt = linked.Where(x => x.Role == ReplacedRoles.Attempt).Select(x => (Guid?)x.Id).SingleOrDefault();
+            same = linked.Count == (original is null ? 0 : 1) + (attempt is null ? 0 : 1) && original == r.ReplacesSubmissionId && attempt == r.ReplacesAttemptId;
         }
         return same ? ServiceResult<SubmitResult>.Ok(new SubmitResult(existing, true))
             : Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
     }
 
-    /// <summary>B10 (Astra H3): a stint still open: started and neither ended nor handed over.</summary>
-    private static bool OpenStint(ShiftAttendance a) => a.EndedAt is null && !a.HandedOver;
-    /// <summary>B10 (Astra H3): the operator's stints at this station are all over and the last of them was handed over, with no
-    /// reopen of the shift by the plant QM since. A stint ended only by starting at another station (no handover) still takes its
-    /// entries: they were punched there before the move.</summary>
-    private static bool HandedOverHere(IReadOnlyList<ShiftAttendance> mine, string stationCode, ShiftClose? close)
+    /// <summary>B10 (Astra H3): a stint still open: started and neither ended nor handed over. B11 (Astra M3): the ONE open-stint
+    /// rule, used by the context (the operator's open shift), a punch and a Close alike.</summary>
+    public static bool OpenStint(ShiftAttendance a) => a.EndedAt is null && !a.HandedOver;
+    /// <summary>B11 (Astra M2): is an entry of this station refused because its stint was handed over? The stint is the one the entry
+    /// names (<paramref name="origin"/>), else the operator's latest stint at the station. Accepted when the operator works at this
+    /// station again now (a restart), when that stint ended without a handover (a move to another station: its entries were punched
+    /// before the move), or when the plant QM reopened the shift after that handover. Refused otherwise.</summary>
+    private static bool StintEndedFor(IReadOnlyList<ShiftAttendance> mine, string stationCode, Guid? origin, ShiftClose? close)
     {
-        var here = mine.Where(a => a.StationCode == stationCode).ToList();
+        var here = mine.Where(a => a.StationCode == stationCode).OrderBy(a => a.StartedAt).ToList();
         if (here.Count == 0 || here.Any(OpenStint)) return false;
-        var last = here.Where(a => a.HandedOver).MaxBy(a => a.HandoverAt);
-        if (last is null) return false;
-        return !(close?.ReopenedAt is DateTime re && re >= last.HandoverAt);
+        var s = (origin is Guid id ? here.FirstOrDefault(a => a.Id == id) : null) ?? here[^1];
+        if (!s.HandedOver) return false;
+        return !(close?.ReopenedAt is DateTime re && re >= s.HandoverAt);
     }
+    private const string AttendanceMismatch = "This entry names a shift you did not start at this station. It stays on this tablet: show it to the Quality Manager.";
 
     private const string StintEnded = "You handed over your shift at this station, so this entry was not stored. It stays on this tablet: if it belongs to this shift, start your shift here again and press Send again, or show it to the Quality Manager.";
     private const string AmendIsNotCorrection = "An amendment cannot also be a correction of a tablet entry.";
@@ -656,11 +685,18 @@ public sealed class RegisterService
             }
         }
         // The open stint (started, not ended) on the day before, the day or the day after: a night shift crosses midnight.
-        ShiftAttendance? open = null;
+        ShiftAttendance? open = null, latest = null;
         if (role is RegisterRoles.Operator or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
             foreach (var d in new[] { date.AddDays(-1), date, date.AddDays(1) })
                 foreach (var a in await _store.ListAttendanceAsync(u.Id, null, d, null))
-                    if (a.EndedAt is null && (open is null || a.StartedAt > open.StartedAt)) open = a;
+                {
+                    // B11 (Astra M3): the same open-stint rule as a punch: a stint whose handover the QM confirmed is not open
+                    if (OpenStint(a) && (open is null || a.StartedAt > open.StartedAt)) open = a;
+                    if (a.IsOperatorStint && (latest is null || a.StartedAt > latest.StartedAt)) latest = a;
+                }
+        // B11 (Astra M3): with no stint open, the operator's latest stint when a Quality Manager confirmed its handover: the start
+        // screen says so and offers to start the shift again
+        var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
         var shops = role == RegisterRoles.Operator ? [] : (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (readable is null || readable.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
         var alternates = role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager
@@ -678,7 +714,7 @@ public sealed class RegisterService
                 .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList();
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
-        return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people));
+        return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
@@ -744,7 +780,11 @@ public sealed class RegisterService
     /// is "Closed" and the close time freezes the shift-close view. Operators record that their shift ended; a Quality Manager
     /// (or the cover) closes it.
     /// </summary>
-    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0)
+    /// B11 (Astra H4): an operator's Close names the stint it is for (<paramref name="attendanceId"/>, taken when Close was pressed):
+    /// only that stint is ended, and handed over with this person's earlier stints of the shop-shift that already ended; a stint in
+    /// another shop, shift or station is never touched. B11 (Astra H3): <paramref name="closeId"/> is the Close's own number; a
+    /// repeat is answered without doing it again, and a Close cancelled by a settle is refused.
+    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0, Guid? attendanceId = null, Guid? closeId = null)
     {
         var role = RoleOf(u);
         var reviewer = await MayReviewAsync(u, shopId, date, shift);
@@ -752,16 +792,37 @@ public sealed class RegisterService
             return Fail<HandoverView>(ErrorKind.Forbidden, "shop_not_assigned", "This shop is outside your scope.");
         // B3 (Astra H4): an operator hands over only from a tablet that holds nothing of the shift. The tablet reports its count;
         // the server refuses the handover while it is not zero, and the screen keeps the person on the shift.
+        if (role == RegisterRoles.Operator && attendanceId is null)
+            return Fail<HandoverView>(ErrorKind.Validation, "attendance_required", "This Close does not say which shift it closes. Reload the register and close your shift again.");
         if (role == RegisterRoles.Operator && unsyncedOnDevice > 0)
             return Fail<HandoverView>(ErrorKind.Conflict, "entries_on_tablet", $"{unsyncedOnDevice} entries are still on this tablet. Send them before you close your shift.", unsyncedOnDevice.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return await _store.InShiftLockAsync(shopId, date, shift, async () =>
         {
             if (role == RegisterRoles.Operator)
             {
-                // "Close my shift": the handover acknowledgement of each of this person's stints in the shop-shift, then the stint ends.
-                var mine = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint && !a.HandedOver).Select(a => a.Id).ToList();
-                await _store.MarkHandoverAsync(mine, u.Id, Now, null);
-                await _store.EndAttendanceAsync(u.Id, Now);
+                // B11 (Astra H3): a Close's number is answered once: a repeat of a Close that was done gets the shift as it is now, a
+                // Close the tablet cancelled (its answer was lost) is refused, and a number of someone else's Close is refused
+                if (closeId is Guid cid && await _store.HoldCloseOpAsync(cid) is { } op)
+                {
+                    if (op.UserId != u.Id || (op.Outcome == CloseOutcomes.Closed && op.AttendanceId != attendanceId))
+                        return Fail<HandoverView>(ErrorKind.Conflict, "close_id_reused", "This Close number was already used for another Close. Close your shift again.");
+                    if (op.Outcome == CloseOutcomes.Cancelled)
+                        return Fail<HandoverView>(ErrorKind.Conflict, "close_cancelled", CloseCancelled);
+                    return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0));
+                }
+                // B11 (Astra H4): "Close my shift" closes the stint it names, in this shop-shift, and nothing else
+                var all = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint).ToList();
+                var target = all.FirstOrDefault(a => a.Id == attendanceId);
+                if (target is null) return Fail<HandoverView>(ErrorKind.Conflict, "attendance_mismatch", "This Close is for a shift you did not start in this shop and shift, so nothing was closed. Check your shift.");
+                // a Close that names a stint already ended while a later stint of this person is open (the screen was opened before
+                // the shift was started again, in another tab or at another station) closes nothing: the person checks and closes again
+                if (target.EndedAt is not null && all.Any(a => a.EndedAt is null && a.Id != target.Id))
+                    return Fail<HandoverView>(ErrorKind.Conflict, "stint_changed", StintChanged);
+                var now = Now;
+                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || a.EndedAt is not null)).Select(a => a.Id).ToList();
+                await _store.MarkHandoverAsync(ack, u.Id, now, null);
+                if (target.EndedAt is null) await _store.EndAttendanceByIdsAsync([target.Id], now);
+                if (closeId is Guid id) await _store.AddCloseOpAsync(new CloseOp(id, u.Id, target.Id, shopId, date, shift, CloseOutcomes.Closed, now));
             }
             var h = await BuildHandoverAsync(shopId, date, shift, Math.Max(0, unsyncedOnDevice));
             var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
@@ -785,11 +846,31 @@ public sealed class RegisterService
             var target = (await _store.ListAttendanceAsync(null, shopId, date, shift)).FirstOrDefault(a => a.Id == attendanceId && a.IsOperatorStint);
             if (target is null) return Fail<HandoverView>(ErrorKind.NotFound, "attendance_not_found", "That operator stint is not in this shift.");
             if (target.UserId == u.Id) return Fail<HandoverView>(ErrorKind.Forbidden, "self_handover", "Someone else confirms your handover.");
-            var same = (await _store.ListAttendanceAsync(target.UserId, shopId, date, shift)).Where(a => a.IsOperatorStint && a.StationCode == target.StationCode && !a.HandedOver).Select(a => a.Id).ToList();
-            await _store.MarkHandoverAsync(same, u.Id, Now, reason.Trim());
+            var same = (await _store.ListAttendanceAsync(target.UserId, shopId, date, shift)).Where(a => a.IsOperatorStint && a.StationCode == target.StationCode && !a.HandedOver).ToList();
+            var now = Now;
+            await _store.MarkHandoverAsync(same.Select(a => a.Id).ToList(), u.Id, now, reason.Trim());
+            // B11 (Astra M3): a stint whose handover the QM confirmed has ended: the operator's screen shows it ended (and offers to
+            // start again) exactly when a punch of it is refused
+            await _store.EndAttendanceByIdsAsync(same.Where(a => a.EndedAt is null).Select(a => a.Id).ToList(), now);
             return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0));
         });
     }
+
+    /// <summary>B11 (Astra H3): what became of the signed-in person's Close with this number. Closed: it was done (its stint is
+    /// returned). Unknown: not seen (it may still arrive). With <paramref name="cancel"/>, a Close not seen is recorded as Cancelled
+    /// under its lock, so it is refused if it arrives later: the tablet then knows for certain that the shift was not closed by it.</summary>
+    public async Task<ServiceResult<CloseSettlement>> SettleCloseAsync(CurrentUser u, Guid closeId, bool cancel)
+    {
+        if (_options.Refusal(u) is { } off) return Fail<CloseSettlement>(ErrorKind.Forbidden, off.Code, off.Message);
+        if (closeId == Guid.Empty) return Fail<CloseSettlement>(ErrorKind.Validation, "close_id_required", "The Close number is missing.");
+        if (RoleOf(u) != RegisterRoles.Operator) return Fail<CloseSettlement>(ErrorKind.Forbidden, "not_operator", "Only the operator who pressed Close settles it.");
+        var op = await _store.SettleCloseOpAsync(closeId, u.Id, cancel, Now);
+        if (op is null) return ServiceResult<CloseSettlement>.Ok(new CloseSettlement(closeId, CloseOutcomes.Unknown, null, null, null, null));
+        if (op.UserId != u.Id) return Fail<CloseSettlement>(ErrorKind.NotFound, "close_not_found", "No Close of yours has this number.");
+        return ServiceResult<CloseSettlement>.Ok(new CloseSettlement(closeId, op.Outcome, op.AttendanceId, op.ShopId, op.ProductionDate, op.ShiftCode));
+    }
+    private const string StintChanged = "You started this shift again after this screen was opened, so nothing was closed. Check your shift and close it again.";
+    private const string CloseCancelled = "This Close was cancelled on the tablet after its answer was lost, so it was not done. Check your shift, and close it again if it is still open.";
 
     /// <summary>B3 (Astra M2): a Quality Manager records that a shop-shift was not worked. Allowed only while it has no entry and
     /// nobody started a shift in it; the morning screen then no longer waits for it.</summary>

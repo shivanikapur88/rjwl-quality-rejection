@@ -112,8 +112,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift }));
 
     private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null,
-        Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null) =>
-        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app, attempt)));
+        Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null, Guid? stint = null) =>
+        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app, attempt, stint)));
 
     private static async Task<Res> Decide(HttpClient c, Guid id, int version, string decision, string? note = null, Guid? dup = null) =>
         await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, note, dup)));
@@ -154,8 +154,21 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await ApproveAll(reviewer, shopId, d, shift);
     }
 
-    private static async Task<Res> Close(HttpClient c, int shopId, DateOnly d, string shift, int unsynced = 0) =>
-        await Read(await c.PostAsJsonAsync("/api/register/shifts/close", new { shopId, productionDate = d, shiftCode = shift, unsyncedOnDevice = unsynced }));
+    /// <summary>"Close my shift" as the tablet sends it (B11, Astra H4): with the stint it closes, here the person's latest stint in
+    /// the shop-shift (null for a reviewer, who closes the shop-shift), and optionally the Close's own number.</summary>
+    private async Task<Res> Close(HttpClient c, int shopId, DateOnly d, string shift, int unsynced = 0, Guid? closeId = null, Guid? stint = null)
+    {
+        if (stint is null)
+        {
+            var me = (await Get(c, $"/api/register/context?date={d:yyyy-MM-dd}")).Body;
+            if (me.ValueKind == JsonValueKind.Object && me.TryGetProperty("context", out var ctx))
+                stint = await LatestStint(ctx.GetProperty("userId").GetInt32(), shopId, d, shift);
+        }
+        return await Read(await c.PostAsJsonAsync("/api/register/shifts/close", new { shopId, productionDate = d, shiftCode = shift, unsyncedOnDevice = unsynced, attendanceId = stint, closeId }));
+    }
+    private async Task<Guid?> LatestStint(int userId, int shopId, DateOnly d, string shift) =>
+        await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ISNULL((SELECT TOP 1 CONVERT(nvarchar(36), Id) FROM qa.ShiftAttendance WHERE UserId = @u AND ShopId = @s AND ProductionDate = @d AND ShiftCode = @sh AND StationCode IS NOT NULL ORDER BY CASE WHEN EndedAt IS NULL THEN 0 ELSE 1 END, StartedAt DESC), N'')",
+            ("@u", userId), ("@s", shopId), ("@d", d.ToDateTime(TimeOnly.MinValue)), ("@sh", shift)) is { Length: > 0 } x ? Guid.Parse(x) : null;
 
     private static Dictionary<string, JsonElement> Rates(JsonElement report) =>
         report.GetProperty("rates").EnumerateArray().ToDictionary(r => r.GetProperty("name").GetString()!);
@@ -1484,6 +1497,111 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(0, await Stored(late));
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         Assert.Equal(HttpStatusCode.Created, (await S(late, R(1, "SYN-B10-AFTER-HANDOVER"), shift: "B")).Status);
+    }
+
+    /// <summary>B11 (Astra H3, H4, M2, M3, L1). A Close names its stint and carries its own number: a delayed Close of shift A ends
+    /// nothing of shift B; a repeat is answered, never done twice; a Close the tablet cancelled is refused when it arrives. A punch
+    /// names the stint it was punched in (handover, restart, move, late delivery: accepted). A handover the QM confirmed ends the stint
+    /// for the screen and the punch alike. A replay naming the original and the attempt the other way round is refused.</summary>
+    [Fact]
+    public async Task B11_close_numbers_stints_and_correction_roles()
+    {
+        var D = new DateOnly(2031, 12, 13);
+        await using var fl = await FloorAsync(D, "B11");
+        RegisterPayload R(int q, string? rem = null) => Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", q, "Cold Shot", remarks: rem, model: fl.Model, die: fl.Die1);
+        async Task<int> Stored(Guid id) => await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", id));
+        async Task<(bool Ended, bool HandedOver)> StintRow(Guid id) => (
+            await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE Id = @id AND EndedAt IS NOT NULL", ("@id", id)) == 1,
+            await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE Id = @id AND HandoverAt IS NOT NULL", ("@id", id)) == 1);
+        async Task<Guid> Retired() { var g = Guid.NewGuid(); Assert.True((await Post(fl.OpG, $"/api/register/submissions/{g}/retire", new { })).Body.GetProperty("retired").GetBoolean()); return g; }
+        async Task<Guid> StartAt(HttpClient c, string station, string shift, params int[] m) { fl.Clock.Now = fl.Clock.Now.AddMinutes(1); var s = await Start(c, station, D, shift, m); Assert.True(s.Status == HttpStatusCode.OK, s.ToString()); return s.Body.GetProperty("id").GetGuid(); }
+        Task<Res> Settle(HttpClient c, Guid id, bool cancel) => Post(c, $"/api/register/shifts/close/{id}/settle", new { cancel });
+        async Task<JsonElement> Ctx(HttpClient c) => (await Get(c, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context");
+
+        // L1: a correction stored naming original R and attempt C1; its replay with the two the other way round is refused
+        var stintA = await StartAt(fl.OpG, "GDC-CAST", "A", fl.G1);
+        var r = await Retired(); var c1 = await Retired(); var c2 = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), c2, replaces: r, attempt: c1, stint: stintA)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), c2, replaces: r, attempt: c1, stint: stintA)).Status);
+        var swapped = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), c2, replaces: c1, attempt: r, stint: stintA);
+        Assert.Equal((HttpStatusCode.Conflict, "submission_id_reused"), (swapped.Status, swapped.Code));
+        Assert.Equal("Original", await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ReplacedRole FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", r)));
+        Assert.Equal("Attempt", await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ReplacedRole FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", c1)));
+
+        // H4: Close of A pressed (its number X), delayed; meanwhile the operator starts shift B. The Close of A then arrives: A is
+        // handed over, B stays open and is not handed over; the repeat of X changes nothing
+        var closeX = Guid.NewGuid();
+        var stintB = await StartAt(fl.OpG, "GDC-CAST", "B", fl.G1);
+        Assert.Equal((true, false), await StintRow(stintA));   // ended by the move to B, not handed over
+        var lateClose = await Close(fl.OpG, fl.Gdc, D, "A", closeId: closeX, stint: stintA);
+        Assert.True(lateClose.Status == HttpStatusCode.OK, lateClose.ToString());
+        Assert.Equal((true, true), await StintRow(stintA));
+        Assert.Equal((false, false), await StintRow(stintB));
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A", closeId: closeX, stint: stintA)).Status);
+        Assert.Equal((false, false), await StintRow(stintB));
+        Assert.Equal(stintB, (await Ctx(fl.OpG)).GetProperty("openShift").GetProperty("id").GetGuid());
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterCloseOps WHERE CloseId = @id AND Outcome = N'Closed'", ("@id", closeX)));
+        // a Close that names no stint, a stint of another shift, or a used number with another stint, closes nothing
+        var noStint = await Read(await fl.OpG.PostAsJsonAsync("/api/register/shifts/close", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", unsyncedOnDevice = 0 }));
+        Assert.Equal((HttpStatusCode.BadRequest, "attendance_required"), (noStint.Status, noStint.Code));
+        Assert.Equal("attendance_mismatch", (await Close(fl.OpG, fl.Gdc, D, "A", stint: stintB)).Code);
+        Assert.Equal("close_id_reused", (await Close(fl.OpG, fl.Gdc, D, "B", closeId: closeX, stint: stintB)).Code);
+        Assert.Equal((false, false), await StintRow(stintB));
+
+        // H3: a Close number never seen is Unknown; with cancel it is Cancelled, and that Close is refused when it arrives
+        var y = Guid.NewGuid();
+        Assert.Equal("Unknown", (await Settle(fl.OpG, y, false)).Body.GetProperty("outcome").GetString());
+        Assert.Equal("Cancelled", (await Settle(fl.OpG, y, true)).Body.GetProperty("outcome").GetString());
+        Assert.Equal("Cancelled", (await Settle(fl.OpG, y, false)).Body.GetProperty("outcome").GetString());
+        var cancelled = await Close(fl.OpG, fl.Gdc, D, "B", closeId: y, stint: stintB);
+        Assert.Equal((HttpStatusCode.Conflict, "close_cancelled"), (cancelled.Status, cancelled.Code));
+        Assert.Equal((false, false), await StintRow(stintB));
+        var done = (await Settle(fl.OpG, closeX, true)).Body;
+        Assert.Equal(("Closed", stintA), (done.GetProperty("outcome").GetString(), done.GetProperty("attendanceId").GetGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, (await Settle(fl.OpM, closeX, false)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Settle(fl.SupA, closeX, false)).Status);
+        var z = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "B", closeId: z, stint: stintB)).Status);
+        Assert.Equal((true, true), await StintRow(stintB));
+
+        // M2: handed over at GDC-CAST in shift C, started again there, a punch saved in that second stint, then a move to GDC-HT
+        // before it arrives: the punch names its stint and is stored; one naming the handed-over stint is refused; a stint of
+        // another station is not this entry's
+        var s1 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "C", stint: s1)).Status);
+        var s2 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
+        var s3 = await StartAt(fl.OpG, "GDC-HT", "C");
+        Assert.Equal((true, false), await StintRow(s2));
+        var w = Guid.NewGuid();
+        var moved = await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(2, "SYN-B11-M2"), w, stint: s2);
+        Assert.True(moved.Status == HttpStatusCode.Created, moved.ToString());
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1, "SYN-B11-M2-NOSTINT"))).Status);
+        var old = Guid.NewGuid();
+        Assert.Equal((HttpStatusCode.Conflict, "stint_ended"), await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1, "SYN-B11-M2-OLD"), old, stint: s1) is var o ? (o.Status, o.Code) : default);
+        Assert.Equal(0, await Stored(old));
+        Assert.Equal("attendance_mismatch", (await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1), stint: s3)).Code);
+        // a Close opened on the GDC-CAST stint s2 but pressed after the move to GDC-HT (s3 open) closes nothing: stint_changed
+        var stale = await Close(fl.OpG, fl.Gdc, D, "C", stint: s2);
+        Assert.Equal((HttpStatusCode.Conflict, "stint_changed"), (stale.Status, stale.Code));
+        Assert.Equal((true, false), await StintRow(s2));
+        Assert.Equal((false, false), await StintRow(s3));
+
+        // M3: the QM confirms the handover of an operator still at work: the context no longer shows the stint open (it names the
+        // QM-confirmed handover), and a punch of it is refused; once the operator starts again, it is accepted
+        var sm = await StartAt(fl.OpM, "MC-LINE", "A", fl.M1);
+        var confirm = await Post(fl.SupA, "/api/register/shifts/handover/confirm", new { shopId = fl.Cnc, productionDate = D, shiftCode = "A", attendanceId = sm, reason = "Synthetic: tablet checked, nothing waiting." });
+        Assert.True(confirm.Status == HttpStatusCode.OK, confirm.ToString());
+        Assert.Equal((true, true), await StintRow(sm));
+        var ctx = await Ctx(fl.OpM);
+        Assert.Equal(JsonValueKind.Null, ctx.GetProperty("openShift").ValueKind);
+        Assert.Equal(sm, ctx.GetProperty("handedOverShift").GetProperty("id").GetGuid());
+        var p0 = Guid.NewGuid();
+        Assert.Equal("stint_ended", (await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 0), p0, stint: sm)).Code);
+        Assert.Equal(0, await Stored(p0));
+        var sm2 = await StartAt(fl.OpM, "MC-LINE", "A", fl.M1);
+        Assert.Equal(JsonValueKind.Null, (await Ctx(fl.OpM)).GetProperty("handedOverShift").ValueKind);
+        Assert.Equal(sm2, (await Ctx(fl.OpM)).GetProperty("openShift").GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 0), p0, stint: sm)).Status);
     }
 
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's

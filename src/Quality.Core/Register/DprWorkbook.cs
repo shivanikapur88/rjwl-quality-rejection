@@ -245,6 +245,7 @@ public static class DprWorkbook
         // both informational columns. Otherwise the column has no heading of its own and its figures are named.
         var trMerges = tr.MergeRanges().Where(m => m.Top < DprLayout.TrendsFirstRow).ToList();
         var mergedOnly = new HashSet<int>();
+        var headMerge = new Dictionary<int, string>();   // B11 (Astra H5): the merge a column's heading is read from
         string TrendsHead(int c)
         {
             bool TwoMeasures((string Ref, int Top, int Left, int Bottom, int Right) m)
@@ -260,6 +261,7 @@ public static class DprWorkbook
                 if (tr[at.Item1, at.Item2] is string t && Xlsx.Ws(t) is { Length: > 0 } h)
                 {
                     if (merge.Ref is not null && TwoMeasures(merge)) mergedOnly.Add(c);
+                    if (merge.Ref is not null) headMerge[c] = merge.Ref;
                     return h;
                 }
             }
@@ -306,6 +308,14 @@ public static class DprWorkbook
             days.Add(new DprDay(date, C(DprLayout.TGdc), C(DprLayout.TWarm), null, C(DprLayout.TSetting), C(DprLayout.TMc), C(DprLayout.TMr), null, null, null,
                 CrRecorded: C(DprLayout.TCr), CramRecorded: C(DprLayout.TCram), FromSheet: true));
         }
+        // B11 (Astra H5): the heading of a counted column is checked too. A counted column whose heading reads as a calculated figure
+        // ("Rejection % of production" merged over P40:R40 covers Warm-up in R) cannot be told apart from a percentage: each figure
+        // in it is named with the heading (and its merge), so the all-clear is withheld. The figures are still read as counts.
+        foreach (var c in counted.Where(c => IsCalculatedLabel(Head(c))))
+            foreach (var r in trRows.Keys.Where(r => r >= DprLayout.TrendsFirstRow && trRows[r].Contains(c) && Figure(tr[r, c])).OrderBy(r => r))
+                Control(DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", IsSerial(tr[r, 0]) ? book.DateOf((double)tr[r, 0]!) : null,
+                    $"a figure in counted column {Xlsx.ColName(c)} under \"{Trunc(Head(c), 40)}\"{(headMerge.TryGetValue(c, out var mr) ? $" (merged {mr})" : "")}, a heading that reads as a calculated figure: the register cannot tell whether it is a count",
+                    Shown(tr[r, c]));
         if (month is null) throw new InvalidDataException("No production or rejection days were found in the \"Rej. Trends\" sheet.");
         var first = DateOnly.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture); var nDays = DateTime.DaysInMonth(first.Year, first.Month);
         // B5 (Astra H4, M3): a Rej. Trends row with figures but no date of the month. A labelled total must be the sum of the days; an
