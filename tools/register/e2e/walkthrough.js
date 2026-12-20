@@ -25,6 +25,8 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
   return !!ok;
 }
+// B14: the build under test (its script folder, tablet database version and app number); older builds are named by their commit
+const CUR = 'B14', CUR_DIR = 'b14', CUR_DB = 7, CUR_APP = 14, NEXT = 'B15', NEXT_DIR = 'b15';
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 // ------------------------------------------------------------------------------------------------------------ browser actors
@@ -40,6 +42,22 @@ async function newPage(a) {
   // a refused request is logged by the browser as "Failed to load resource"; that is the refusal under test, not a script error
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) a.errors.push(m.text()); });
   return page;
+}
+// B13 (Astra H2): an older build of the register as a tablet ran it: its page (which names its own scripts) and those scripts, all
+// from one commit. Since B13 the current page loads its scripts from a build folder (b13/), so an older build is served whole.
+const gitFile = (rev, f) => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', rev + ':' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
+function oldBuild(rev) {
+  const f = n => gitFile(rev, 'src/Quality.Api/wwwroot/register/' + n);
+  const b = { 'index.html': f('index.html'), 'i18n.js': f('i18n.js'), 'outbox.js': f('outbox.js'), 'register.js': f('register.js'), 'sw.js': f('sw.js') };
+  return Object.values(b).every(Boolean) ? b : null;
+}
+/** Serves build b (oldBuild) on a page or a whole context; resolves a function that stops serving it. withSw: its worker too. */
+async function routeBuild(target, b, withSw = false) {
+  const html = r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: b['index.html'] });
+  const js = n => r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b[n] });
+  const routes = [[/\/register\/(index\.html)?$/, html], ...['i18n.js', 'outbox.js', 'register.js'].concat(withSw ? ['sw.js'] : []).map(n => ['**/register/' + n, js(n)])];
+  for (const [u, h] of routes) await target.route(u, h);
+  return async () => { for (const [u, h] of routes) await target.unroute(u, h); };
 }
 async function signIn(page, user) {
   if (!page.url().includes('/register/')) await page.goto(BASE + '/register/');
@@ -61,12 +79,12 @@ const text = page => page.evaluate(() => document.getElementById('app').innerTex
 
 // B11: a value that reaches the screen as "null", "undefined" or "NaN" (a DOM append of a missing note) is named here
 const strays = [];
-async function shot(page, name, view, desc) {
+async function shot(page, name, view, desc, opts = {}) {
   const prev = page.viewportSize();
   const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
   if (change) { await page.setViewportSize(VIEW[view]); await page.waitForTimeout(200); }
   const file = `${name}_${view}.jpg`;
-  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; window.scrollTo(0, 0); });
+  await page.evaluate(keep => { const t = document.getElementById('toast'); if (t && !keep) t.hidden = true; window.scrollTo(0, 0); }, !!opts.keepToast);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
   shots.push({ file, view: VIEW_NAME[view], desc });
   const stray = await page.evaluate(() => document.body.innerText.split('\n').map(s => s.trim()).filter(s => /^(null|undefined|NaN|\[object Object\])$/.test(s)));
@@ -1132,15 +1150,13 @@ async function main() {
     // ======================================================== B9 H1 (trial T23): an older app's correction form left open
     // One tab runs the B8 app (its files from commit 3b72ba3); it saves an entry before the new app opens, then opens the correction of
     // a retired entry. The B9 app opens in another tab of the same browser and corrects the same entry; the old tab then presses Save.
-    const git = f => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', '3b72ba3:' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
-    const oldReg = git('src/Quality.Api/wwwroot/register/register.js'), oldOut = git('src/Quality.Api/wwwroot/register/outbox.js');
+    const b8 = oldBuild('3b72ba3'), oldReg = b8 && b8['register.js'], oldOut = b8 && b8['outbox.js'];
     const u9 = await actor(browser, 'op.gdc (B9 mixed versions)', 'tablet'); actors.push(u9);
     const oa = u9.page;
     let t23 = { ok: false, detail: 'the B8 files (commit 3b72ba3) could not be read from git' };
     let na = null;
     if (oldReg && oldOut && base) {
-      await oa.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldReg }));
-      await oa.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldOut }));
+      await routeBuild(oa, b8);
       await signIn(oa, 'op.gdc'); await ready(oa);
       const oldVersion = await oa.evaluate(() => typeof Outbox.save === 'undefined');
       // (a) an entry saved by the old app while it is the only one open: the server refuses it as out of date; it stays on the tablet
@@ -1603,7 +1619,14 @@ async function main() {
     {   // B10 cases (Astra's B9 review): their own block scope, on a browser context of their own (a fresh tablet queue), GDC shift C of day 2
     const shiftC = p => startShift(p, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
     const ready = async p => { if (await onStart(p)) await shiftC(p); await settle(p); };
-    const reloadTo = async p => { await p.reload(); await p.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(p); };
+    const reloadTo = async p => {
+      await p.reload();
+      try { await p.waitForSelector('#outboxCount', { timeout: 20000 }); }
+      catch (e) { const s = await p.evaluate(() => ({ incomplete: document.body.getAttribute('data-incomplete'), h2: [...document.querySelectorAll('h2')].filter(h => h.offsetParent).map(h => h.textContent).join(' | '), toast: (document.getElementById('toast') || {}).textContent || '' })).catch(x => ({ error: String(x) })); throw new Error(`reload did not reach an operator screen: ${JSON.stringify(s)}; ${e.message}`); }
+      await settle(p);
+    };
+    // reloads onto the start screen or the shift screen, then makes sure the shift is started (shift C)
+    const reloadOn = async p => { await p.reload(); await p.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(p); await ready(p); };
     const gdcC = async () => list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'C' });
     const queue = p => p.evaluate(() => new Promise((res, rej) => {
       const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
@@ -1620,8 +1643,7 @@ async function main() {
     const rec = (id, remarks, extra, payload) => Object.assign({ id, owner: own, server: new URL(BASE).origin, userId: uid, visit: null,
       kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks }, payload || {}),
       savedAt: new Date().toISOString(), state: 'refused', attempts: 1, uncertain: false, lastError: 'Synthetic refusal.', code: 'invalid_entry' }, extra || {});
-    const git = f => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', '3b72ba3:' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
-    const oldReg = git('src/Quality.Api/wwwroot/register/register.js'), oldOut = git('src/Quality.Api/wwwroot/register/outbox.js');
+    const b8 = oldBuild('3b72ba3'), oldReg = b8 && b8['register.js'], oldOut = b8 && b8['outbox.js'];
     const u10 = await actor(browser, 'op.gdc (B10)', 'tablet'); actors.push(u10);
 
     // ======================================================== B10 H1 (trial T27): two corrections of one entry, both saved before the upgrade
@@ -1632,8 +1654,7 @@ async function main() {
     let na;
     const L9 = crypto.randomUUID(), L11 = crypto.randomUUID();
     if (oldReg && oldOut && base) {
-      await oa.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldReg }));
-      await oa.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldOut }));
+      await routeBuild(oa, b8);
       await signIn(oa, 'op.gdc'); await ready(oa);
       const dbv = await oa.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const v = o.result.version; o.result.close(); res(v); }; o.onerror = () => res(null); }));
       await u10.ctx.setOffline(true);
@@ -1712,7 +1733,7 @@ async function main() {
     await na.locator('input[name=quantity]').fill('12'); await save(na); await sent(na);
     await na.unroute('**/api/register/submissions');
     const chain = rem(await gdcC(), 'SYN-B10-CHAIN'), sentBody = bodies.find(b => b.payload && b.payload.remarks === 'SYN-B10-CHAIN') || {};
-    const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: 12 });
+    const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: CUR_APP });
     check('B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected',
       rx.status === 200 && ry.status === 200 && chain.length === 1 && cur(chain[0].submission).quantity === 12 && sentBody.replacesSubmissionId === X && sentBody.replacesAttemptId === Y && second.status === 409 && second.body.code === 'already_corrected',
       `original ${X}, attempt ${Y}, sent ${sentBody.submissionId} (replaces ${sentBody.replacesSubmissionId}, attempt ${sentBody.replacesAttemptId}); server rows ${chain.map(v => v.submission.submissionId).join(',')}; second correction ${second.status} ${second.body && second.body.code}`);
@@ -1746,7 +1767,7 @@ async function main() {
     const notSavedAfter = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
     await shot(nc, '57_b10_h3_form_after_handover_not_saved', 'tablet', 'B10 (Astra H3, trial T29): this reject form was open in another tab when the operator handed over the shift. Its Save now stores nothing ("You handed over this shift at this station"); the values stay on the screen.');
     // the server refuses a punch of that stint after the handover as well (a tablet that never saw the Close)
-    const late = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B10-LATEPOST' }), app: 12 });
+    const late = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B10-LATEPOST' }), app: CUR_APP });
     const lateRows = rem(await gdcC(), 'SYN-B10-LATEPOST').length, openRows = rem(await gdcC(), 'SYN-B10-OPENFORM').length;
     await na.unroute('**/api/register/shifts/close'); await nb.unroute('**/api/register/shifts/close');
     check('B10 H2 (T28): two Closes at once: the second Close sends nothing and says the shift is already being closed; a save of the shift during the first Close is refused, also with the tab\'s clock 121 s behind (no time limit)',
@@ -1759,7 +1780,7 @@ async function main() {
 
     // ======================================================== B11 (Astra's B10 review): trial additions to T27-T30
     const gitAt = (rev, f) => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', rev + ':' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
-    const b9Reg = gitAt('f9a4f53', 'src/Quality.Api/wwwroot/register/register.js'), b9Out = gitAt('f9a4f53', 'src/Quality.Api/wwwroot/register/outbox.js');
+    const b9 = oldBuild('f9a4f53'), b9Reg = b9 && b9['register.js'], b9Out = b9 && b9['outbox.js'];
     const dbVersion = p => p.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const v = o.result.version; o.result.close(); res(v); }; o.onerror = () => res(null); }));
     const toastLike = (p, re, ms = 8000) => p.waitForFunction(src => new RegExp(src).test((document.getElementById('toast') || {}).textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
     const markOf = p => p.evaluate(o => Outbox.closeMark(o), own);
@@ -1773,8 +1794,7 @@ async function main() {
     const K9 = crypto.randomUUID(), K11 = crypto.randomUUID();
     if (oldReg && oldOut && b9Reg && b9Out) {
       const o8 = u11.page;
-      await o8.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldReg }));
-      await o8.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldOut }));
+      await routeBuild(o8, b8);
       await signIn(o8, 'op.gdc'); await ready(o8);
       const v8 = await dbVersion(o8);
       await u11.ctx.setOffline(true);
@@ -1784,8 +1804,7 @@ async function main() {
       await o8.close();
       await u11.ctx.setOffline(false);
       const o9 = await newPage(u11);
-      await o9.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b9Reg }));
-      await o9.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b9Out }));
+      await routeBuild(o9, b9);
       await o9.goto(BASE + '/register/'); await o9.waitForSelector('#loginForm'); await o9.waitForTimeout(1500);
       const v9 = await dbVersion(o9), q9 = await queue(o9);
       const unmarked = q9.filter(x => (x.id === K9 || x.id === K11) && !x.held).length;
@@ -1800,7 +1819,7 @@ async function main() {
       await card(n11, 'SYN-B11-LEGACY-11').getByRole('button', { name: 'Send', exact: true }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
       const s11 = await storedWith('SYN-B11-LEGACY-11'); await n11.waitForTimeout(1500);
       const s9 = rem(await gdcC(), 'SYN-B11-LEGACY-9'), s11b = rem(await gdcC(), 'SYN-B11-LEGACY-11');
-      t27b = { ok: v8 === 2 && v9 === 3 && unmarked === 2 && v11 === 5 && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && h9.inheritedFrom === 3 && before === 0 && /Check before sending/.test(pg) && /same action, machine, day and shift/.test(pg)
+      t27b = { ok: v8 === 2 && v9 === 3 && unmarked === 2 && v11 === CUR_DB && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && h9.inheritedFrom === 3 && before === 0 && /Check before sending/.test(pg) && /same action, machine, day and shift/.test(pg)
           && s9.length === 0 && s11.length === 1 && s11b.length === 1 && s11b[0].submission.submissionId === K11 && cur(s11b[0].submission).quantity === 11,
         detail: `database versions B8 ${v8}, after B9 opened it ${v9} (entries left unmarked by B9: ${unmarked}), B11 ${v11}; tablet ${K9} (9) held ${h9 && h9.held} from ${h9 && h9.inheritedFrom}, ${K11} (11) held ${h11 && h11.held}; stored before a person acted ${before}; after Discard of ${K9} and Send of ${K11}: server rows ${s11b.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(',')}, rows of ${K9} ${s9.length}` };
     }
@@ -1863,7 +1882,7 @@ async function main() {
     await n11.getByRole('button', { name: 'Check the Close' }).click(); await n11.waitForTimeout(1200);
     const checkMsg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
-    const cancelToast = await toastLike(n11, /cancelled: your shift stays open/);
+    const cancelToast = await toastLike(n11, /Close cancelled for/);
     const settled = mk ? await call(opTok, 'POST', `/api/register/shifts/close/${mk.token}/settle`, { cancel: false }) : { body: {} };
     await n11b.locator('#app form button[type=submit]').click(); await n11b.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(n11b).catch(() => { });
     const lostRows = rem(await gdcC(), 'SYN-B11-LOSTCLOSE');
@@ -1909,7 +1928,7 @@ async function main() {
     const upStart = await onStart(n11), upBanner = await n11.locator('#closePending').count(), upMark = await markOf(n11);
     await shot(n11, '62_b11_h3_close_done_answer_lost_check', 'tablet', 'B11 (Astra H3, trial T28): a Close reached the server but its answer was lost. With the network up, the register reads the shift again: it has ended, so the start screen shows that Close with its number until it is checked.');
     await n11.getByRole('button', { name: 'Check the Close' }).click();
-    const upToast = await toastLike(n11, /That Close went through/);
+    const upToast = await toastLike(n11, /Close completed for/);
     await settle(n11);
     const upAfter = await markOf(n11), upBannerAfter = await n11.locator('#closePending').count();
     await n11.unroute('**/api/register/shifts/close');
@@ -1979,54 +1998,106 @@ async function main() {
     await w1.close(); await w2.close(); await w3.close();
 
     // ======================================================== B12 (Astra's B11 review)
-    // B12 H1 (T27c): a partial update with the service worker on. The B10 files (e5be4bf) are installed as the tablet's app (their
-    // worker keeps its own copy of each file) and the queue holds two unsent copies of one reject (9 and 11). The server then has B12,
-    // but outbox.js fails to download (503): the new worker cannot install, and the old one supplies its saved B10 outbox.js beside
-    // the new screen. The B12 screen stops before opening the queue: nothing sent, database still version 4. With every file
-    // downloading, B12 opens the queue (version 5), holds both, sends nothing, and lists both in the cutover inventory.
-    const b10 = f => gitAt('e5be4bf', 'src/Quality.Api/wwwroot/register/' + f);
-    const b10Files = { 'register.js': b10('register.js'), 'outbox.js': b10('outbox.js'), 'i18n.js': b10('i18n.js'), 'sw.js': b10('sw.js') };
-    let t27c = { ok: false, detail: 'the B10 files could not be read from git' };
-    const u12sw = await actor(browser, 'op.gdc (B12 service worker)', 'tablet', { sw: true }); actors.push(u12sw);
-    if (Object.values(b10Files).every(Boolean)) {
-      const ctx12sw = u12sw.ctx, p12sw = u12sw.page;
-      let posts12 = 0;
-      await ctx12sw.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') posts12++; return r.continue(); });
-      const routeB10 = async () => { for (const f of Object.keys(b10Files)) await ctx12sw.route('**/register/' + f, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b10Files[f] })); };
-      await routeB10();
-      await p12sw.goto(BASE + '/register/'); await p12sw.waitForSelector('#loginForm');
-      const swReady = await p12sw.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise(r => setTimeout(() => r(false), 15000))]));
-      const cachedB10 = await p12sw.evaluate(async () => { const k = (await caches.keys()).filter(x => x.startsWith('qr-register-')); for (const n of k) { const r = await (await caches.open(n)).match(new URL('outbox.js', location.href).href); if (r) return { cache: n, b12: /BUILD = 'B12'/.test(await r.text()) }; } return null; });
-      const v10 = await dbVersion(p12sw);
-      const K9c = crypto.randomUUID(), K11c = crypto.randomUUID(), t0 = new Date().toISOString();
-      await put(p12sw, rec(K9c, 'SYN-B12-PARTIALUPDATE-9', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 9 }));
-      await put(p12sw, rec(K11c, 'SYN-B12-PARTIALUPDATE-11', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 11 }));
-      for (const f of Object.keys(b10Files)) await ctx12sw.unroute('**/register/' + f);
-      let failed503 = 0;
-      await ctx12sw.route('**/register/outbox.js', r => { failed503++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: outbox.js did not download.' }); });
-      await p12sw.reload(); await p12sw.waitForSelector('#incomplete', { timeout: 20000 }).catch(() => { });
-      const halted = await p12sw.evaluate(() => ({ shown: !!document.getElementById('incomplete'), files: document.body.getAttribute('data-incomplete'), b12Screen: typeof Outbox !== 'undefined' && Outbox.BUILD === undefined, text: (document.getElementById('incomplete') || {}).innerText || '' }));
-      await p12sw.waitForTimeout(2500);
-      const vHalt = await dbVersion(p12sw), qHalt = await queue(p12sw), postsHalt = posts12;
-      await shot(p12sw, '63_b12_h1_partial_update_stopped', 'tablet', 'B12 (Astra H1, trial T27c): the B12 screen arrived but outbox.js did not (503), so the old worker supplied its saved B10 copy. The register stops before opening the tablet\'s queue: nothing is sent, changed or deleted, and it names the file that is out of step.');
-      await ctx12sw.unroute('**/register/outbox.js');
-      await p12sw.reload(); await p12sw.waitForSelector('#loginForm', { timeout: 20000 });
-      await signIn(p12sw, 'op.gdc'); await ready(p12sw); await p12sw.waitForTimeout(3000); await reloadTo(p12sw);
-      const v12 = await dbVersion(p12sw), q12 = await queue(p12sw), h9c = q12.find(x => x.id === K9c), h11c = q12.find(x => x.id === K11c);
-      const rows12 = rem(await gdcC(), 'SYN-B12-PARTIALUPDATE-9').length + rem(await gdcC(), 'SYN-B12-PARTIALUPDATE-11').length;
-      await p12sw.click('#about'); await p12sw.waitForSelector('#inventory', { timeout: 10000 }).catch(() => { });
-      const invText = await p12sw.locator('#inventory').innerText().catch(() => ''), aboutText = await p12sw.locator('#dlg').innerText().catch(() => '');
-      await shot(p12sw, '64_b12_m2_cutover_inventory', 'tablet', 'B12 (Astra M2): "About this tablet" lists every entry held for checking, with its number, the person\'s id, action, place, day, shift, machine, model and die ids and quantity, for the offline cutover inventory. Remarks and names are not shown. The panel also confirms that the screen, queue and language files are one build (B12).');
-      await p12sw.click('#dlgOk').catch(() => { });
-      t27c = { ok: swReady && !!cachedB10 && !cachedB10.b12 && v10 === 4 && failed503 >= 1 && halted.shown && /outbox\.js/.test(halted.files || '') && halted.b12Screen && /did not finish updating/.test(halted.text) && vHalt === 4 && qHalt.filter(x => x.id === K9c || x.id === K11c).every(x => !x.held && x.state === 'saved') && postsHalt === 0
-          && v12 === 5 && !!h9c && !!h11c && h9c.held === 'inherited' && h11c.held === 'inherited' && h9c.inheritedFrom === 4 && posts12 === 0 && rows12 === 0
-          && invText.includes(K9c) && invText.includes(K11c) && !/SYN-B12-PARTIALUPDATE/.test(invText) && /screen, queue and language files: B12/.test(aboutText),
-        detail: `B10 worker ready ${swReady}, its saved outbox.js (${cachedB10 && cachedB10.cache}) is B12: ${cachedB10 && cachedB10.b12}; database with B10 ${v10}; outbox.js refused ${failed503}×; B12 screen stopped ${halted.shown} (files out of step: ${halted.files}), database ${vHalt}, close requests/sends ${postsHalt}; after a complete update: database ${v12}, ${K9c} held ${h9c && h9c.held} from ${h9c && h9c.inheritedFrom}, ${K11c} held ${h11c && h11c.held}; POSTs in all ${posts12}, server rows ${rows12}; inventory lists both numbers ${invText.includes(K9c) && invText.includes(K11c)}, remarks shown ${/SYN-B12-PARTIALUPDATE/.test(invText)}` };
+    // ======================================================== B13 (Astra's B12 review)
+    // B13 H2 (T27c, Astra's repros): one bundle, with the service worker. The B10 build (e5be4bf) is installed as the tablet's app (its
+    // worker keeps each of its files) and the queue holds two unsent copies of one reject (database version 4). The server then has B13.
+    // (a) The B13 page arrives but b13/register.js and b13/outbox.js do not (503): nothing runs over the queue, the page says the
+    // update did not finish. (b) The page does not arrive either: the old worker supplies its saved B10 page, register.js and outbox.js,
+    // and the network gives i18n.js under its old name, which is now the guard: the B10 screen cannot open the queue or send.
+    // (c) Everything downloads: the B13 worker installs its whole bundle, B13 holds both copies (database version 6) and sends nothing;
+    // This tablet names the worker's build. (d) An offline reload comes from that bundle. (e) A next version whose files do not all
+    // arrive does not replace it, and a page of another build offered by the network is not used.
+    const b10 = oldBuild('e5be4bf');
+    let t27c = { ok: false, detail: 'the B10 build could not be read from git' }, t27cb = { ok: false, detail: 'not run' }, t27cc = { ok: false, detail: 'not run' };
+    const u13sw = await actor(browser, 'op.gdc (B13 service worker)', 'tablet', { sw: true }); actors.push(u13sw);
+    const workerOf = p => p.evaluate(() => new Promise(res => {
+      const c = navigator.serviceWorker.controller; if (!c) { res(null); return; }
+      const ch = new MessageChannel(), t = setTimeout(() => res({}), 3000); ch.port1.onmessage = e => { clearTimeout(t); res(e.data); }; c.postMessage({ type: 'qr-build' }, [ch.port2]);
+    }));
+    if (b10) {
+      const cx = u13sw.ctx, px = u13sw.page;
+      let postsX = 0;
+      await cx.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') postsX++; return r.continue(); });
+      const stopB10 = await routeBuild(cx, b10, true);
+      await px.goto(BASE + '/register/'); await px.waitForSelector('#loginForm');
+      const swReady = await px.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise(r => setTimeout(() => r(false), 15000))]));
+      await px.reload(); await px.waitForSelector('#loginForm');   // now served through the B10 worker, which saves each file
+      const peek = await newPage(u13sw); await peek.goto(BASE + '/register/manifest.webmanifest');   // reads the queue without running the register
+      const v10 = await dbVersion(peek);
+      const X9 = crypto.randomUUID(), X11 = crypto.randomUUID(), t0 = new Date().toISOString();
+      await put(peek, rec(X9, 'SYN-B13-BUNDLE-9', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 9 }));
+      await put(peek, rec(X11, 'SYN-B13-BUNDLE-11', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 11 }));
+      await stopB10();
+      const untouched = async () => { const q = (await queue(peek)).filter(x => x.id === X9 || x.id === X11); return q.length === 2 && q.every(x => !x.held && x.state === 'saved'); };
+      let fails = 0;
+      const fail503 = r => { fails++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: this file did not download.' }); };
+      // (b) first, while the old worker still holds its B10 page: the page and the old screen and queue scripts do not arrive, and
+      // neither do the B13 scripts (so the B13 worker cannot install); the old worker supplies its saved copies; the network gives
+      // i18n.js under its old name, which is now the guard
+      const pageRe = /\/register\/(index\.html)?$/;
+      await cx.route(pageRe, fail503); await cx.route('**/register/register.js', fail503); await cx.route('**/register/outbox.js', fail503);
+      await cx.route(`**/register/${CUR_DIR}/register.js`, fail503); await cx.route(`**/register/${CUR_DIR}/outbox.js`, fail503);
+      const errsBefore = u13sw.errors.length;
+      await px.reload(); await px.waitForTimeout(3500);
+      const b = await px.evaluate(() => ({ stale: !!document.getElementById('stale') && window.__qrStale === true, text: (document.getElementById('stale') || {}).innerText || '', build: document.documentElement.getAttribute('data-build'), b10: typeof Outbox !== 'undefined' && Outbox.VERSION === 4 }));
+      const vB = await dbVersion(peek), okB = await untouched(), postsB = postsX, failsB = fails;
+      await shot(px, '67_b13_h2_old_page_stopped_by_guard', 'tablet', 'B13 (Astra H2, trial T27c): the page did not arrive, so the old worker supplied its saved B10 page, screen and queue scripts; the network gave the language file under its old name, which is now the guard. The B10 screen cannot open the tablet\'s queue or send: nothing changed, nothing sent.');
+      // the stopped B10 screen fails when it reaches for the queue or the network: those are the guard working, not errors of the register
+      const stoppedErrors = u13sw.errors.splice(errsBefore);
+      for (const [u, h] of [[pageRe, fail503], ['**/register/register.js', fail503], ['**/register/outbox.js', fail503]]) await cx.unroute(u, h);
+      // (a) the B13 page arrives but its screen and queue scripts still do not: the B13 worker cannot install, the old one stays
+      await px.reload(); await px.waitForTimeout(4500);
+      const a = await px.evaluate(() => { const b = document.getElementById('booting'); return { booting: !!b && getComputedStyle(b).visibility === 'visible', text: b ? b.innerText : '', build: document.documentElement.getAttribute('data-build'), login: !document.getElementById('login').hidden }; });
+      const wA = await workerOf(px);
+      const vA = await dbVersion(peek), okA = await untouched(), postsA = postsX, failsA = fails - failsB;
+      await shot(px, '68_b13_h2_scripts_did_not_arrive', 'tablet', 'B13 (Astra H2, trial T27c): the B13 page arrived but its screen and queue scripts did not (503). Nothing ran over the tablet\'s queue (still database version 4, both older entries unchanged, nothing sent); the page says the update did not finish, and the old worker is still the tablet\'s app.');
+      for (const [u, h] of [[`**/register/${CUR_DIR}/register.js`, fail503], [`**/register/${CUR_DIR}/outbox.js`, fail503]]) await cx.unroute(u, h);
+      t27c = { ok: swReady && v10 === 4 && failsA >= 2 && a.booting && /did not finish updating/.test(a.text) && a.build === CUR && !a.login && !!wA && wA.build === undefined && vA === 4 && okA && postsA === 0,
+        detail: `B10 worker ready ${swReady}, database with B10 ${v10}; (b) b13 scripts refused ${failsA}×, page ${a.build}, opening note shown ${a.booting}, sign-in shown ${a.login}, worker still the old one ${!!wA && wA.build === undefined}, database ${vA}, entries unchanged ${okA}, POSTs ${postsA}` };
+      t27cb = { ok: failsB >= 2 && b.stale && /did not finish updating/.test(b.text) && b.build === null && vB === 4 && okB && postsB === 0,
+        detail: `(a) page, old and b13 scripts refused ${failsB}× (old worker's copies used), B10 page ${b.build === null}, B10 queue file loaded ${b.b10}, guard shown ${b.stale}, database ${vB}, entries unchanged ${okB}, POSTs ${postsB}; the stopped B10 screen's failures (${stoppedErrors.length}): ${stoppedErrors.slice(0, 2).join(' | ').slice(0, 160)}` };
+      // (c) everything downloads: B13 through the old worker, which then hands over to the B13 worker and its bundle
+      await px.reload(); await px.waitForSelector('#loginForm', { timeout: 20000 });
+      let wb = null; for (let i = 0; i < 40; i++) { wb = await workerOf(px); if (wb && wb.build === CUR) break; await px.waitForTimeout(500); }
+      await px.reload(); await px.waitForSelector('#loginForm', { timeout: 20000 });
+      const wb2 = await workerOf(px);
+      await signIn(px, 'op.gdc'); await px.waitForTimeout(3000);
+      const v13 = await dbVersion(peek), qx = await queue(peek), h9 = qx.find(x => x.id === X9), h11 = qx.find(x => x.id === X11);
+      const rowsX = rem(await gdcC(), 'SYN-B13-BUNDLE-9').length + rem(await gdcC(), 'SYN-B13-BUNDLE-11').length;
+      // (d) an offline reload: from the bundle, and This tablet says so
+      await cx.setOffline(true);
+      await px.reload(); await px.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }).catch(() => { });
+      const offBuild = await px.evaluate(() => document.documentElement.getAttribute('data-build'));
+      await px.click('#about'); await px.waitForSelector('#inventory', { timeout: 10000 }).catch(() => { });
+      const panel = await px.locator('#dlg').innerText().catch(() => '');
+      await shot(px, '69_b13_h2_offline_reload_bundle', 'tablet', 'B13 (Astra H2, trial T27c/T27d): reloaded with the network off. "About this tablet" shows that the page and its files are B13 and that the B13 worker keeps its whole bundle; both older copies are held for the cutover inventory.');
+      await px.click('#dlgOk').catch(() => { });
+      await cx.setOffline(false);
+      // (e) the network offers a page of another build (B14, whose files do not download): the worker serves the page from its own
+      // bundle, so the B14 page is never used. (A worker whose files do not all download never installs: case (a).)
+      const page14 = fs.readFileSync(path.resolve(__dirname, '../../../src/Quality.Api/wwwroot/register/index.html'), 'utf8').replace(`data-build="${CUR}"`, `data-build="${NEXT}"`).replace(new RegExp(CUR_DIR + '/', 'g'), NEXT_DIR + '/');
+      let b14 = 0;
+      const html14 = r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page14 }), files14 = r => { b14++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: B14 did not download.' }); };
+      await cx.route(pageRe, html14); await cx.route(`**/register/${NEXT_DIR}/**`, files14);
+      await px.reload(); await px.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }).catch(() => { });
+      const e = { build: await px.evaluate(() => document.documentElement.getAttribute('data-build')), worker: await workerOf(px), b14 };
+      await cx.unroute(pageRe, html14); await cx.unroute(`**/register/${NEXT_DIR}/**`, files14);
+      const full = w => !!w && w.build === CUR && w.verified === true && w.saved === w.total && w.total > 10;
+      t27cc = { ok: full(wb) && full(wb2) && v13 === CUR_DB && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && h9.inheritedFrom === 4 && postsX === 0 && rowsX === 0
+          && offBuild === CUR && panel.includes('page, screen, queue and language files: ' + CUR) && new RegExp(`Yes: version ${CUR} is kept on this tablet, all \\d+ files checked`).test(panel) && panel.includes(X9) && panel.includes(X11) && !/SYN-B13-BUNDLE/.test(panel)
+          && e.build === CUR && full(e.worker) && e.b14 === 0,
+        detail: `(c) worker ${wb && wb.build} ${wb && wb.saved}/${wb && wb.total}, after reload ${wb2 && wb2.build}; database ${v13}; ${X9} held ${h9 && h9.held} from ${h9 && h9.inheritedFrom}, ${X11} held ${h11 && h11.held}; POSTs ${postsX}, server rows ${rowsX}; (d) offline reload page ${offBuild}, panel names the build ${panel.includes('files: ' + CUR)} and the worker's checked bundle ${/is kept on this tablet, all \d+ files checked/.test(panel)}, lists both numbers ${panel.includes(X9) && panel.includes(X11)}, remarks shown ${/SYN-B13-BUNDLE/.test(panel)}; (e) ${NEXT} page offered by the network, its files asked for ${e.b14}×, page still ${e.build}, worker ${e.worker && e.worker.build} ${e.worker && e.worker.saved}/${e.worker && e.worker.total}` };
+      await peek.close();
     }
-    check('B12 H1 (T27c): a partial update (the B12 screen with the old worker\'s saved B10 outbox.js) stops before the tablet\'s queue is opened: nothing sent, database still version 4; once every file downloads, B12 holds both older copies, sends nothing, and lists them in the cutover inventory', t27c.ok, t27c.detail);
-    // B12 H1: a B11 screen over an older queue file sends "app: 11"; the server now refuses every operator entry older than B12
-    const old11 = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B12-APP11' }), app: 11 });
-    check('B12 H1: an entry sent by a B11 screen (app 11) is refused as out of date and not stored', old11.status === 409 && old11.body.code === 'app_out_of_date' && rem(await gdcC(), 'SYN-B12-APP11').length === 0, `${old11.status} ${old11.body && old11.body.code}`);
+    check('B13 H2 (T27c b): the page arrives but its screen and queue scripts do not: nothing runs over the queue (database still version 4, entries unchanged, nothing sent) and the page says the update did not finish', t27c.ok, t27c.detail);
+    check('B13 H2 (T27c a): the old worker supplies its B10 page, screen and queue scripts and the network the language file: the guard stops the B10 screen before it opens the queue or sends (database version 4, entries unchanged, nothing sent)', t27cb.ok, t27cb.detail);
+    check('B13 H2 (T27c c-e): once everything downloads the B13 worker serves its whole bundle; B13 holds both older copies (database version 6) and sends nothing; an offline reload comes from that bundle and This tablet says so; a page of another build offered by the network is not used', t27cc.ok, t27cc.detail);
+    // B12 H1 / B13 L1: the server accepts exactly the current app: a B11 or B12 screen is out of date, an unknown version is not supported
+    const appEntry = n => call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B13-APP' + n }), app: n });
+    const [old11, old12, new14] = [await appEntry(CUR_APP - 2), await appEntry(CUR_APP - 1), await appEntry(CUR_APP + 1)];
+    check('B13 L1: an entry from a B11 or B12 screen (app 11, 12) is refused as out of date, one from an unknown version (app 14) as not supported; none is stored',
+      old11.status === 409 && old11.body.code === 'app_out_of_date' && old12.status === 409 && old12.body.code === 'app_out_of_date' && new14.status === 409 && new14.body.code === 'app_not_supported' && (await gdcC()).filter(v => /SYN-B13-APP/.test(cur(v.submission).remarks || '')).length === 0,
+      `11: ${old11.status} ${old11.body && old11.body.code}; 12: ${old12.status} ${old12.body && old12.body.code}; 14: ${new14.status} ${new14.body && new14.body.code}`);
 
     // B12 H2 (T30c): the server stores a reject of 9 with a remark; its 201 and every look-up (by number, and the retire answer) carry
     // the right number, person, place, day, shift and quantity but leave out the remark. The tablet keeps it awaiting under its
@@ -2046,7 +2117,7 @@ async function main() {
       return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) });
     });
     await n11.route('**/api/register/submissions/*/retire', async r => { nrLooks++; const resp = await r.fetch(); const b = await resp.json(); if (b.held) dropRemark(b.held.submission); return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) }); });
-    await reloadTo(n11); await ready(n11);   // the B11 Close cases leave this tab on the start screen
+    await reloadOn(n11);   // the B11 Close cases leave this tab on the start screen
     await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 9, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-NOREMARK' });
     for (let i = 0; i < 60 && nrPosts < 1; i++) await n11.waitForTimeout(250);
     for (let i = 0; i < 6 && nrLooks < 1; i++) { await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await n11.waitForTimeout(2000); }
@@ -2062,6 +2133,25 @@ async function main() {
       nrPosts >= 2 && nrLooks >= 1 && !!nr && nr.state === 'awaiting' && nr.code !== 'receipt_mismatch' && nrCorrect === 0 && nrRows1 === 1 && nrRows.length === 1 && nrRows[0].submission.submissionId === nr.id && cur(nrRows[0].submission).quantity === 9 && !(await queue(n11)).some(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK'),
       `POSTs ${nrPosts}, look-ups ${nrLooks}; tablet ${nr && nr.id} ${nr && nr.state} (${nr && nr.code}); Correct offered ${nrCorrect}; server rows while answers were partial ${nrRows1}, after ${nrRows.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(', ')}`);
 
+    // No receipt, whether or not the server ever received the number.
+    for (const committed of [false, true]) {
+      await reloadOn(n11); await closeMyShift(n11);
+      await n11.route('**/api/register/shifts/close', async route => {
+        if (committed) await route.fetch();
+        await route.fulfill({ status: 204 });
+      });
+      await n11.getByRole('button', { name: 'Close my shift' }).click();
+      const unconfirmed = await toastLike(n11, /without confirming/);
+      const saved = await markOf(n11);
+      const server = saved && await call(opTok, 'POST', `/api/register/shifts/close/${saved.token}/settle`, { cancel: false });
+      check('B14: 204 retains the Close number, committed=' + committed,
+        unconfirmed && !!saved && server?.body.outcome === (committed ? 'Closed' : 'Unknown'), saved?.token || 'missing number');
+      await n11.unroute('**/api/register/shifts/close');
+      await n11.getByRole('button', { name: committed ? 'Check the Close' : 'Cancel the Close' }).click();
+      if (!committed) await n11.click('#dlgOk');
+      await n11.waitForFunction(() => !document.querySelector('#closePending'));
+    }
+    await reloadOn(n11);
     // B12 H3 (T28e): a Close answered "200 {}" (the stint is still open on the server) keeps its mark: a save in another tab is not
     // refused as handed over but waits for that Close; a settle answer naming ANOTHER close number settles nothing (mark kept, the
     // form still cannot save); Cancel the Close then settles it with its own number, and the form saves once.
@@ -2085,7 +2175,7 @@ async function main() {
     const e2 = await formMsg(n12b), notSaved12 = !(await queue(n12b)).some(x => x.payload && x.payload.remarks === 'SYN-B12-EMPTYCLOSE');
     await n11.unroute('**/api/register/shifts/close/*/settle'); await n11.unroute('**/api/register/shifts/close');
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
-    const cancelled12 = await toastLike(n11, /cancelled: your shift stays open/);
+    const cancelled12 = await toastLike(n11, /Close cancelled for/);
     await n12b.locator('#app form button[type=submit]').click(); await n12b.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(n12b).catch(() => { });
     const ecRows = rem(await gdcC(), 'SYN-B12-EMPTYCLOSE');
     check('B12 H3 (T28e): a Close answered 200 {} keeps its mark (the stint is still open); a save elsewhere waits for that Close instead of "handed over"; a settle answer naming another close number settles nothing; Cancel the Close settles it and the form then saves once',
@@ -2093,6 +2183,401 @@ async function main() {
         && /no answer from the server yet/.test(e2) && notSaved12 && cancelled12 && !(await markOf(n11)) && ecRows.length === 1,
       `close answered 200 {} ${emptyCloses}×, toast ${unconfToast}; mark ${mk12 && mk12.token} kept, server stint still open ${!!ctxOpen}; save "${e1.slice(0, 50)}"; wrong-number settle ${wrongSettles}×: "${wrongMsg.slice(0, 50)}", mark kept ${!!mkAfterWrong}; save "${e2.slice(0, 40)}" saved ${!notSaved12}; cancel ${cancelled12}; rows ${ecRows.length}`);
     await n12b.close();
+
+    // B13 H1 (T27d, Astra's repros): (a) entries a B11 and a B12 screen saved (database version 5, not held, origin 11) are held when
+    // B13 first opens the queue, in the upgrade, and the cutover inventory lists them signed out, with quantity, unit and details for
+    // each kind (M4); signing in sends nothing. (b) A B11 tab left open over the queue cannot save once B13 has opened it.
+    const b11 = oldBuild('64c9edc'), b12 = oldBuild('64871df');
+    let t27d = { ok: false, detail: 'the B11 or B12 build could not be read from git' }, t27d2 = { ok: false, detail: 'not run' };
+    if (b11 && b12) {
+      const u13h = await actor(browser, 'op.gdc (B13 cutover)', 'tablet'); actors.push(u13h);
+      let postsH = 0; await u13h.ctx.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') postsH++; return r.continue(); });
+      const o11 = u13h.page; await routeBuild(o11, b11);
+      await o11.goto(BASE + '/register/'); await o11.waitForSelector('#loginForm'); await o11.evaluate(() => Outbox.durable());
+      const vB11 = await dbVersion(o11);
+      const t0 = new Date().toISOString(), sub0 = cur(base.submission);
+      const mk = (id, kind, station, payload) => Object.assign(rec(id, payload.remarks, { kind, stationCode: station, state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0, origin: 11 }), { payload });
+      const ids = { wip: crypto.randomUUID(), rw7: crypto.randomUUID(), rw12: crypto.randomUUID(), prod: crypto.randomUUID(), tr: crypto.randomUUID(), leak: crypto.randomUUID(), rej12: crypto.randomUUID() };
+      await put(o11, mk(ids.wip, 'WipCount', 'GDC-CAST', { wipLocation: 'SYN-WIP-1', countedQuantity: 9, remarks: 'SYN-B13-WIP-9' }));
+      await put(o11, mk(ids.rw7, 'Rework', 'REWORK', { reworkStage: 'PT', reworkOperation: 'Welding', operations: 7, remarks: 'SYN-B13-RW-7' }));
+      await put(o11, mk(ids.rw12, 'Rework', 'REWORK', { reworkStage: 'PT', reworkOperation: 'Welding', operations: 12, remarks: 'SYN-B13-RW-12' }));
+      await put(o11, mk(ids.prod, 'Production', 'GDC-CAST', { machineId: M['SYN-G1'], produced: 40, modelId: sub0.modelId, dieId: sub0.dieId, remarks: 'SYN-B13-PROD-40' }));
+      await put(o11, mk(ids.tr, 'Transfer', 'GDC-CAST', { fromLocation: 'SYN-A', toLocation: 'SYN-B', quantity: 5, remarks: 'SYN-B13-TR-5' }));
+      await put(o11, mk(ids.leak, 'LeakTest', 'GDC-CAST', { machineId: M['SYN-G1'], wheelId: 'SYN-W-777', castingDate: D2, leakResult: 'Fail', remarks: 'SYN-B13-LEAK' }));
+      await o11.close();
+      // the B12 screen opens the same queue (version 5: no upgrade, nothing held) and saves one more
+      const o12 = await newPage(u13h); await routeBuild(o12, b12);
+      await o12.goto(BASE + '/register/'); await o12.waitForSelector('#loginForm'); await o12.waitForTimeout(1500);
+      const vB12 = await dbVersion(o12);
+      await put(o12, mk(ids.rej12, 'Rejection', 'GDC-CAST', Object.assign({}, sub0, { machineId: M['SYN-G1'], quantity: 4, remarks: 'SYN-B13-B12SAVED' })));
+      const unheldB12 = (await queue(o12)).filter(x => Object.values(ids).includes(x.id) && !x.held).length;
+      await o12.close();
+      // B13 opens it, signed out: every one is held, and the cutover inventory lists each with its quantity, unit and details
+      const o13 = await newPage(u13h); await o13.goto(BASE + '/register/'); await o13.waitForSelector('#loginForm'); await o13.waitForTimeout(1500);
+      const v13h = await dbVersion(o13), q13 = (await queue(o13)).filter(x => Object.values(ids).includes(x.id));
+      await o13.click('#about'); await o13.waitForSelector('#inventory', { timeout: 10000 }).catch(() => { });
+      const inv = await o13.locator('#inventory').innerText().catch(() => '');
+      await shot(o13, '70_b13_h1_m4_inventory_of_b11_and_b12_entries', 'tablet', 'B13 (Astra H1, M4, trial T27d): entries saved by a B11 and a B12 screen (database version 5) are held when B13 first opens the queue, and the cutover inventory lists every one signed out: rework in operations with its stage and operation, counts in pieces, the transfer route, the WIP location and the leak-test wheel. Remarks and names are not shown.');
+      await o13.click('#dlgOk').catch(() => { });
+      await signIn(o13, 'op.gdc'); await o13.waitForTimeout(3000);
+      const q13b = (await queue(o13)).filter(x => Object.values(ids).includes(x.id));
+      const rowsH = (await gdcC()).filter(v => /SYN-B13-(WIP|RW|PROD|TR|LEAK|B12SAVED)/.test(cur(v.submission).remarks || '')).length;
+      const has = s => inv.includes(s);
+      t27d = { ok: vB11 === 5 && vB12 === 5 && unheldB12 === 7 && v13h === CUR_DB && q13.length === 7 && q13.every(x => x.held === 'inherited' && x.inheritedFrom === 5) && Object.values(ids).every(has)
+          && has('9 pieces') && has('7 operations') && has('12 operations') && has('PT · Welding') && has('40 pieces') && has('SYN-A · SYN-B') && has('SYN-WIP-1') && has('SYN-W-777') && has('4 pieces') && !/SYN-B13-/.test(inv)
+          && postsH === 0 && rowsH === 0 && q13b.length === 7 && q13b.every(x => x.held),
+        detail: `database: B11 ${vB11}, B12 ${vB12} (entries left unheld by B12: ${unheldB12}), B13 ${v13h}; held from 5: ${q13.filter(x => x.held === 'inherited' && x.inheritedFrom === 5).length} of ${q13.length}; inventory lists every number ${Object.values(ids).every(has)}, WIP "9 pieces" ${has('9 pieces')}, rework "7 operations" ${has('7 operations')} and "12 operations" ${has('12 operations')} with "PT · Welding" ${has('PT · Welding')}, transfer route ${has('SYN-A · SYN-B')}, leak wheel ${has('SYN-W-777')}, remarks shown ${/SYN-B13-/.test(inv)}; after sign-in: POSTs ${postsH}, server rows ${rowsH}, still held ${q13b.filter(x => x.held).length}` };
+
+      // (b) a B11 tab with a form open over the queue; B13 opens on the same tablet; the B11 tab then saves
+      const u13s = await actor(browser, 'op.gdc (B13 stale form)', 'tablet'); actors.push(u13s);
+      const s11 = u13s.page; await routeBuild(s11, b11);
+      let postsS = 0; await s11.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') postsS++; return r.continue(); });
+      await signIn(s11, 'op.gdc'); await ready(s11);
+      await fillReject(s11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 6, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B13-STALEFORM' });
+      const vS11 = await dbVersion(s11);
+      const s13 = await newPage(u13s); await s13.goto(BASE + '/register/'); await s13.waitForSelector('#loginForm'); await s13.waitForTimeout(1500);
+      const vS13 = await dbVersion(s13);
+      await s13.click('#about'); await s13.waitForSelector('#inventory', { timeout: 10000 }).catch(() => { });
+      const invS = await s13.locator('#inventory').innerText().catch(() => ''); await s13.click('#dlgOk').catch(() => { });
+      await s11.locator('#app form button[type=submit]').click(); await s11.waitForTimeout(2500);
+      const s11State = await s11.evaluate(() => ({ outdated: !!document.getElementById('outdated'), msg: ((document.querySelector('#app form .error') || {}).innerText || (document.getElementById('toast') || {}).textContent || '') }));
+      const direct = await s11.evaluate(() => Outbox.forOwner('x').then(() => 'opened', e => (e && e.name) || String(e)));
+      await shot(s11, '71_b13_h1_old_tab_cannot_save', 'tablet', 'B13 (Astra H1, trial T27d): a B11 tab with a form open over the tablet\'s queue. B13 opened the queue in another tab (database version 6), so the B11 tab can no longer save: it says a newer version was opened and the entry is not stored on the tablet or sent.');
+      const staleOnTablet = (await queue(s13)).filter(x => x.payload && x.payload.remarks === 'SYN-B13-STALEFORM').length;
+      const staleRows = rem(await gdcC(), 'SYN-B13-STALEFORM').length;
+      t27d2 = { ok: vS11 === 5 && vS13 === CUR_DB && /No entry on this tablet is held/.test(invS) && s11State.outdated && direct === 'VersionError' && staleOnTablet === 0 && postsS === 0 && staleRows === 0,
+        detail: `database: B11 tab ${vS11}, after B13 opened it ${vS13}; inventory before the B11 save "${invS.replace(/\s+/g, ' ').slice(0, 60)}"; B11 tab: newer-version notice ${s11State.outdated}, message "${s11State.msg.slice(0, 60)}", its queue file now gets ${direct}; on the tablet ${staleOnTablet}, POSTs ${postsS}, server rows ${staleRows}` };
+      await s13.close();
+    }
+    check('B13 H1 (T27d a): entries a B11 and a B12 screen saved (database version 5) are held when B13 opens the queue (version 6), listed in the cutover inventory signed out with quantity, unit and details (M4), and not sent after sign-in', t27d.ok, t27d.detail);
+    check('B13 H1 (T27d b): a B11 tab with a form open cannot save once B13 has opened the queue: nothing on the tablet, nothing sent', t27d2.ok, t27d2.detail);
+
+    // B13 M1 (T28f): a Close answered 200 with a receipt naming this number, this stint and Closed but another day and shift (the stint
+    // is still open on the server) keeps its mark; a settle answer naming Closed for another shift settles nothing; Cancel settles it.
+    await reloadOn(n11);
+    await closeMyShift(n11);
+    let rc1Posts = 0, rc1Body = null;
+    await n11.route('**/api/register/shifts/close', r => { rc1Posts++; rc1Body = r.request().postDataJSON(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ExceptionsOpen', close: { closeId: rc1Body.closeId, attendanceId: rc1Body.attendanceId, outcome: 'Closed', shopId: GDC, productionDate: addDays(D2, -1), shiftCode: 'A' } }) }); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    const rc1Toast = await toastLike(n11, /without confirming this Close/);
+    await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
+    const rc1Mark = await markOf(n11), rc1Open = (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift;
+    let rc1Settles = 0;
+    await n11.route('**/api/register/shifts/close/*/settle', r => { rc1Settles++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closeId: rc1Body.closeId, outcome: 'Closed', attendanceId: rc1Body.attendanceId, shopId: GDC, productionDate: D2, shiftCode: 'A' }) }); });
+    await n11.getByRole('button', { name: 'Check the Close' }).click(); await n11.waitForTimeout(1200);
+    const rc1Msg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
+    const rc1Kept = await markOf(n11);
+    await shot(n11, '72_b13_m1_receipt_names_another_shift', 'tablet', 'B13 (Astra M1, trial T28f): the Close\'s answer named this Close\'s number and stint but another day and shift, and so did the answer to "Check the Close". Neither settles it: the stint is still open, the Close keeps its number and nothing of the shift is saved until it is settled.');
+    await n11.unroute('**/api/register/shifts/close/*/settle'); await n11.unroute('**/api/register/shifts/close');
+    await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
+    const rc1Cancel = await toastLike(n11, /Close cancelled for/);
+    check('B13 M1 (T28f): a Close receipt with the right number, stint and Closed but another day and shift keeps the mark (the stint is open); a Closed settle answer for another shift settles nothing; Cancel the Close then settles it',
+      rc1Posts === 1 && rc1Toast && !!rc1Mark && rc1Mark.token === rc1Body.closeId && !!rc1Open && rc1Open.id === rc1Body.attendanceId && rc1Settles === 1 && /about another Close/.test(rc1Msg) && !!rc1Kept && rc1Kept.token === rc1Mark.token && rc1Cancel && !(await markOf(n11)),
+      `close answered 1×${rc1Posts}, toast ${rc1Toast}; mark ${rc1Mark && rc1Mark.token} (request ${rc1Body && rc1Body.closeId}); server stint open ${!!rc1Open}; settle ${rc1Settles}×: "${rc1Msg.slice(0, 50)}", mark kept ${!!rc1Kept}; cancelled ${rc1Cancel}`);
+
+    // B13 M2 (T28g): the server's answer is known but the tablet cannot record it (the write that removes the mark fails). Cancelled:
+    // the screen says the server cancelled it AND that the tablet still has to record it; the Close keeps its number and "Check the
+    // Close"; once the tablet can write, Check settles it. Closed directly: the same, and the start screen shows the Close to check.
+    const breakWrites = p => p.evaluate(() => { window.__endClose = Outbox.endClose; Outbox.endClose = () => Promise.reject(new Error('Synthetic: the tablet could not write.')); });
+    const mendWrites = p => p.evaluate(() => { if (window.__endClose) Outbox.endClose = window.__endClose; });
+    await reloadOn(n11);
+    await closeMyShift(n11);
+    await n11.route('**/api/register/shifts/close', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /without confirming this Close/);
+    await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
+    await n11.unroute('**/api/register/shifts/close');
+    await breakWrites(n11);
+    await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk'); await n11.waitForTimeout(1500);
+    const m2Msg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
+    const m2Mark = await markOf(n11), m2Num = await n11.locator('#closePending code').innerText().catch(() => '');
+    const m2Server = m2Mark ? (await call(opTok, 'POST', `/api/register/shifts/close/${m2Mark.token}/settle`, { cancel: false })).body.outcome : null;
+    await shot(n11, '73_b13_m2_cancelled_on_server_not_recorded', 'tablet', 'B13 (Astra M2, trial T28g): the server cancelled the Close, but the tablet could not record it. The screen says both: the shift stays open on the server, and nothing of it is saved here until the tablet records it. The Close keeps its number and "Check the Close".');
+    await mendWrites(n11);
+    await n11.getByRole('button', { name: 'Check the Close' }).click();
+    const m2Done = await toastLike(n11, /Close cancelled for/), m2After = await markOf(n11);
+    // closed on the server directly, the tablet cannot record it
+    await reloadOn(n11);
+    await closeMyShift(n11);
+    await breakWrites(n11);
+    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    const m2cToast = await toastLike(n11, /closed your shift, but this tablet could not record it/, 15000);
+    await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
+    const m2cMark = await markOf(n11), m2cOpen = (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift, m2cBanner = await n11.locator('#closePending').count();
+    await mendWrites(n11);
+    await n11.getByRole('button', { name: 'Check the Close' }).click();
+    const m2cDone = await toastLike(n11, /Close completed for/), m2cAfter = await markOf(n11);
+    check('B13 M2 (T28g): a Close the server cancelled, or closed, that the tablet could not record: the screen says the server\'s outcome and that the tablet still has to record it; the Close keeps its number and "Check the Close" until the tablet records it, then it is settled',
+      /Close cancelled for/.test(m2Msg) && /could not record the result/.test(m2Msg) && !!m2Mark && m2Num === m2Mark.token && m2Server === 'Cancelled' && m2Done && !m2After
+        && m2cToast && !!m2cMark && !m2cOpen && m2cBanner === 1 && m2cDone && !m2cAfter,
+      `cancelled: "${m2Msg.slice(0, 70)}", mark kept ${!!m2Mark}, number shown ${m2Num === (m2Mark && m2Mark.token)}, server says ${m2Server}; after the tablet can write: settled ${m2Done}, mark ${!!m2After}; closed: toast ${m2cToast}, mark kept ${!!m2cMark}, server stint open ${!!m2cOpen}, Close shown ${m2cBanner}; then settled ${m2cDone}, mark ${!!m2cAfter}`);
+
+    // ======================================================== B14 (Astra's B13 review)
+    // B14 M4 (T28i): a save that finds a Close whose outcome the server knows but the tablet cannot record says that outcome (never
+    // "the server could not be reached"), keeps the values and points to "Check the Close"; once the tablet can write it saves (cancelled)
+    // or says the shift was handed over (closed).
+    await reloadOn(n11);
+    await closeMyShift(n11);
+    await n11.route('**/api/register/shifts/close', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /without confirming this Close/);
+    await n11.unroute('**/api/register/shifts/close');
+    const m4Mark = await markOf(n11);
+    const m4Srv = m4Mark ? (await call(opTok, 'POST', `/api/register/shifts/close/${m4Mark.token}/settle`, { cancel: true })).body.outcome : null;
+    const f4 = await newPage(u11); await signIn(f4, 'op.gdc'); await ready(f4);
+    await fillReject(f4, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 3, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B14-M4-CANCELLED' });
+    await breakWrites(f4);
+    await f4.locator('#app form button[type=submit]').click(); await f4.waitForTimeout(2000);
+    const m4c = await formMsg(f4), m4cKept = await f4.locator('textarea[name=remarks]').inputValue().catch(() => '');
+    const m4cOnTablet = (await queue(f4)).filter(x => x.payload && x.payload.remarks === 'SYN-B14-M4-CANCELLED').length;
+    await shot(f4, '74_b14_m4_save_finds_unrecorded_cancel', 'tablet', 'B14 (Astra M4, trial T28i): the server cancelled the earlier Close, but this tablet could not record that. The save says so (not "the server cannot be reached"), keeps every value in the form, and points to "Check the Close" on the shift screen.');
+    await mendWrites(f4);
+    await f4.locator('#app form button[type=submit]').click(); await f4.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(f4).catch(() => { });
+    const m4cRows = rem(await gdcC(), 'SYN-B14-M4-CANCELLED').length;
+    // closed on the server, its answer lost (a form is open in the other tab); the tablet cannot record it when that form saves
+    await fillReject(f4, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 2, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B14-M4-CLOSED' });
+    await reloadOn(n11);
+    await closeMyShift(n11);
+    await n11.route('**/api/register/shifts/close', async r => { await r.fetch().catch(() => null); return r.abort('connectionreset'); });
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /No answer from the server/, 15000);
+    await n11.unroute('**/api/register/shifts/close');
+    await breakWrites(f4);
+    await f4.locator('#app form button[type=submit]').click(); await f4.waitForTimeout(2000);
+    const m4d = await formMsg(f4), m4dKept = await f4.locator('textarea[name=remarks]').inputValue().catch(() => '');
+    await mendWrites(f4);
+    await f4.locator('#app form button[type=submit]').click(); await f4.waitForTimeout(2000);
+    const m4dAfter = await formMsg(f4), m4dRows = rem(await gdcC(), 'SYN-B14-M4-CLOSED').length;
+    check('B14 M4 (T28i): a save that finds a Close the server cancelled, or closed, but the tablet could not record says the server\'s outcome (not "cannot be reached"), keeps the values and points to "Check the Close"; once the tablet can write, the cancelled case saves once and the closed case is refused as handed over',
+      m4Srv === 'Cancelled' && /Close cancelled for/.test(m4c) && /Check the Close/.test(m4c) && !/cannot be reached|could not be reached/.test(m4c) && m4cKept === 'SYN-B14-M4-CANCELLED' && m4cOnTablet === 0 && m4cRows === 1
+        && /Close completed for/.test(m4d) && /Check the Close/.test(m4d) && !/could not be reached/.test(m4d) && m4dKept === 'SYN-B14-M4-CLOSED' && /handed over/.test(m4dAfter) && m4dRows === 0,
+      `server: ${m4Srv}; cancelled: "${m4c.slice(0, 70)}", values kept ${m4cKept === 'SYN-B14-M4-CANCELLED'}, on tablet ${m4cOnTablet}, stored after the tablet could write ${m4cRows}; closed: "${m4d.slice(0, 70)}", values kept ${m4dKept === 'SYN-B14-M4-CLOSED'}, then "${m4dAfter.slice(0, 50)}", stored ${m4dRows}`);
+    await f4.close();
+
+    // B14 M1 (T28j): a wholly cached B13 app (its page and scripts as its worker kept them) can sign in but cannot start a shift or close
+    // one: the server refuses both (app_out_of_date) and nothing changes.
+    const b13 = (() => { const f = n => gitFile('8e1d13c', 'src/Quality.Api/wwwroot/register/' + n); const b = { 'index.html': f('index.html'), 'b13/i18n.js': f('b13/i18n.js'), 'b13/outbox.js': f('b13/outbox.js'), 'b13/register.js': f('b13/register.js') }; return Object.values(b).every(Boolean) ? b : null; })();
+    let t28j = { ok: false, detail: 'the B13 build could not be read from git' };
+    if (b13) {
+      const u13c = await actor(browser, 'op.gdc (cached B13 app)', 'tablet'); actors.push(u13c);
+      const c13 = u13c.page;
+      await c13.route(/\/register\/(index\.html)?$/, r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: b13['index.html'] }));
+      for (const n of ['i18n.js', 'outbox.js', 'register.js']) await c13.route(`**/register/b13/${n}`, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: b13['b13/' + n] }));
+      const c13Posts = [];
+      await c13.route(/\/api\/register\/(shift\/start|shifts\/close)$/, async r => { const resp = await r.fetch(); c13Posts.push({ url: new URL(r.request().url()).pathname, body: r.request().postDataJSON(), status: resp.status(), code: ((await resp.json().catch(() => ({}))) || {}).code }); return r.fulfill({ response: resp }); });
+      const openNow = async () => (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift;
+      const before = await openNow();
+      if (before) await call(opTok, 'POST', '/api/register/shift/end', {});
+      await signIn(c13, 'op.gdc');
+      const b13Build = await c13.evaluate(() => document.documentElement.getAttribute('data-build'));
+      let startMsg = '';
+      if (await onStart(c13)) {
+        await startShift(c13, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1']] }).catch(() => { });
+        startMsg = await c13.locator('#app form p.error[role=alert]').innerText().catch(() => '');
+      }
+      const startedByB13 = await openNow();
+      // the shift is started from the current app; the cached B13 app then presses Close
+      const st = await call(opTok, 'POST', '/api/register/shift/start', { stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', machineIds: [M['SYN-G1']], app: CUR_APP });
+      await c13.reload(); await c13.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(c13);
+      await closeMyShift(c13);
+      await c13.getByRole('button', { name: 'Close my shift' }).click();
+      const c13Toast = await toastLike(c13, /older version of the register/, 15000);
+      await shot(c13, '75_b14_m1_cached_b13_close_refused', 'tablet', 'B14 (Astra M1, trial T28j): a wholly cached B13 app (page and scripts kept by its worker) pressed "Close my shift". The server refuses a Close from an older app: nothing was changed, the shift stays open, and the screen says to reload the register.', { keepToast: true });
+      const after = await openNow(), closeReq = c13Posts.find(x => x.url.endsWith('/shifts/close')), startReq = c13Posts.find(x => x.url.endsWith('/shift/start'));
+      t28j = { ok: b13Build === 'B13' && !!startReq && startReq.status === 409 && startReq.code === 'app_out_of_date' && /older version of the register/.test(startMsg) && !startedByB13 && st.status === 200
+          && !!closeReq && closeReq.body.app === undefined && closeReq.status === 409 && closeReq.code === 'app_out_of_date' && c13Toast && !!after && after.id === st.body.id,
+        detail: `page ${b13Build}; start from B13: ${startReq && startReq.status} ${startReq && startReq.code} "${startMsg.slice(0, 50)}", stint started ${!!startedByB13}; Close from B13 (app sent: ${closeReq && closeReq.body.app}): ${closeReq && closeReq.status} ${closeReq && closeReq.code}, toast ${c13Toast}; stint still open ${!!after && after.id === (st.body && st.body.id)}` };
+      await call(opTok, 'POST', '/api/register/shift/end', {});
+    }
+    check('B14 M1 (T28j): a wholly cached B13 app can sign in but cannot start a shift or close one: the server refuses both as out of date, nothing changes, and the screen says to reload', t28j.ok, t28j.detail);
+
+    // B14 H1 (T28h, Astra's repro): a lost Close followed by a shop change. op.two works in GDC and CNC. (a) Its Close of the GDC stint
+    // reaches the server but the answer is lost: the mark stays. It starts at MC-LINE (CNC) and presses Close: the earlier Close is NOT
+    // sent again for CNC under its number; it is settled by its number with its own details (GDC), its outcome is said, and a new Close is
+    // offered, which closes the CNC stint. (b) The same with a Close that never reached the server: the earlier one is "not seen yet", its
+    // mark stays and nothing is sent for CNC; Cancel the Close settles it (cancelled on the server), then the CNC Close goes.
+    await call(fx.admin, 'POST', '/api/admin/users', { employeeCode: 'SYNOP3', username: 'op.two', displayName: 'Synthetic Operator Two Shops', role: 'QualityInspector', password: PW, shopIds: [GDC, CNC] });
+    const twoId = (await call(fx.admin, 'GET', '/api/admin/users')).body.find(u => u.username === 'op.two').id;
+    await call(fx.admin, 'PUT', `/api/register/admin/users/${twoId}/stations`, ['GDC-CAST', 'MC-LINE']);
+    const ownTwo = new URL(BASE).origin + '|' + twoId, markTwo = p => p.evaluate(o => Outbox.closeMark(o), ownTwo);
+    const twoTok = await login('op.two');
+    const openTwo = async () => (await call(twoTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift;
+    const u14 = await actor(browser, 'op.two (B14 Close and shop change)', 'tablet'); actors.push(u14);
+    const t1 = u14.page; await signIn(t1, 'op.two');
+    const closes = [], settlesTwo = [];
+    await t1.route('**/api/register/shifts/close/*/settle', r => { settlesTwo.push(r.request().url().split('/close/')[1].split('/')[0]); return r.continue(); });
+    const lose = { mode: null };
+    await t1.route('**/api/register/shifts/close', async r => {
+      closes.push(r.request().postDataJSON());
+      if (lose.mode === 'answer') { await r.fetch().catch(() => null); return r.abort('connectionreset'); }
+      if (lose.mode === 'request') return r.abort('connectionreset');
+      return r.continue();
+    });
+    const pressClose = async () => { await t1.getByRole('button', { name: 'Close my shift' }).click(); };
+    // (a) answer lost
+    await startShift(t1, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1']] });
+    const gdcStint = (await openTwo() || {}).id;
+    await closeMyShift(t1); lose.mode = 'answer'; await pressClose();
+    const aLost = await toastLike(t1, /No answer from the server/, 15000); lose.mode = null;
+    const aMark = await markTwo(t1);
+    await t1.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }); await settle(t1);
+    await startShift(t1, { station: 'MC-LINE', shift: 'C', date: D2, machines: [M['SYN-M1']] });
+    const cncStint = (await openTwo() || {}).id;
+    // The old GDC receipt reaches Save while the operator is working in CNC.
+    const cncForm = await newPage(u14); await signIn(cncForm, 'op.two');
+    await fillReject(cncForm, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 3, model: 'SYN-MODEL-A' });
+    await breakWrites(cncForm);
+    await cncForm.locator('#app form button[type=submit]').click();
+    await cncForm.getByText(/This entry was not saved/).waitFor();
+    const scoped = await formMsg(cncForm);
+    check('B14: CNC Save identifies the GDC Close when the local receipt write fails',
+      scoped.includes('Close completed for GDC,') && scoped.includes('shift C')
+      && !scoped.includes('your shift is closed') && (await openTwo())?.id === cncStint
+      && (await markTwo(t1))?.token === aMark.token && await cncForm.locator('input[name=quantity]').inputValue() === '3', scoped);
+    await cncForm.close();
+    await closeMyShift(t1);
+    const n0 = closes.length, s0 = settlesTwo.length;
+    await pressClose();
+    const aEarlier = await toastLike(t1, /earlier Close on this tablet .* it was done/, 15000);
+    // the handover screen is drawn again once the earlier Close is settled: its "no answer yet" card must be gone
+    const aCardGone = await t1.waitForFunction(() => !document.getElementById('closePending') && /Hand over \/ close my shift/.test((document.querySelector('#app h2') || {}).textContent || ''), null, { timeout: 15000 }).then(() => true, () => false);
+    await settle(t1);
+    const aAfter = { posts: closes.length - n0, settles: settlesTwo.slice(s0), mark: await markTwo(t1), open: await openTwo(), cardGone: aCardGone };
+    await shot(t1, '76_b14_h1_earlier_close_settled_after_shop_change', 'tablet', 'B14 (Astra H1, trial T28h): the GDC Close\'s answer was lost; the operator then started at MC-LINE (another shop) and pressed "Close my shift". The earlier Close was not sent again for this shop: it was settled by its number with its own shop, day and shift ("it was done"), and this shift stays open until "Close my shift" is pressed again.', { keepToast: true });
+    await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
+    const n1 = closes.length; await pressClose();
+    const aClosed = await toastLike(t1, /Your shift is closed/, 15000);
+    const aNew = closes[n1], aSrv = aMark ? (await call(twoTok, 'POST', `/api/register/shifts/close/${aMark.token}/settle`, { cancel: false })).body : {};
+    const aOpenEnd = await openTwo();
+    const h1a = !!aMark && aMark.shopId === GDC && aMark.visit === gdcStint && aLost && aEarlier && aAfter.posts === 0 && aAfter.settles.length === 1 && aAfter.settles[0] === aMark.token && !aAfter.mark && aAfter.cardGone && !!aAfter.open && aAfter.open.id === cncStint
+      && aClosed && !!aNew && aNew.closeId !== aMark.token && aNew.shopId === CNC && aNew.attendanceId === cncStint && aNew.app === CUR_APP && !aOpenEnd && aSrv.outcome === 'Closed' && aSrv.shopId === GDC && aSrv.attendanceId === gdcStint;
+    check('B14 H1 (T28h a): a GDC Close whose answer was lost, then a Close at MC-LINE (another shop): the earlier Close is not sent again for the new shop; it is settled by its number with its own shop (done), said, and a new Close (new number, CNC stint, current app) closes the CNC shift',
+      h1a, `lost Close: toast ${aLost}, mark ${aMark && aMark.token} shop ${aMark && aMark.shopId} stint ${aMark && aMark.visit === gdcStint}; first press at CNC: close requests ${aAfter.posts}, settles ${aAfter.settles.length} (${aAfter.settles[0] === (aMark && aMark.token) ? 'its own number' : 'other'}), toast ${aEarlier}, mark left ${!!aAfter.mark}, its card gone ${aAfter.cardGone}, CNC stint open ${!!aAfter.open && aAfter.open.id === cncStint}; second press: toast ${aClosed}, new number ${!!aNew && aNew.closeId !== (aMark && aMark.token)}, shop ${aNew && aNew.shopId}, stint ${aNew && aNew.attendanceId === cncStint}, app ${aNew && aNew.app}, open after ${!!aOpenEnd}; server on the first number: ${aSrv.outcome} shop ${aSrv.shopId}`);
+    // (b) the Close never reached the server
+    await t1.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }); await settle(t1);
+    await startShift(t1, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1']] });
+    const gdc2 = (await openTwo() || {}).id;
+    await closeMyShift(t1); lose.mode = 'request'; await pressClose();
+    const bLost = await toastLike(t1, /No answer from the server/, 15000); lose.mode = null;
+    const bMark = await markTwo(t1);
+    await t1.getByRole('button', { name: 'Back' }).click().catch(() => { }); await settle(t1);
+    await startShift(t1, { station: 'MC-LINE', shift: 'C', date: D2, machines: [M['SYN-M1']] });
+    const cnc2 = (await openTwo() || {}).id;
+    await closeMyShift(t1);
+    const n2 = closes.length; await pressClose();
+    const bPending = await toastLike(t1, /earlier Close of your shift has no answer from the server yet/, 15000);
+    const bAfter = { posts: closes.length - n2, mark: await markTwo(t1) };
+    await t1.getByRole('button', { name: 'Cancel the Close' }).click(); await t1.waitForSelector('#dlg[open]'); await t1.click('#dlgOk');
+    const bCancelled = await toastLike(t1, /Close cancelled for/, 15000);
+    await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
+    const n3 = closes.length; await pressClose();
+    const bClosed = await toastLike(t1, /Your shift is closed/, 15000);
+    const bNew = closes[n3], bSrv = bMark ? (await call(twoTok, 'POST', `/api/register/shifts/close/${bMark.token}/settle`, { cancel: false })).body.outcome : null;
+    check('B14 H1 (T28h b): a GDC Close that never reached the server, then a Close at MC-LINE: nothing is sent for the new shop and the earlier Close keeps its mark ("no answer yet"); Cancel the Close settles it (cancelled on the server), then a new Close closes the CNC shift',
+      !!bMark && bMark.visit === gdc2 && bLost && bPending && bAfter.posts === 0 && !!bAfter.mark && bAfter.mark.token === bMark.token && bCancelled && bClosed && !!bNew && bNew.closeId !== bMark.token && bNew.shopId === CNC && bNew.attendanceId === cnc2 && bSrv === 'Cancelled' && !(await openTwo()),
+      `lost Close ${bLost}, mark ${bMark && bMark.token}; press at CNC: toast ${bPending}, close requests ${bAfter.posts}, mark kept ${!!bAfter.mark && bAfter.mark.token === (bMark && bMark.token)}; cancel ${bCancelled}; new Close ${bClosed} (shop ${bNew && bNew.shopId}, stint ${bNew && bNew.attendanceId === cnc2}); server on the first number ${bSrv}`);
+
+    // B14 M3 (T27h): another window holds the queue at version 6 and does not let go (a frozen or older tab). B14 waits a few seconds,
+    // then says what to do (close the other windows, reopen, keep the site's data); "About this tablet" answers instead of waiting. When the
+    // other window lets go, the queue opens on its own: version 7, its entry held for checking, and the note goes.
+    const u14b = await actor(browser, 'op.gdc (B14 blocked upgrade)', 'tablet'); actors.push(u14b);
+    const holdP = u14b.page; await holdP.goto(BASE + '/register/manifest.webmanifest');
+    const K6 = crypto.randomUUID();
+    const heldV = await holdP.evaluate(r => new Promise(res => {
+      const o = indexedDB.open('qr-register', 6);
+      o.onupgradeneeded = () => { const db = o.result, s = db.createObjectStore('outbox', { keyPath: 'id' }); s.createIndex('owner', 'owner', { unique: false }); db.createObjectStore('context', { keyPath: 'owner' }); db.createObjectStore('closing', { keyPath: 'owner' }); };
+      o.onsuccess = () => { const db = o.result; window.__held = db; const t = db.transaction('outbox', 'readwrite'); t.objectStore('outbox').put(r); t.oncomplete = () => res(db.version); t.onerror = () => res(null); };
+      o.onerror = () => res(null);
+    }), rec(K6, 'SYN-B14-HELD6', { state: 'saved', attempts: 0, lastError: null, code: null, origin: 13 }));
+    const pb = await newPage(u14b); const tb0 = Date.now();
+    await pb.goto(BASE + '/register/');
+    const noteShown = await pb.waitForSelector('#dbBlocked', { timeout: 15000 }).then(() => true, () => false);
+    const noteMs = Date.now() - tb0, noteText = await pb.locator('#dbBlocked').innerText().catch(() => '');
+    const tp0 = Date.now(); await pb.click('#about'); const panelOk = await pb.waitForSelector('#inventory', { timeout: 15000 }).then(() => true, () => false);
+    const panelMs = Date.now() - tp0, bPanel = await pb.locator('#dlg').innerText().catch(() => '');
+    await shot(pb, '77_b14_m3_upgrade_held_by_another_window', 'tablet', 'B14 (Astra M3, trial T27h): another window of the register holds the tablet\'s queue at version 6 and does not let go. After a few seconds the register says so: close the other windows, reopen the register and try again, and do not clear the site\'s data. "About this tablet" answers at once: the entries are not open yet.');
+    await pb.click('#dlgOk').catch(() => { });
+    await holdP.evaluate(() => window.__held.close());
+    const noteGone = await pb.waitForSelector('#dbBlocked', { state: 'detached', timeout: 15000 }).then(() => true, () => false);
+    const vAfter = await dbVersion(holdP), h6 = (await queue(holdP)).find(x => x.id === K6);
+    check('B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site\'s data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes',
+      heldV === 6 && noteShown && noteMs < 12000 && /still waiting to open/.test(noteText) && /do not clear the browser's data/.test(noteText) && panelOk && panelMs < 10000 && /Waiting for the saved entries to open/.test(bPanel)
+        && /Tablet database\s*Waiting for the tablet database to open/.test(bPanel) && /once the saved entries open/.test(bPanel) && !/Could not read the held entries|Not reported by this browser\s*Opens/.test(bPanel)
+        && noteGone && vAfter === CUR_DB && !!h6 && h6.held === 'inherited' && h6.inheritedFrom === 6,
+      `held at ${heldV}; note after ${noteMs} ms ${noteShown}: "${noteText.replace(/\s+/g, ' ').slice(0, 80)}"; panel in ${panelMs} ms ${panelOk}, says not open yet ${/Not open yet/.test(bPanel)}, database row held ${/Tablet database\s*Not open yet/.test(bPanel)}, inventory waits ${/once the other window/.test(bPanel)}; after the window let go: note gone ${noteGone}, database ${vAfter}, entry held ${h6 && h6.held} from ${h6 && h6.inheritedFrom}`);
+
+    // B14 H2, M2, L1 (T27g): the offline app is checked file by file against the hashes of this build. On a fresh tablet: (a) a file that
+    // arrives empty (200), (b) a download cut off by the proxy, (c) a proxy's stale copy of a file from the previous build: each time the
+    // worker is not installed, the file and the reason are recorded and told, and nothing is kept. (d) "Repair the offline app" installs it
+    // (files downloaded one at a time); the saved entries are untouched. (e) An offline reload opens from it. (f) A saved file damaged on
+    // the tablet: "Offline app incomplete — 13 of 14 files saved", the file named; Repair makes it whole again, entries untouched.
+    const u14sw = await actor(browser, 'op.gdc (B14 offline app)', 'tablet', { sw: true }); actors.push(u14sw);
+    {
+      const cx = u14sw.ctx, px = u14sw.page;
+      const fromWorker = r => !!r.request().serviceWorker();
+      const statusOf = () => px.evaluate(async u => { try { const r = await (await caches.open('qr-status')).match(u); return r ? await r.json() : null; } catch { return null; } }, BASE + '/register/__install-status');
+      const waitStatus = async pred => { let s = null; for (let i = 0; i < 60; i++) { s = await statusOf(); if (pred(s)) break; await px.waitForTimeout(500); } return s; };
+      const regOf = () => px.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return { controller: !!navigator.serviceWorker.controller, active: !!(r && r.active) }; });
+      const panelOf = async () => { await px.click('#about'); await px.waitForSelector('#inventory', { timeout: 15000 }).catch(() => { }); return px.locator('#dlg').innerText().catch(() => ''); };
+      const b13reg = gitFile('8e1d13c', 'src/Quality.Api/wwwroot/register/b13/register.js');
+      const cases = [
+        ['empty', `**/register/${CUR_DIR}/outbox.js`, r => fromWorker(r) ? r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }) : r.continue()],
+        ['network', `**/register/${CUR_DIR}/register.js`, r => fromWorker(r) ? r.abort('connectionreset') : r.continue()],
+        ['differs', `**/register/${CUR_DIR}/register.js`, r => fromWorker(r) ? r.fulfill({ status: 200, contentType: 'text/javascript', body: b13reg || '/* stale */' }) : r.continue()],
+      ];
+      const got = [];
+      for (const [code, url, h] of cases) {
+        await cx.route(url, h);
+        if (!got.length) { await px.goto(BASE + '/register/'); await px.waitForSelector('#loginForm'); } else { await px.reload(); await px.waitForSelector('#loginForm', { timeout: 20000 }); }
+        const told = await toastLike(px, /was not saved: file/, 15000);
+        const s = await waitStatus(x => x && x.ok === false && x.code === code);
+        got.push({ code, told, s, reg: await regOf() });
+        await cx.unroute(url, h);
+      }
+      const panelA = await panelOf();
+      await shot(px, '78_b14_h2_offline_app_refused_file_named', 'tablet', 'B14 (Astra H2, trial T27g): a fresh tablet behind a proxy that served the previous build\'s copy of b14/register.js. The offline app was not installed (nothing of it is kept): "About this tablet" names the file and why, and offers "Repair the offline app".');
+      await px.click('#dlgOk').catch(() => { });
+      // (d) repair, one file at a time; an entry saved on the tablet stays as it is
+      await signIn(px, 'op.gdc'); await settle(px);
+      const KS = crypto.randomUUID(); await put(px, rec(KS, 'SYN-B14-KEEP'));
+      let inflight = 0, maxIn = 0, swGets = 0;
+      const isBundle = u => { const p = new URL(u).pathname; return p.startsWith('/register/') || p.startsWith('/dashboard/icons/'); };
+      const meter = async r => { if (!fromWorker(r)) return r.continue(); swGets++; inflight++; maxIn = Math.max(maxIn, inflight); try { const resp = await r.fetch(); await new Promise(z => setTimeout(z, 40)); await r.fulfill({ response: resp }); } finally { inflight--; } };
+      await cx.route(isBundle, meter);
+      await panelOf();
+      await px.click('#repairOffline');
+      const repaired1 = await px.waitForFunction(() => /The offline app is saved: version/.test((document.querySelector('#dlg p[role=status]') || {}).textContent || ''), null, { timeout: 60000 }).then(() => true, () => false);
+      const repairMsg1 = await px.locator('#dlg p[role=status]').innerText().catch(() => '');
+      await px.click('#dlgOk').catch(() => { });
+      await cx.unroute(isBundle, meter);
+      await px.reload(); await px.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(px);
+      const wD = await workerOf(px), sD = await statusOf();
+      // (e) offline reload
+      await cx.setOffline(true);
+      await px.reload(); await px.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }).catch(() => { });
+      const offB = await px.evaluate(() => document.documentElement.getAttribute('data-build'));
+      const panelE = await panelOf();
+      await shot(px, '79_b14_h2_repaired_offline_reload', 'tablet', 'B14 (Astra H2, L1, trial T27g): after "Repair the offline app" the tablet reloaded with the network off. The page comes from the checked bundle, and "About this tablet" says "Yes" only because every file is present and matches this build.');
+      await px.click('#dlgOk').catch(() => { });
+      await cx.setOffline(false);
+      // (f) a saved file damaged on the tablet
+      const ver = wD && wD.version;
+      await px.evaluate(([v, u]) => caches.open(v).then(c => c.put(u, new Response(''))), [ver, BASE + `/register/${CUR_DIR}/i18n.js`]);
+      const panelF = await panelOf();
+      await shot(px, '80_b14_l1_offline_app_incomplete', 'tablet', 'B14 (Astra L1, H2, trial T27g): one saved file of the offline app was damaged on the tablet. "About this tablet" says "Offline app incomplete — 13 of 14 files saved" and names the file (never "Yes"); "Repair the offline app" downloads and checks it again.');
+      await px.click('#repairOffline');
+      const repaired2 = await px.waitForFunction(() => /The offline app is complete again/.test((document.querySelector('#dlg p[role=status]') || {}).textContent || ''), null, { timeout: 60000 }).then(() => true, () => false);
+      const repairMsg2 = await px.locator('#dlg p[role=status]').innerText().catch(() => '');
+      await px.click('#dlgOk').catch(() => { });
+      const wF = await workerOf(px), keep = (await queue(px)).find(x => x.id === KS);
+      const named = (g, f) => !!g.s && g.s.ok === false && g.s.file === f && g.s.build === CUR && g.told && !g.reg.controller && !g.reg.active;
+      check('B14 H2 (T27g a-c): on a fresh tablet a file that arrives empty, a download cut off by the proxy, or a proxy\'s copy of the previous build\'s file is refused: the offline app is not installed, nothing of it is kept, and the file and reason are recorded, told and shown on This tablet',
+        named(got[0], `${CUR_DIR}/outbox.js`) && named(got[1], `${CUR_DIR}/register.js`) && named(got[2], `${CUR_DIR}/register.js`) && /Not yet: the offline app did not finish saving/.test(panelA) && new RegExp(`Did not finish: version ${CUR}, file ${CUR_DIR}/register.js \\(it is not the file of this version\\)`).test(panelA),
+        got.map(g => `${g.code}: ${g.s && g.s.file} ${g.s && g.s.code}, told ${g.told}, worker ${g.reg.active}`).join('; ') + `; panel names it ${/Did not finish/.test(panelA)}`);
+      check('B14 H2, M2 (T27g d-e): "Repair the offline app" installs it, downloading one file at a time (never two at once), and the saved entry is untouched; an offline reload opens from the checked bundle and This tablet says Yes',
+        repaired1 && maxIn === 1 && swGets >= 14 && !!wD && wD.build === CUR && wD.verified === true && wD.saved === wD.total && !!sD && sD.ok === true && offB === CUR && new RegExp(`Yes: version ${CUR} is kept on this tablet, all ${wD.total} files checked`).test(panelE),
+        `repair: "${repairMsg1.slice(0, 60)}"; worker downloads ${swGets}, at most ${maxIn} at once; worker ${wD && wD.build} ${wD && wD.saved}/${wD && wD.total} checked ${wD && wD.verified}; offline page ${offB}; panel Yes ${/Yes: version/.test(panelE)}`);
+      check('B14 L1, H2 (T27g f): a damaged saved file makes This tablet say "Offline app incomplete — 13 of 14 files saved" with the file named (never Yes); Repair makes it whole again and the saved entries are untouched',
+        /Offline app incomplete — 13 of 14 files saved/.test(panelF) && panelF.includes(`missing or damaged: ${CUR_DIR}/i18n.js`) && !/Yes: version/.test(panelF) && repaired2 && /14 of 14 files checked/.test(repairMsg2) && !!wF && wF.verified === true && wF.saved === wF.total && !!keep && keep.payload.remarks === 'SYN-B14-KEEP' && keep.state === 'refused',
+        `panel: incomplete ${/Offline app incomplete/.test(panelF)}, names the file ${panelF.includes(CUR_DIR + '/i18n.js')}; repair "${repairMsg2.slice(0, 60)}"; worker ${wF && wF.saved}/${wF && wF.total} checked ${wF && wF.verified}; saved entry kept ${!!keep}`);
+    }
     }
 
     check('screens: no screenshot shows a stray "null", "undefined" or "NaN" line', strays.length === 0, strays.slice(0, 5).join(' | '));

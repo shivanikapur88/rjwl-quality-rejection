@@ -1,0 +1,130 @@
+# Register stage B14: verification evidence (synthetic data only)
+
+## Scoped staff directory and one-wheel acceptance rehearsal
+
+All checks here used synthetic people and wheel data. The unit suite passed 521/521, including the four context-role checks and five real DPR writer cases. The integration suite compiled and discovered 113 cases, including the shop-directory and shift-cover endpoint check. All 113 skipped without an isolated SQL Server. The disposable SQL runner preflight identified Docker as unavailable in this environment.
+
+Chromium passed the existing booking and recovery suites and the new shop-reviewer cover picker with and without a listed alternate. All 14 tablet files matched bundle `60d20b6bcd303f87`. The Hindi check covered 488 screen sentences and 91 server refusals.
+
+The [W-201 acceptance case](../../register/WORKED_WHEEL.md) starts with a PT observation, two welding operations and an FI disposition. Five generated DPR workbooks passed independent v39 browser checks on daily quantities, the displayed Overall rate, the defect stage and the two welding operations. Every workbook wrote all six tables to the mock store. The accepted branch showed 0.00% and all four scrap stage/date combinations showed 0.50%. These examples are isolated from plant data and do not select a booking policy.
+
+The signed Android tablet run, screen-reader pass, two-tablet cutover and first plant reconciliation remain outstanding. The [trial record](../../register/TABLET_TRIAL.md#diagnostic-trial-record-for-the-shift-supervisor) is ready for the witnesses.
+
+## Synthetic defect-booking rehearsal
+
+The [standalone rehearsal](../../../tools/register/booking-preview/index.html) is a local design exercise with a simulated queue and role switcher. It sits outside the release bundle. The inputs used for the six layouts are column headings and arithmetic. Every example entry and comparison figure is synthetic.
+
+`tools/register/e2e/booking_preview.js` exercised all six reports, the warm-up and setting exclusions, a zero rate basis, a leak booked to the previous month, a repeated FI observation, an offline resend under one number, rework OK and NG, returns, amendments and reversals. It checked the management view, workshop examples, page overflow at 360, 800 and 1280 pixels, and zero HTTP requests. The Chromium suite passed. The existing B14 recovery suite, bundle verification (14 files) and Hindi coverage (486 screen sentences and 91 refusals) also passed.
+
+The role-screen redesign was also checked in Chromium at 360, 800 and 1280 pixels. Across the four roles and Plant decisions (15 combinations), axe-core 4.10.3 reported zero WCAG 2.0/2.1 A/AA violations. The measured buttons, form controls, disclosure summaries, disposition labels and comparison link met 48 px in height, and each page fit its viewport. The synthetic walkthrough checked the stage-chart drill-down, late-leak posting month, OK/NG selection, comparison totals and existing booking actions. These checks are browser simulations. The release-signed Android trial remains pending.
+
+The heading contrast regression placed each of the five views on a dark host background at 360, 800 and 1280 pixels in light and dark modes. The measured title and subtitle contrasts were 14.21:1 and 8.92:1 in light mode, and 14.54:1 and 12.17:1 in dark mode. All 30 combinations passed.
+
+## Dashboard-blue rehearsal and branch check
+
+The rehearsal header uses the v39 morning dashboard gradient. Its buttons use the Quality dashboard primary blue. The Maker workflow now validates the wheel reference in Chromium and keeps the current draft and keyboard focus while the operator toggles the mock network, retries delivery or simulates a lost answer. On the preceding revision, `W 201` passed validation and toggling the network erased a typed wheel number.
+
+| Synthetic check | Result |
+|---|---|
+| Booking workflow and layout | Passed, including six sheet layouts, role transitions, correction, reversal, and both Maker regressions |
+| Accessibility | Axe 4.10.3 returned zero WCAG 2.0/2.1 A/AA violations in five views at 360, 800 and 1280 pixels in light and dark. All heading and subtitle contrast checks exceeded or met 7:1. |
+| API, data, core, mobile-core and unit test projects | Compiled. Unit suite 512/512. The clean unit-project build emitted 136 compiler and analyzer warnings. |
+| Register | Standalone Chromium recovery passed. All 14 bundle files verified. Hindi coverage passed for 486 screen sentences and 91 refusals. The review CSV matched its generator. |
+| Dashboard and import tools | The v39 build matched the committed output byte for byte. All 18 builder cases, 9 publication-plan checks, 41 die-import cases, 38 WIP-import cases, and 2 die-master tests passed. |
+| SQL integration and device | The integration project built. All 112 SQL tests skipped because the isolated environment had no test SQL Server. The full database-backed walkthrough and release-signed Android trial were not run here. |
+
+### Shop handover follow-up
+
+The server hands over one operator's attendance in one shop, production date and shift. The tablet now records the shop on each new punch and uses that scope in the displayed count, the final count when Close is pressed, and the check when a second tab saves. Older punches use the station's shop when available. An older punch with an unknown shop keeps handover blocked for its date and shift.
+
+The Chromium regression in `tools/register/e2e/shop_handover.js` runs through the register form and handover screen in both directions. A synthetic operator saves a WIP count of seven while submission is unavailable. Handover in the punch's shop reports one waiting entry and disables Close. The other shop reports zero, sends one Close for its own attendance and leaves the original punch on the tablet under its original number. IndexedDB checks cover a known and an unknown legacy station and a second save while a Close is pending.
+
+| Check on the follow-up | Result |
+|---|---|
+| API and test projects | Built. All 512 unit tests and both die-master tests passed. The clean unit-project build reported 136 warnings. |
+| Register and booking workflow | Recovery, upgrade and the new handover regression passed. All 14 register bundle hashes matched. Hindi coverage and the generated review CSV passed. The six report layouts, return, amendment, reversal, offline retry and read-only management view passed in the booking rehearsal. Its accessibility audit passed all 30 combinations of role view, width and theme. |
+| Quality web dashboard | Chromium verified shop QM, plant QM, Management and administrator navigation, report-service outage feedback and sign-out with synthetic responses. |
+| Morning dashboard | The v39 rebuild matched the committed files. Overview O1–O40, Upload U1–U29, asset loading L1–L17, die review G1–G49, WIP K1–K13 and all ten mobile profiles passed. Contrast checks recorded zero failures in 14,668 measurements and in a second 7,250 measurements with the die and stock cards populated. |
+| Register DPR export through Upload sheets | A new workbook generated by the register's .NET export matched the independent expected figures for both synthetic dates. The dashboard accepted the workbook and wrote all six datasets to the mock store. |
+| Import and publication tools | 41 die-import cases, 38 WIP-import cases, 18 builder cases and nine publication-plan cases passed. |
+| Coverage limits | All 112 integration tests were skipped because no isolated SQL Server was configured. The SQL-backed register and analysis walkthroughs and release-signed Android checks remain pending. |
+
+## B14 review follow-up
+
+The original walkthrough, screenshots and SQL logs below describe commit `6844791`. The follow-up was checked separately with synthetic data.
+
+| Check | Follow-up result |
+|---|---|
+| .NET unit suite | 512 passed |
+| Browser and package regressions (`tools/register/e2e/b14_recovery.js`) | Chromium passed the three-window upgrade, offline recovery after a damaged screen, canonical home-page fallback, proxy MIME handling and worker-only update failure. The verifier also detected an altered worker, a changed asset and a missing file in a staged copy. |
+| Published API files | All 14 checked in the locally built Release output. Bundle ID `c43f1f6716c868d1`. |
+| Close | Focused client checks retained the same Close number on 204 for both server outcomes. The compiled service with an in-memory store made zero writes for missing, older or future app versions from both reviewer roles, and one write per accepted current-version case. |
+| Die tool and Hindi | Both synthetic die tests passed. Hindi coverage passed for 485 screen sentences and 91 server refusals. |
+| Database-backed checks | Original follow-up run compiled the integration project. The subsequent independent rerun is recorded below. |
+
+**Independent verification reported by the reviewer on 5 December 2026, at `b085cdc`.** SQL Server integration 112/112, unit 512, die tool 2, seeded walkthrough 284/284 with 90 screenshots, Chromium recovery/upgrade passed. All 14 bundle files matched `c43f1f6716c868d1`. Hindi coverage was 485 screen sentences and 91 server refusals. The reviewer reported clean password and plant-name scans on changed files. This is the reviewer's run summary. The retained JSON, logs and screenshots for the earlier 281-check run belong to `6844791`.
+
+**Subsequent branch changes.** The Close mark keeps the original shop code and operator context supplies labels for assigned stations’ shops. The slow-open message distinguishes a local or queued upgrade from an explicit IndexedDB blocked event. The Hindi inventory reminder includes the instruction to keep the data. The synthetic unit suite passed 512/512 and the two die-tool tests passed. The integration project compiled. The standalone Chromium suite passed, including direct blockage, a queued upgrade and a slow single-window upgrade. All 14 files verified for bundle `ca638b1b3e21a2d1`. Hindi coverage passed for 486 screen sentences and 91 server refusals. A SQL Server instance was unavailable for a fresh integration and full walkthrough run of these changes.
+
+The release-signed device trial and plant installation holds remain in effect.
+
+
+Code under test: branch `claude/shopfloor-register-b14`.
+- B14 is stacked on B13 at `8e1d13c` (PR #49).
+- B13 is on B12 `64871df` (PR #48), B12 on B11 `64c9edc` (PR #47), B11 on B10 `e5be4bf` (PR #46), B10 on B9 `f9a4f53` (PR #45), B9 on B8 `3b72ba3` (PR #44), B8 on B7 `a48be88` (PR #43), and B7 on `main` at `810937f`.
+
+All data here is synthetic:
+- Every account, machine, model, die and figure comes from `tools/register/e2e/seed.js` or the tests' `SYN-*` names.
+- The test API runs with `Register:SyntheticData=true` and `Register:Enabled=true`.
+- No plant workbook or plant figure was used.
+- The walkthrough's exported and edited workbooks are not kept in Git; the walkthrough recreates them.
+
+| Check | Result | File |
+|---|---|---|
+| Release check: the service worker holds the content hashes of the register's 14 files (`node tools/register/bundle.js --check`, run by `run.sh` before the walkthrough) | OK | — |
+| Synthetic walkthrough through the real screens (Chromium, fresh test databases): B2 journeys, B3 trial cases and sheets, B4–B14 cases, the dashboard's one sign-in | 281 of 281 checks pass | `summary.txt`, `results.json` (each B9–B14 check's `detail` holds the tablet entry numbers, close numbers, stints, database versions, worker builds and server ids) |
+| Screenshots: phone, Android tablet portrait and landscape, desktop; English and Hindi | 90 (new in B14: 74–80) | `screenshots.md` |
+| Accessibility (axe-core, WCAG 2.1 A and AA) on 15 screens | no serious or critical violation | `results.json` (`axe`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build; claude.ai store mocked in the browser, nothing published) | read without error; every dashboard check agrees; daily figures match the register (Overall 7.00 %); publish to the mock store completes | `dashboard_upload.json`, `register_export_expected.json` |
+| Integration suite on SQL Server (real API, low-privilege login) | 112 pass (register 38) | `integration_tests.txt` |
+| Unit suite | 512 pass | `unit_tests.txt` |
+| Die master tool (`tools/tests`) | 2 pass | — |
+| Hindi coverage | every screen sentence (486) and server refusal (91) has Hindi; `hindi_review.csv` has 756 sentences | `i18n_check.txt` |
+| Guard scans: SQL password, plant names (changed files and this folder) | none in text. The plant scanner reports one match inside the compressed bytes of `screenshots/19_operator_shift_hindi_phone.jpg`; B13's copy of the same screenshot gives the same match. The image was checked by eye: it shows only synthetic names (SYN-G1, SYN-G2, *Synthetic Operator GDC*) | — |
+| Mutation | not run (owner, 3 Dec: basic tests only) | — |
+
+The walkthrough was run until it passed; only the last run is kept. What the earlier runs found:
+- **Code change: the operator's Close did not send `app`.** The server now refuses a new Close without the current version (M1), so the first run stopped at the first operator Close (`app_out_of_date`). The operator's Close now sends app 14, like the start and the QM's Close.
+- **Code change: *This tablet* during a held upgrade (M3).** The panel said *Could not check waiting entries*, *Tablet database: Not reported by this browser* and *Could not read the held entries* while another window held the queue. Each row now says that another window holds the entries and not to clear the site's data (screenshot 77).
+- **Code change: a failed install (H2).** *Opens without the network* gave the generic "open the register once online" hint. It now points to *Last offline update* and to *Repair the offline app* (screenshot 78).
+- **Test-only change: screenshot timing.** The shop-change screenshot (76) was taken while the handover screen was being drawn again, so it still showed the settled Close's "no answer yet" card. The check already showed the mark was gone. The walkthrough now waits for the card to go, checks that it has gone, and then takes the screenshot.
+- **Test-only change: messages in screenshots.** Screenshots 75 and 76 now keep the message they describe; the screenshot helper otherwise hides messages.
+
+## Astra's B13 findings and where each is tested
+
+| Finding | Test |
+|---|---|
+| H1 a Close retried for another shop erased the mark | **Walkthrough B14 H1 (T28h a), answer lost.** A two-shop operator (`op.two`, GDC and CNC) closes GDC shift C, and the answer is lost after the server stored it. Then they start at MC-LINE and press *Close my shift*. **No** Close is sent for CNC. One settle goes out, on the earlier Close's own number; the server says Closed (GDC). The screen says *An earlier Close on this tablet (…, shift C) was settled: it was done*; the mark and its card go, and the CNC stint stays open (screenshot 76). A second press sends a **new** close number with the CNC stint and app 14, and the CNC shift closes. **(T28h b), request lost.** The Close never reaches the server. At MC-LINE, *Close my shift* sends nothing and the mark stays (*no answer yet*). *Cancel the Close* cancels it on the server, and a new Close then closes the CNC shift |
+| H2 an empty or wrong file was counted as saved | Unit of release: `bundle.js` writes the files' SHA-256 hashes into `sw.js`, and `--check` fails if they differ. **Walkthrough B14 H2 (T27g a–c), fresh tablet, real worker, the worker's own requests routed by the test:** <br>• `b14/outbox.js` answered `200` with an empty body; <br>• `b14/register.js` cut off; <br>• `b14/register.js` replaced by B13's file. <br>Each time the worker does **not** install and keeps nothing. The file and reason are recorded (`qr-status`), sent to the page as a message, and shown on *This tablet* (*Did not finish: version B14, file b14/register.js (it is not the file of this version)*; screenshot 78). **(T27g d)** *Repair the offline app* installs it: *The offline app is saved: version B14, 14 files checked*, and a saved entry is unchanged |
+| M1 a wholly cached older app could Close | Integration `B14_M1_state_changes_need_the_current_app_and_settles_stay_open`. <br>• Shift start with app null, 13 or 15 is refused, and no stint is created. <br>• A new Close from those versions is refused; the stint stays open and the number stays unused. <br>• A settle (cancel) still answers Cancelled. <br>• A Close with app 14 succeeds; its repeat from app 13 gets the stored answer; a settle answers Closed. <br>**Walkthrough B14 M1 (T28j):** B13's page and scripts (from `8e1d13c`) are served as a wholly cached app. Its *Start shift* is refused `app_out_of_date` and no stint is created. Its *Close my shift* (no `app`) is refused `app_out_of_date`, and the screen says to reload; the stint stays open (screenshot 75) |
+| M2 installs stalled behind a proxy with few HTTP/1.1 connections | Walkthrough B14 H2 (T27g d): every request the worker made during the repair was counted. Never more than one was in flight, and the worker then reports B14 with 14 of 14 files checked |
+| M3 a blocked upgrade left *This tablet* waiting | Walkthrough B14 M3 (T27h). A tab holds the queue open at version 6 and does not let go. <br>• The B14 page shows the note after about 4.4 s: close the other windows, reopen and try again, and do not clear the browser's data for this site. <br>• *This tablet* opens in under a second, and its rows say the entries are not open yet (screenshot 77). <br>• When the holder closes, the note goes; the database is version 7 and the entry is held (`inheritedFrom: 6`) |
+| M4 a save that met an unrecorded Close outcome said "server cannot be reached" | Walkthrough B14 M4 (T28i). With the tablet's Close record failing, a reject form's *Save* after the server cancelled the Close says *The server says your Close of this shift was cancelled… this entry was NOT saved. Your values are still here*, pointing to *Check the Close* (screenshot 74); nothing is stored. Once the tablet can write, it saves once. In the closed case the message says the Close was done; once the tablet can write, the server refuses the entry as handed over |
+| L1 "Yes" for an incomplete bundle | Walkthrough B14 L1 (T27g f). One saved file is damaged in the worker's cache. *This tablet* then says *Offline app incomplete — 13 of 14 files saved · missing or damaged: b14/i18n.js* (screenshot 80). *Repair* makes it complete again (*14 of 14 files checked*), and the saved entry is unchanged. After the repair, an offline reload opens B14 from the checked bundle, and the panel says *Yes: version B14 is kept on this tablet, all 14 files checked* (screenshot 79) |
+
+## Still open
+
+- **Plant-server install:** on hold until two things are done:
+  - the B14 cutover checklist has been rehearsed on the test instance on two tablets (T27d);
+  - the device tests have passed on the release-signed tablet, including T27c and T27g with the plant proxy, and the offline reload.
+- **Parallel run and live capture:** on hold (Astra). The plant's sheets stay in use.
+- **Trial cases the walkthrough cannot reproduce:**
+  - **Proxy behaviour (T27g):** the walkthrough routes the worker's requests itself. The plant proxy's own behaviour (a cut-off HTTP/1.1 download, a stale cached copy) is checked in the trial by the IT person.
+  - **Frozen tab (T27h):** the walkthrough holds the queue from a second page. A frozen Android tab is checked in the trial.
+- **Unchanged items:** roster scope (B6); a possible false alarm for a space-grouped part number (B7); RCM welding in the dashboard (B3 M5 / question 13); a shop retirement without an effective date.
+- **Not verified here (Chromium only):** these need the plant:
+  - the release-signed Android tablet (T1–T30c and T27g–T28j of `TABLET_TRIAL.md`);
+  - the Android screen reader;
+  - the plant network;
+  - a plant workbook;
+  - the plant's Hindi review.

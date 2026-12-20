@@ -1,0 +1,7 @@
+xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 10.0.15)
+  Discovering: Quality.Tests.Unit
+  Discovered:  Quality.Tests.Unit
+  Starting:    Quality.Tests.Unit
+  Finished:    Quality.Tests.Unit (ID = '2dedf4a1b0665be6d9acb418ac819abb97cca99c5d51c6068fdd0396485f6c15')
+=== TEST EXECUTION SUMMARY ===
+   Quality.Tests.Unit  Total: 512, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 74.658s

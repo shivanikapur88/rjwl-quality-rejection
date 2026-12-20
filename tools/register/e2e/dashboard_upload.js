@@ -32,7 +32,7 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
       : name === 'user' ? { canEdit: async () => true, id: async () => 'u1' } : null };
   });
   const p = await ctx.newPage(); p.on('pageerror', (e) => out.errs.push(e.message));
-  await p.goto('file://' + pageFile); await p.waitForTimeout(800);
+  await p.goto(require('node:url').pathToFileURL(require('node:path').resolve(pageFile)).href); await p.waitForTimeout(800);
   await p.click('#upload-sheets');
   await p.setInputFiles('#upload-file', wb);
   await p.waitForFunction(() => ['checked', 'differs', 'error'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(300);
@@ -41,7 +41,8 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
     return { phase: RJUP.phase, error: RJUP.error ? String(RJUP.error) : null, status: st ? st.textContent.replace(/\s+/g, ' ').trim() : '',
       checks: [...document.querySelectorAll('.rj-up-checks li')].map((l) => l.textContent.replace(/\s+/g, ' ').trim()),
       tables: r ? Object.fromEntries(Object.entries(r).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length])) : null,
-      daily: r && r.daily ? r.daily : null };
+      overall: [...document.querySelectorAll('.rj-up-grid div')].find(d => d.querySelector('span')?.textContent === 'Overall')?.querySelector('b')?.textContent,
+      defects: r?.model_defect, rework: r?.rework_daily, daily: r?.daily };
   });
   out.read = { phase: read.phase, error: read.error, status: read.status.slice(0, 800), checks: read.checks, tables: read.tables };
   out.ok.read_without_error = read.phase === 'checked';
@@ -50,10 +51,21 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
   for (const [date, fig] of Object.entries(expected.days)) {
     const row = (read.daily || []).find((r) => String(r.date).slice(0, 10) === date);
     if (!row) { mism.push(date + ': no daily row'); continue; }
-    for (const [k, v] of Object.entries(fig)) if (Number(row[k]) !== v) mism.push(`${date} ${k}: dashboard ${row[k]} vs register ${v}`);
+    for (const [k, v] of Object.entries(fig)) if (row[k] == null || row[k] === '' || Number(row[k]) !== v) mism.push(`${date} ${k}: dashboard ${row[k]} vs register ${v}`);
   }
   out.daily_rows = (read.daily || []).length; out.daily_sample = (read.daily || []).slice(0, 2); out.mismatches = mism;
   out.ok.daily_figures_match_register = mism.length === 0 && (read.daily || []).length > 0;
+  if (expected.wheel) {
+    const rows = (read.defects || []).filter(r => Number(r.qty) > 0);
+    const welds = (read.rework || []).filter(r => Number(r.qty) > 0);
+    const stage = expected.wheel.stage;
+    out.wheel = { overall: read.overall, positiveDefects: rows, positiveRework: welds };
+    out.ok.wheel_defect = stage ? rows.length === 1 && rows[0].stage === stage && rows[0].model === 'SYN-MODEL-A'
+      && rows[0].defect === 'SYN-CRAM-A' && Number(rows[0].qty) === 1 : rows.length === 0;
+    out.ok.two_operations = welds.length === 1 && welds[0].date === '2031-05-01' && welds[0].stage === 'PT'
+      && /welding/i.test(welds[0].category) && Number(welds[0].qty) === 2;
+    out.ok.wheel_overall = read.overall === expected.wheel.overall;
+  }
   // publish through the dialog (to the mock store) and confirm every table was written
   if (read.phase === 'checked') {
     const ap = await p.$('#upload-accept-month'); if (ap) await p.check('#upload-accept-month');
@@ -61,10 +73,23 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
     await p.waitForFunction(() => ['done', 'superseded', 'partial', 'failed'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(400);
     out.publish = await p.evaluate(() => ({ phase: RJUP.phase }));
     out.datasets = Object.keys(st.db).filter((k) => k.startsWith('datasets/')).sort();
+    if (expected.wheel) {
+      const source = st.db['datasets/defect_daily']?.source?.url;
+      const csv = source && st.blobs[source.split('/').pop()];
+      if (typeof csv !== 'string') throw Error('Published defect_daily file missing');
+      const rows = await p.evaluate(text => window.d3.csvParse(text).map(({ date, stage, model, defect, qty }) =>
+        ({ date, stage, model, defect, qty: Number(qty) })), csv);
+      const expectedRows = expected.wheel.stage ? [{ date: expected.wheel.date, stage: expected.wheel.stage,
+        model: 'SYN-MODEL-A', defect: 'SYN-CRAM-A', qty: 1 }] : [];
+      out.wheel.publishedDefects = rows.filter(row => row.qty > 0);
+      out.ok.published_defect_date = rows.every(row => Number.isInteger(row.qty) && row.qty >= 0)
+        && JSON.stringify(out.wheel.publishedDefects) === JSON.stringify(expectedRows);
+    }
     out.ok.publish_completes = out.publish.phase === 'done' && ALL.every((t) => out.datasets.includes('datasets/' + t));
   } else out.ok.publish_completes = false;
   out.ok.no_page_errors = out.errs.length === 0;
   out.all = Object.values(out.ok).every(Boolean);
   console.log(JSON.stringify(out, null, 1));
+  if (!out.all) process.exitCode = 1;
   await b.close();
 })();

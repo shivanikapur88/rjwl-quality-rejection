@@ -120,7 +120,15 @@ public sealed record SubmitRequest(Guid SubmissionId, string Kind, string Statio
     Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 12; }
+public static class RegisterApp
+{
+    public const int Current = 14;
+    /// <summary>B14 (Astra M1): the code and text for an operator's state change (entry, shift start, Close) from a screen that is not
+    /// the current register app: older is <c>app_out_of_date</c>, any other version (or none) <c>app_not_supported</c>. A screen that
+    /// sends no version is an older one. Settling an earlier Close or entry by its number stays open to every version.</summary>
+    public static (string Code, bool Older)? Check(int? app) =>
+        (app ?? 0) < Current ? ("app_out_of_date", true) : app != Current ? ("app_not_supported", false) : null;
+}
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
@@ -146,7 +154,7 @@ public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string Sh
 /// <summary>B3 (Astra H4): an operator stint of this shop-shift whose tablet has not reported that nothing is left on it.</summary>
 public sealed record PendingHandover(Guid AttendanceId, int UserId, string Name, string? StationCode, DateTime StartedAt, DateTime? EndedAt);
 public sealed record DefectCount(string Defect, int Qty);
-public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded, IReadOnlyList<DieRules.DieRow> Dies);
+public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded, IReadOnlyList<DieRules.DieRow> Dies, IReadOnlyList<WipRules.PeriodStock> Wip);
 public sealed record MorningReport(DateOnly Date, string Source, bool Provisional, string ProvisionalNote, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> OpenShifts,
     IReadOnlyList<DefectCount> TopDefects, int AwaitingApproval, int Returned, IReadOnlyList<LeakageRules.ByCastingDate> Leakage, IReadOnlyDictionary<string, int> ReworkOperations);
 
@@ -357,7 +365,9 @@ public sealed class RegisterService
             if (role != RegisterRoles.Operator) return Fail<SubmitResult>(ErrorKind.Forbidden, "not_operator", "Only operators punch entries.");
             // B9 (Astra H1): a tab still running an older register app is refused before anything is stored; its entry stays on the
             // tablet and is sent by the current app after a reload
-            if ((r.App ?? 0) < RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_out_of_date", AppOutOfDate);
+            // B13 (Astra L1): exactly the current app: an older screen is out of date, and a version this server does not know (newer,
+            // or not a register version at all) is refused too, so the server guarantees one protocol per release
+            if (RegisterApp.Check(r.App) is { } bad) return Fail<SubmitResult>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDate : AppNotSupported);
             if (r.ReplacesSubmissionId is { } rep && (rep == Guid.Empty || rep == r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
             var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
             if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
@@ -498,7 +508,10 @@ public sealed class RegisterService
 
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
 
-    private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again) and it is sent.";
+    private const string AppNotSupported = "This screen is a register version this server does not run, so the entry was not stored. It stays on this tablet: tell IT, and keep the tablet until it is checked.";
+    private const string AppOutOfDateAction = "This screen is an older version of the register, so nothing was changed. Reload the register (close it and open it again) and try again there. If this stays, do not use the tablet: tell IT.";
+    private const string AppNotSupportedAction = "This screen is a register version this server does not run, so nothing was changed. Tell IT, and keep the tablet until it is checked.";
+    private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again), and a person checks it there before it is sent.";
     private const string AlreadyCorrected = "This entry was already corrected under another number, so this copy was not stored. Check your entries and discard this copy.";
 
     private const string RetireNotAllowed = "Only the operator who punched an entry can settle its number.";
@@ -647,9 +660,13 @@ public sealed class RegisterService
     }
 
     /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
-    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds)
+    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null)
     {
         var role = RoleOf(u);
+        // B14 (Astra M1): an operator's shift start comes from the current register app only (an older app kept whole by its worker
+        // cannot start a stint either)
+        if (role == RegisterRoles.Operator && RegisterApp.Check(app) is { } bad)
+            return Fail<ShiftAttendance>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive)) return Fail<ShiftAttendance>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (date > DateOnly.FromDateTime(Now).AddDays(1) || date < DateOnly.FromDateTime(Now).AddDays(-1)) return Fail<ShiftAttendance>(ErrorKind.Validation, "date_out_of_range", "A shift is started on its own production day.");
         int shop; string? code = null; var machines = (machineIds ?? []).Distinct().ToList();
@@ -712,21 +729,30 @@ public sealed class RegisterService
         // B11 (Astra M3): with no stint open, the operator's latest stint when a Quality Manager confirmed its handover: the start
         // screen says so and offers to start the shift again
         var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
-        var shops = role == RegisterRoles.Operator ? [] : (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (readable is null || readable.Contains(s.Id)))
+        // A Close can be settled after an operator moves station. Supply labels only for their assigned stations' shops.
+        var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (contextShopIds is null || contextShopIds.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
-        var alternates = role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager
-            ? (await _master.GetUsersAsync(null, true)).Where(x => x.Id != u.Id && RegisterRoleMap.For(x.Role?.RoleName ?? "") is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
-                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList()
-            : [];
-        // Reviewers and management read entries: they get the names of the machines and people the entries refer to.
+        var alternates = new List<PersonRef>();
+        // Names are needed on the review and handover screens only. Keep the directory within
+        // the reviewer's assigned shops. Entries from temporary cover retain their audit IDs.
         var shopMachines = new List<ShopMachineRef>(); var people = new List<PersonRef>();
         if (role != RegisterRoles.Operator)
         {
             var at = (await _store.GetStationsAsync()).SelectMany(s => s.Machines.Select(m => (m, s.Code))).ToDictionary(x => x.m, x => x.Code);
             shopMachines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Any(s => s.Id == m.ShopId))
                 .Select(m => new ShopMachineRef(m.Id, m.ShopId, m.MachineCode, m.MachineName, at.GetValueOrDefault(m.Id), m.IsActive)).ToList();
-            people = (await _master.GetUsersAsync(null, null)).Where(x => RegisterRoleMap.For(x.Role?.RoleName ?? "") != RegisterRoles.None)
-                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList();
+            if (role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
+            {
+                foreach (var person in (await _master.GetUsersAsync(search: null, isActive: null, shopIds: readable)).OrderBy(x => x.DisplayName, StringComparer.CurrentCulture))
+                {
+                    var staffRole = RegisterRoleMap.For(person.Role?.RoleName ?? "");
+                    if (staffRole is not (RegisterRoles.Operator or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) continue;
+                    var label = new PersonRef(person.Id, person.DisplayName);
+                    people.Add(label);
+                    if (person.Id != u.Id && person.IsActive && staffRole != RegisterRoles.Operator) alternates.Add(label);
+                }
+            }
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver));
@@ -734,14 +760,16 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
 
-    public async Task<ServiceResult<ShiftCover>> AssignCoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int coverUserId)
+    public async Task<ServiceResult<ShiftCover>> AssignCoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int coverUserId, string? alternateLogin = null)
     {
         if (!await MayReviewAsync(u, shopId, date, shift) || (RoleOf(u) == RegisterRoles.QualityManager && !(await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)))
             return Fail<ShiftCover>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop.");
-        var cover = await _master.GetUserAsync(coverUserId);
+        var hasLogin = !string.IsNullOrWhiteSpace(alternateLogin);
+        var cover = hasLogin && coverUserId == 0 ? await _master.FindUserByLoginAsync(alternateLogin!.Trim())
+            : !hasLogin && coverUserId > 0 ? await _master.GetUserAsync(coverUserId) : null;
         if (cover is null || !cover.IsActive || RegisterRoleMap.For(cover.Role?.RoleName ?? "") is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager))
             return Fail<ShiftCover>(ErrorKind.Validation, "cover_not_supervisor", "The alternate must be an active supervisor or Quality Manager.");
-        var c = new ShiftCover(shopId, date, shift, coverUserId, u.Id, Now);
+        var c = new ShiftCover(shopId, date, shift, cover.Id, u.Id, Now);
         await _store.AddCoverAsync(c);
         return ServiceResult<ShiftCover>.Ok(c);
     }
@@ -799,7 +827,7 @@ public sealed class RegisterService
     /// only that stint is ended, and handed over with this person's earlier stints of the shop-shift that already ended; a stint in
     /// another shop, shift or station is never touched. B11 (Astra H3): <paramref name="closeId"/> is the Close's own number; a
     /// repeat is answered without doing it again, and a Close cancelled by a settle is refused.
-    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0, Guid? attendanceId = null, Guid? closeId = null)
+    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0, Guid? attendanceId = null, Guid? closeId = null, int? app = null)
     {
         var role = RoleOf(u);
         var reviewer = await MayReviewAsync(u, shopId, date, shift);
@@ -827,6 +855,13 @@ public sealed class RegisterService
                         return Fail<HandoverView>(ErrorKind.Conflict, "close_cancelled", CloseCancelled);
                     return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0) with { Close = new CloseReceipt(op.CloseId, op.AttendanceId!.Value, op.Outcome, shopId, date, shift) });
                 }
+            }
+            // A stored operator Close can be replayed after an upgrade. Every new
+            // Close, including the reviewer's shop-shift decision, needs the current app.
+            if (RegisterApp.Check(app) is { } bad)
+                return Fail<HandoverView>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
+            if (role == RegisterRoles.Operator)
+            {
                 // B11 (Astra H4): "Close my shift" closes the stint it names, in this shop-shift, and nothing else
                 var all = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint).ToList();
                 var target = all.FirstOrDefault(a => a.Id == attendanceId);
@@ -837,8 +872,10 @@ public sealed class RegisterService
                     return Fail<HandoverView>(ErrorKind.Conflict, "stint_changed", StintChanged);
                 var now = Now;
                 // B12 (Astra H4): the handover covers the named stint and this person's EARLIER stints of the shop-shift that already
-                // ended; a later stint (started after the named one, even one already ended) is never acknowledged by this Close
-                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || (a.EndedAt is not null && a.StartedAt <= target.StartedAt))).Select(a => a.Id).ToList();
+                // ended; a later stint (started after the named one, even one already ended) is never acknowledged by this Close.
+                // B13 (Astra M5): "earlier" must be established: a stint that started at the same stored time as the named one cannot be
+                // ordered, so it is left for review (its handover is confirmed by its own Close or by the QM), never acknowledged here
+                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || (a.EndedAt is not null && a.StartedAt < target.StartedAt))).Select(a => a.Id).ToList();
                 await _store.MarkHandoverAsync(ack, u.Id, now, null);
                 if (target.EndedAt is null) await _store.EndAttendanceByIdsAsync([target.Id], now);
                 if (closeId is Guid id) { await _store.AddCloseOpAsync(new CloseOp(id, u.Id, target.Id, shopId, date, shift, CloseOutcomes.Closed, now)); receipt = new CloseReceipt(id, target.Id, CloseOutcomes.Closed, shopId, date, shift); }
@@ -980,12 +1017,15 @@ public sealed class RegisterService
         if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<PeriodReport>(ErrorKind.Forbidden, "not_reader", "Reports are for Quality Managers and Management.");
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
-        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], []));
+        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], [], []));
         var (rates, facts, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
         var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
         var casting = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
         var dies = DieRules.FromFacts(facts, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
-        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies));
+        // A transfer into an area can be booked in a different shop. Only plant-wide readers can reconcile the whole balance.
+        var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
+            ? WipRules.ForPeriod(facts, from, to) : [];
+        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies, wip));
     }
 
     /// <summary>B3 (Astra M2): the shifts of the day EXPECTED to report that are not yet final: a casting or machining shop with

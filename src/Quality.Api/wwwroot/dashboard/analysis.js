@@ -192,7 +192,7 @@
       const row = it.onClick ? make('button', 'hbar') : make('div', 'hbar');
       if (it.onClick) { row.type = 'button'; row.addEventListener('click', it.onClick); } else row.tabIndex = 0;
       row.dataset.key = 'bar:' + (it.key || it.label);
-      row.setAttribute('aria-label', it.title || `${it.label}: ${it.text}`); row.title = it.title || '';
+      if (it.title) row.title = it.title;
       const lab = node('span', 'hbar-label', it.label); if (it.sub) lab.append(make('span', 'hbar-sub', it.sub));
       const track = make('span', 'hbar-track'); const fill = make('span', 'hbar-fill ' + tc(it.tone));
       const w = 100 * (it.value || 0) / max; fill.style.width = Math.max(0, Math.min(100, w)) + '%'; if (w > 100) track.classList.add('capped'); track.append(fill);
@@ -242,12 +242,12 @@
       col.addEventListener('focus', () => activate(i));
       col.addEventListener('mouseenter', () => show(i));
       col.addEventListener('mouseleave', () => { if (engaged) show(at); else out.textContent = hint; });
-      col.setAttribute('aria-label', c.title);
+      col.title = c.title;
       if (c.selected) { col.classList.add('selected'); col.setAttribute('aria-current', 'date'); out.textContent = c.title; }
       const stack = make('span', 'col-stack ' + tc(c.tone));
       if (c.mark) { const m = make('span', 'col-mark ' + tc(c.tone), c.mark); m.dataset.text = c.mark; stack.append(m); }
       for (const sg of (c.segments || [])) { const seg = make('span', 'col-seg ' + tc(sg.tone)); seg.style.height = (h * (sg.value || 0) / max) + 'px'; stack.append(seg); }
-      col.append(stack, make('span', 'col-label', c.label));
+      col.append(stack, make('span', 'col-label', c.label), make('span', 'sr-only', ' · ' + c.title));
       host.append(col); all.push(col);
     });
     scroller.append(host); const frame = make('div', 'cols-frame'); frame.append(gutter, scroller); wrap.append(frame);
@@ -271,11 +271,14 @@
           m.classList.remove('dot', 'dot-ring', 'dot-sq', 'dot-dash'); const wide = textWidth(m.dataset.text, m) + 2 > w;
           // Fable check (r4): a dot keeps the mark's meaning by its SHAPE (ring = …, square = ?, dash = a zero), not only by colour.
           const shape = { '…': 'dot-ring', '?': 'dot-sq', '0': 'dot-dash', '0.00': 'dot-dash', '0%': 'dot-dash', 'NC': 'dot-dash', '–': 'dot-dash' }[m.dataset.text];
-          m.classList.toggle('dot', wide); if (wide && shape) m.classList.add(shape); m.textContent = wide ? '' : m.dataset.text;
+          const zeroDifference = wide && m.dataset.text === '0 !';
+          m.classList.toggle('dot', wide && !zeroDifference);
+          if (wide && shape) m.classList.add(shape);
+          m.textContent = zeroDifference ? '!' : wide ? '' : m.dataset.text;
           if (wide) dots.add(m.dataset.text);
         }
       });
-      const names = { '…': '○ …', '?': '□ ?', '0': '– 0', '0.00': '– 0.00', '0%': '– 0%', 'NC': '– NC', '–': '– not run', '!': '● !', '✓': '● ✓' };
+      const names = { '…': '○ …', '?': '□ ?', '0': '– 0', '0 !': '! physical zero with unexplained difference', '0.00': '– 0.00', '0%': '– 0%', 'NC': '– NC', '–': '– not run', '!': '● !', '✓': '● ✓' };
       dotKey.textContent = dots.size ? 'Narrow chart: ' + [...dots].map(t => names[t] || '● ' + t).join(' · ') : '';
       dotKey.hidden = !dots.size;
     }
@@ -329,7 +332,6 @@
   const card = (title, ...kids) => { const s = make('section', 'card wide'); s.append(make('h2', null, title)); for (const k of kids) if (k) s.append(k); return s; };
   const pill = (label, tone) => make('span', 'pill ' + tc(tone), label);
 
-  async function getInfo() { try { return await api('/api/analysis/dataset'); } catch { return null; } }
 
   // =====================================================================================================================
   // Model & Defect
@@ -354,10 +356,12 @@
     if (r.stage) chips.append(chip('Found at: ' + r.stage, () => set({ stage: '' })));
     if (chips.childElementCount) body.append(chips);
     // Fable check (r3): KPI tiles like the other screens.
-    const lead = r.rows[0], withRate = r.rows.filter(x => x.rate !== null), low = r.rows.filter(x => x.lowVolume).length;
+    const lead = [...r.rows].sort((a, b) => b.rejected - a.rejected
+      || (a.model || '').localeCompare(b.model || '') || a.stage.localeCompare(b.stage) || a.defect.localeCompare(b.defect))[0];
+    const withRate = r.rows.filter(x => x.rate !== null), low = r.rows.filter(x => x.lowVolume).length;
     body.append(tiles([
       { label: r.model ? `Rejects · ${r.model}` : 'Rejects in view', value: fmt(r.totalRejects), hero: true, note: `${plural(r.rows.length, 'model · stage · defect row')}${r.stage ? ' · found at ' + r.stage : ''}` },
-      { label: 'Largest row', value: lead ? fmt(lead.rejected) : '–', note: lead ? `${lead.model || 'Model not recorded'} · ${lead.defect} (${pct(lead.shareOfRejects)} of rejects)` : '' },
+      { label: 'Most rejected wheels in one row', value: lead ? fmt(lead.rejected) : '–', note: lead ? `${lead.model || 'Model not recorded'} · ${lead.defect} (${pct(lead.shareOfRejects)} of rejects)` : '' },
       { label: 'Rows with a rate', value: `${fmt(withRate.length)} / ${fmt(r.rows.length)}`, note: withRate.length < r.rows.length ? 'the others have no denominator at their stage' : 'every row has a denominator at its stage' },
       { label: 'Low-volume rows', value: fmt(low), note: `fewer than ${r.lowVolumeThreshold} pieces: read with their numbers` },
     ]));
@@ -526,7 +530,7 @@
       { label: 'Overall rejection by production day', ref: 0.05, refLabel: '5% target', axis: v => pct(v, 1), legend: [['good', 'At or below 5%'], ['over', 'Above 5%'], ['neutral', 'No casting (0% display, neutral)'], ['missing', 'Awaiting register (…) / missing count or data (?)']] });
     body.append(tiles([
       { label: `Overall, ${dd(per.from)} – ${dd(per.to)}`, value: pct(per.overallRate, 2), note: `(CR ${fmt(per.castingRejects)} + MR ${fmt(per.machiningRejects)} + CRAM ${fmt(per.cram)}) ÷ GDC ${fmt(per.gdcProduction)}`, hero: true },
-      { label: 'No-casting days', value: fmt(per.noCastingRejects), note: `rejects on ${plural(per.noCastingDays, 'day')}, in the rate` },
+      { label: 'No-casting days', value: fmt(per.noCastingDays), note: `${plural(per.noCastingRejects, 'rejected wheel')} included in the period rate` },
       { label: 'Left out of the rate', value: plural(per.missingCountDays.length + per.missingRejectionDays.length + (per.unconfirmedZeroDays || []).length, 'day'),
         note: [per.missingCountDays.length ? `no GDC count: ${per.missingCountDays.map(dd).join(', ')}` : '',
                per.missingRejectionDays.length ? `data missing: ${per.missingRejectionDays.map(dd).join(', ')}` : '',
@@ -652,10 +656,11 @@
       const byModel = {}; for (const s of r.stock) (byModel[s.model] ||= []).push(s);
       for (const [m, rows] of Object.entries(byModel)) {
         stockCard.append(make('h3', 'sub', m));
-        stockCard.append(columns(rows.map(s => ({ key: s.date, label: dnum(s.date), total: s.closingReported ?? s.closingCalculated ?? 0,
-          segments: [{ value: s.closingReported ?? 0, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }], mark: [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
-          title: `${ddd(s.date)} ${m}: opening ${num(s.opening)} + cast ${num(s.cast)} − transferred ${num(s.transferred)} + adjustments ${num(s.adjustments)} = calculated ${num(s.closingCalculated)}; reported closing ${num(s.closingReported)}. ${s.note}` })),
-          { label: 'Reported closing stock, ' + m, height: 100, legend: [['s1', 'Reported closing'], ['warn', 'Unexplained difference (!)'], ['prov', 'Adjustment not recorded, 0 assumed (*)']] }));
+        stockCard.append(columns(rows.map(s => ({ key: s.date, label: dnum(s.date), total: s.closingReported ?? 0,
+          segments: s.closingReported == null ? [] : [{ value: s.closingReported, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }],
+          mark: s.closingReported == null ? '?' : s.closingReported === 0 ? (s.unexplained ? '0 !' : '0') : [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
+          title: `${ddd(s.date)} ${m}: opening ${num(s.opening)} + cast ${num(s.cast)} − transferred ${num(s.transferred)} + adjustments ${num(s.adjustments)} = calculated ${num(s.closingCalculated)}; ${s.closingReported == null ? 'physical count missing' : 'reported closing ' + num(s.closingReported)}. ${s.note}` })),
+          { label: 'Reported closing stock, ' + m, height: 100, legend: [['s1', 'Reported closing'], ['missing', '? Count missing · 0 physical zero'], ['warn', 'Unexplained difference (!)'], ['prov', 'Adjustment not recorded, 0 assumed (*)']] }));
       }
       stockCard.append(make('p', 'muted small note', r.stockNote + ' NC = no casting.'));
     }
@@ -696,11 +701,28 @@
     }
     if (mine !== lossSeq) return;
     const h = c.header;
-    // Fable check: the parts and the CR add up on screen. An unresolved register day keeps its recorded CR, and the difference it
-    // makes is stated; days without a GDC count stay in the CR total but out of the rates, and are named.
-    const parts = c.warmUp + c.castingDefects + c.setting;
-    text(el('lossEq'), `Warm-up ${fmt(c.warmUp)} + casting defects ${fmt(c.castingDefects)} + machine setting ${fmt(c.setting)}`
-      + (c.unresolvedAdjustment ? ` = ${fmt(parts)}; CR ${fmt(c.cr)} (${signed(c.unresolvedAdjustment)} on ${c.unresolvedDays} unresolved register day${c.unresolvedDays === 1 ? '' : 's'}, shown as recorded)` : ` = CR ${fmt(c.cr)}`));
+    const days = c.days;
+    const partsKnown = d => [d.warmUp, d.castingDefects, d.setting].every(Number.isFinite);
+    const partsTotal = d => d.warmUp + d.castingDefects + d.setting;
+    const reconciled = d => partsKnown(d) && partsTotal(d) === d.cr;
+    const dailyBreakdown = d => {
+      if (d.cr == null) return 'Casting rejects not recorded';
+      if (!partsKnown(d)) return `${fmt(d.cr)} casting rejects · breakdown unavailable`;
+      if (!reconciled(d)) return `CR ${fmt(d.cr)} · components total ${fmt(partsTotal(d))} · difference ${signed(d.cr - partsTotal(d))}`;
+      return `Warm-up ${fmt(d.warmUp)} + casting defects ${fmt(d.castingDefects)} + machine setting ${fmt(d.setting)} = CR ${fmt(d.cr)}`;
+    };
+    const missingCr = days.filter(d => d.cr == null).length;
+    const unsplit = days.filter(d => d.cr != null && !partsKnown(d)).length;
+    const conflicts = days.filter(d => partsKnown(d) && d.cr != null && !reconciled(d));
+    let headline;
+    if (days.length === 1) headline = dailyBreakdown(days[0]);
+    else if (!days.length || missingCr === days.length) headline = 'Casting rejects not recorded';
+    else if (!missingCr && !unsplit && !conflicts.length) headline = dailyBreakdown(c);
+    else headline = [`${fmt(c.cr)} recorded casting rejects`,
+      unsplit && `breakdown unavailable on ${plural(unsplit, 'day')}`,
+      conflicts.length && `components differ on ${plural(conflicts.length, 'day')} (net difference ${signed(c.unresolvedAdjustment)})`,
+      missingCr && `CR missing on ${plural(missingCr, 'day')}`].filter(Boolean).join(' · ');
+    text(el('lossEq'), headline);
     const box = make('div');
     const outside = sel.from < h.periodFrom || sel.to > h.periodTo;
     box.append(node('p', 'small', node('b', null, 'Source: '), `${h.source}, ${dd(h.from)} – ${dd(h.to)} (data through ${dd(h.dataThrough)}, revision ${h.revision.slice(0, 8)})`
@@ -718,21 +740,18 @@
       if (String(sel.shop) !== String(gdc.shopId)) live.append(btn('Open GDC', 'link-dark', () => { el('shop').value = String(gdc.shopId); el('filters').requestSubmit(); }));
       box.append(live);
     }
-    const days = c.days;
-    const partsKnown = d => d.warmUp !== null && d.castingDefects !== null && d.setting !== null;
     box.append(columns(days.map(d => ({ key: d.date, label: dnum(d.date), selected: d.date === lossDay,
-      total: partsKnown(d) ? d.warmUp + d.castingDefects + d.setting : (d.cr ?? 0),
-      segments: partsKnown(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, { value: d.setting, tone: 's3' }] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
+      total: d.cr ?? 0,
+      segments: reconciled(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, { value: d.setting, tone: 's3' }] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
       mark: d.noCasting ? 'NC' : d.rule === 'Unresolved' ? '!' : d.cr === null ? '?' : null,
-      title: `${ddd(d.date)}: warm-up ${num(d.warmUp)}` + (d.warmUpShare === null ? '' : ` (${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast)`)
-        + ` + defects ${num(d.castingDefects)} + setting ${num(d.setting)} = CR ${num(d.cr)}; register ${num(d.crRegister)}, ${{ SettingAdded: 'setting added', AlreadyIncluded: 'setting already included', Unresolved: 'unresolved (shown as recorded)', Matches: 'matches', NoRegister: 'no register CR', RegisterTotal: 'CR total only, parts not recorded', Missing: 'CR not recorded' }[d.rule]}`,
+      title: `${ddd(d.date)}: ${dailyBreakdown(d)} · register CR ${num(d.crRegister)}`
+        + (d.warmUpShare == null ? '' : ` · warm-up ${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast`),
       onClick: () => { lossDay = lossDay === d.date ? null : d.date; lossFocus = 'col:' + d.date; renderLoss(lastOverview); } })),
       { label: 'Casting loss by day', legend: [['s1', 'Warm-up'], ['s4', 'Warm-up over 60'], ['s2', 'Casting defects'], ['s3', 'Setting'], ['none', 'CR total only'], ['neutral', 'NC no casting · ! unresolved · ? not recorded']] }));
     const pick = days.find(d => d.date === lossDay);
     if (pick) {
       const d = make('div', 'drill small');
-      d.append(make('p', null, `${ddd(pick.date)}: warm-up ${num(pick.warmUp)} + defects ${num(pick.castingDefects)} + setting ${num(pick.setting)} = CR ${num(pick.cr)}`
-        + (pick.warmUpShare === null ? '.' : `. Warm-up ${pct(pick.warmUpShare, 2)} of ${fmt(pick.gdcProduction)} cast` + (pick.overWarmUpTarget ? ' (over 60).' : '.'))));
+      d.append(make('p', null, `${ddd(pick.date)}: ${dailyBreakdown(pick)}` + (pick.warmUpShare == null ? '' : `. Warm-up ${pct(pick.warmUpShare, 2)} of ${fmt(pick.gdcProduction)} cast.`)));
       const a = make('a', 'link-dark', 'Open Daily Reconciliation for this day'); a.href = hashFor('recon', { date: pick.date }); d.append(a);
       box.append(d);
       requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest' }));   // Fable re-check N2: the day's breakdown is brought into view
@@ -741,7 +760,7 @@
     const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = false;
     tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), num(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
-        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: 'Unresolved', Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'CR total only', Missing: 'Not recorded' }[d.rule]],
+        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
       onClick: () => { lossDay = d.date; lossFocus = 'row:' + dd(d.date); renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
     })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
     box.append(tableBox);
@@ -760,7 +779,19 @@
   let checked = null, selection = 0;
   async function wirePublish() {
     el('anaCard').hidden = false;
-    const showCurrent = async () => { const i = await getInfo(); text(el('anaCurrent'), i ? `Visible now: ${i.source}, ${i.periodFrom} to ${i.periodTo}, data through ${i.dataThrough}, revision ${i.revision.slice(0, 8)}.` : 'No dataset published yet.'); return i; };
+    let statusRead = 0;
+    const showCurrent = async () => {
+      const read = ++statusRead, status = el('anaCurrent');
+      text(status, 'Checking publication status…');
+      try {
+        const i = await api('/api/analysis/dataset');
+        if (read === statusRead) text(status, `Visible now: ${i.source}, ${i.periodFrom} to ${i.periodTo}, data through ${i.dataThrough}, revision ${i.revision.slice(0, 8)}.`);
+      } catch (e) {
+        if (read !== statusRead) return;
+        if (e.status === 404 && e.code === 'no_analysis_dataset') text(status, 'No dataset published yet.');
+        else status.replaceChildren('Publication status unavailable. ', btn('Retry', 'stepbtn', showCurrent));
+      }
+    };
     await showCurrent();
     const out = el('anaResult'), apply = el('anaApply');
     const reset = () => { checked = null; apply.disabled = true; apply.textContent = 'Publish dataset'; out.replaceChildren(); el('anaPeriodBox').hidden = true; };

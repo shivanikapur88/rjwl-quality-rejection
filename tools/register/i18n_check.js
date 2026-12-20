@@ -4,13 +4,13 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..', '..', 'src', 'Quality.Api', 'wwwroot', 'register');
-const src = fs.readFileSync(path.join(root, 'register.js'), 'utf8');
+const src = fs.readFileSync(path.join(root, 'b14', 'register.js'), 'utf8');
 const sandbox = { localStorage: { getItem: () => 'hi', setItem() { } }, document: { documentElement: {} } };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(root, 'i18n.js'), 'utf8') + ';this.I18N = I18N;', sandbox);
+vm.runInContext(fs.readFileSync(path.join(root, 'b14', 'i18n.js'), 'utf8') + ';this.I18N = I18N;', sandbox);
 const I18N = sandbox.I18N;
 const strings = new Set();
-const re = /(?:text|title|okText|lastError)\s*[:=]\s*'((?:[^'\\]|\\.)+)'|(?:\bT|\bTn|\btr|toast|new Error|\? |: |return )\(?\s*(?:[a-zA-Z.]+\s*,\s*)?'((?:[^'\\]|\\.)+)'/g;
+const re = /(?:text|title|okText|lastError)\s*[:=]\s*'((?:[^'\\]|\\.)+)'|(?:\bT|\bTn|\btr|toast|new Error|refused|\? |: |return )\(?\s*(?:[a-zA-Z.]+\s*,\s*)?'((?:[^'\\]|\\.)+)'/g;
 let m;
 while ((m = re.exec(src))) { const s = (m[1] || m[2]).replace(/\\'/g, "'"); if (/^[A-Z0-9{"]/.test(s) && /[a-z]/.test(s) && s.length > 2) strings.add(s); }
 // Tn's second template and the REFUSALS templates
@@ -24,6 +24,8 @@ const server = [...svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", "((?:[^"\\]
 // B7: sentences kept in constants (Fail(..., "code", Name)) and the register switch's refusals (return ("code", "sentence"))
 const consts = Object.fromEntries([...svc.matchAll(/private const string (\w+) = "((?:[^"\\]|\\.)*)";/g)].map(x => [x[1], x[2]]));
 for (const x of svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", (\w+)\)/g)) if (consts[x[1]]) server.push(consts[x[1]]);
+// B14: constants chosen inside a Fail call (bad.Older ? AppOutOfDateAction : AppNotSupportedAction)
+for (const x of svc.matchAll(/Fail<[^>]+>\([^;]*;/g)) for (const [k, v] of Object.entries(consts)) if (new RegExp('\\b' + k + '\\b').test(x[0])) server.push(v);
 for (const x of svc.matchAll(/return \("[a-z_]+", "((?:[^"\\]|\\.)*)"\);/g)) server.push(x[1]);
 const missingServer = [...new Set(server)].filter(x => I18N.tr(x) === x).sort();
 if (missing.length || missingServer.length) {
