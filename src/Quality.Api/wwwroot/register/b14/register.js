@@ -3502,8 +3502,16 @@
   // ---------------------------------------------------------------- the punch forms
   /** The form of one action at a station. opts: {kind, station, initial, correct (server submission), replaceLocal (outbox item), amend:{target, reverse}} */
   // Only rows carried into this particular day expire. Dated historical rows remain valid.
-  function previousAllocationExpired(day) {
-    return S.ctx.previousAllocationDay === day && Date.parse(S.ctx.previousAllocationUntilUtc) <= Date.now();
+  function previousAllocationExpired(day, cell) {
+    if (S.ctx.previousAllocationDay !== day || !S.ctx.previousAllocationUntilUtc ||
+        (S.ctx.carriedCells && !S.ctx.carriedCells.includes(cell))) return false;
+    const sample = clockSamples.get(S.ctx);
+    if (!sample) return true;
+    const elapsed = performance.now() - sample.tick;
+    const now = sample.ms + elapsed, limit = Date.parse(S.ctx.previousAllocationUntilUtc);
+    // Sleep or a clock reset can invalidate a monotonic estimate. Refresh before relying on carry.
+    return !Number.isFinite(now + limit) || elapsed < 0 || now >= limit ||
+      Math.abs(Date.now() - sample.offset - now) > 120000;
   }
 
   function renderForm(opts) {
@@ -3569,8 +3577,7 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const assigned = previousAllocationExpired(k.date) ? [] :
-      (S.ctx.dailyCells || []).filter(a=>a.day===k.date);
+    const assigned = (S.ctx.dailyCells || []).filter(a=>a.day===k.date && !previousAllocationExpired(k.date, a.cell));
     const scheduled = makerFlow() && isGdc && (S.ctx.dailyRequired || S.ctx.dailyCells?.length);
     const filtered = scheduled && (!before0 || opts.rebook) && ['Production','Rejection','Rework'].includes(kind);
     const allowed = (machine,model,die) => !filtered || assigned.some(a=>a.cell===v.castingCell &&
@@ -4402,7 +4409,7 @@
       if (!kept && !S.ctx.castingCells?.includes(p.castingCell)) return 'Choose the casting cell.';
       if (p.machineId && machines.some(m=>m.reviewCell) && !machines.some(m=>m.id===p.machineId && m.reviewCell===p.castingCell))
         return 'Check the daily cell, machine, model and cavity combination.';
-      if (!kept && previousAllocationExpired(k.date)) return 'The previous allocation has expired. Refresh the shift and check the current assignment.';
+      if (!kept && previousAllocationExpired(k.date, p.castingCell)) return 'The previous allocation has expired. Refresh the shift and check the current assignment.';
       if (!kept && (S.ctx.dailyRequired || S.ctx.dailyCells?.length) && !(S.ctx.dailyCells||[]).some(a=>a.day===k.date && a.cell===p.castingCell &&
         a.machineId===p.machineId && ((kind==='Production' && p.produced===0) || (a.modelId===p.modelId && a.dieId===p.dieId))))
         return 'Check the daily cell, machine, model and cavity combination.';
@@ -4854,6 +4861,105 @@
     return el('div', { class: 'filters' }, f('Shop', shop), f('Production day', date), f('Shift', shift));
   }
 
+  // Allocation changes are isolated from the ordinary shift and review forms.
+  function allocationPanel() {
+    const url = '/api/register/allocations', day = S.cal.productionDate, session = S.session;
+    const root = el('details', { class:'card' }, el('summary', { text:'Daily GDC allocations' }));
+    const live = () => root.isConnected && S.session === session;
+    const status = el('p', { role:'status' }), content = el('div');
+    const refresh = el('button', { type:'button', text:'Load allocation history' });
+    root.append(el('p', {}, tr('Production day'), ' · ', raw(day)), refresh, status, content);
+    refresh.onclick = async () => {
+      refresh.disabled = true;
+      status.textContent = '';
+      content.replaceChildren();
+      try {
+        const current = await call(url+'?day='+day, { live });
+        if (!live()) return;
+        const file = el('input', { type:'file', accept:'.csv', id:'allocationFile' });
+        file.style.maxWidth = '100%';
+        const reason = el('input', { type:'text', maxLength:200, id:'allocationReason' });
+        const source = el('select', { id:'allocationSource' }, el('option', { value:'', text:'New CSV file' }));
+        const history = el('ol');
+        for (const h of current.history) {
+          const line = '#' + h.version + ' · ' + new Date(h.atUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST · ' +
+            h.count + ' · ' + (h.actor ? '#' + h.actor + ' · ' + h.reason : tr('Starting list')) +
+            (h.restore == null ? '' : ' ← #' + h.restore);
+          if (h.version < current.version) source.append(el('option',{value:String(h.version)},raw('#'+h.version)));
+          history.append(el('li',{},raw(line)));
+        }
+        const preview = el('button',{type:'button',text:'Preview changes'});
+        const publish = el('button',{type:'button',class:'primary',text:'Confirm and publish',hidden:true});
+        const changes = el('div',{'aria-live':'polite'});
+        const header = 'Production day,Cell,Machine ID,Model ID,Cavity ID';
+        function list(title, rows) {
+          const section = el('details',{},el('summary',{},tr(title),' · ',raw(rows.length)));
+          const data = el('pre',{},raw([header,...rows.map(x=>[x.day,x.cell,x.machineId,x.modelId,x.dieId].join(','))].join('\n')));
+          data.style.whiteSpace='pre-wrap';
+          section.append(data);
+          return section;
+        }
+        content.append(list('Published rows',current.rows),
+          el('details',{},el('summary',{text:'Version, time, rows, reviewer and reason'}),history),
+          el('label',{for:'allocationSource',text:'Upload or restore a version'}),source,
+          el('label',{for:'allocationFile',text:'CSV file with these five columns'}), el('p',{},raw(header)),file,
+          el('label',{for:'allocationReason',text:'Reason for the change'}),reason, preview, changes, publish);
+        let plan;
+        function invalidate() {
+          plan = null;
+          changes.replaceChildren();
+          publish.hidden = true;
+          file.disabled = !!source.value;
+        }
+        source.onchange = file.onchange = reason.oninput = invalidate;
+        function busy(on) {
+          refresh.disabled = source.disabled = file.disabled = reason.disabled = preview.disabled = publish.disabled = on;
+          file.disabled = on || !!source.value;
+        }
+        preview.onclick = async () => {
+          invalidate();
+          busy(true);
+          try {
+            const rows = [], restore = source.value ? Number(source.value) : null;
+            if (!reason.value.trim()) throw Error();
+            if (restore === null) {
+              const input = file.files[0];
+              if (!input || input.size > 524288) throw Error();
+              const lines = (await input.text()).replace(/^\uFEFF/,'').replace(/\r?\n$/,'').split(/\r?\n/);
+              if (lines.shift() !== header || !lines.length || lines.length > 5000) throw Error();
+              for (const line of lines) {
+                const [date,cell,...ids] = line.split(',');
+                if (date !== day || !cell || ids.length !== 3 || ids.some(x=>!/^\d+$/.test(x))) throw Error();
+                rows.push({day,cell,machineId:+ids[0],modelId:+ids[1],dieId:+ids[2]});
+              }
+            }
+            if (!live()) return;
+            const body = { day, version:current.version, reason:reason.value.trim(), rows, restore, publish:false };
+            const diff = await call(url,{method:'POST',body,live});
+            changes.append(list('Rows to add',diff.added),list('Rows to remove',diff.removed));
+            if (diff.missing.length) changes.append(el('p',{class:'warn'},tr('Cells without published rows'),' · ',raw(diff.missing.join(', '))));
+            plan = body;
+            publish.hidden = !(diff.added.length || diff.removed.length);
+          } catch {
+            changes.append(el('p',{role:'alert',text:'Check the reason, date, columns and IDs. Reload the list if it changed.'}));
+          } finally { busy(false); }
+        };
+        publish.onclick = async () => {
+          if (!plan || !live() || publish.disabled) return;
+          busy(true);
+          try {
+            const answer = await call(url,{method:'POST',body:{...plan,publish:true},live});
+            status.textContent = tr('Allocation published. Refresh other tablets.') + ' #' + answer.version;
+          } catch {
+            status.textContent = tr('Publication unconfirmed. Reload the history before trying again.');
+          } finally { content.replaceChildren(); refresh.disabled = false; }
+        };
+      } catch { status.textContent = tr('Could not load allocation history. Try again.'); }
+      finally { refresh.disabled = false; }
+    };
+    return root;
+  }
+
   async function go(view) {
     S.view = view; S.view0 = view;
     if (location.hash !== '#view=' + view) { try { history.replaceState(null, '', '#view=' + view); } catch { } }
@@ -4863,6 +4969,7 @@
     app.replaceChildren(support({ back: first && first !== view ? () => go(first) : null }), tabs(view), body);
     const nav = app.querySelector('nav');
     try {
+      if (view === 'review' && S.ctx.allocationPublishing) app.insertBefore(allocationPanel(),body);
       if (view === 'review' && twoLevel()) await renderReviewSummary(body);
       else if (['review', 'returned', 'posted', 'handover'].includes(view)) {
         body.append(el('section', { class: 'card' }, shiftFilters(() => go(view)), qmShiftBanner()));

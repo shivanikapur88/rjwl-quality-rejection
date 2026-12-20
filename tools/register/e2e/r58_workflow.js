@@ -326,8 +326,9 @@ async function reviewerPage(browser, base, st, role, userId, routes = {}) {
     const url = new URL(route.request().url()), p = url.pathname, method = route.request().method();
     st.reads.push(p + url.search);
     if (p.endsWith('/context')) return route.fulfill({ json: { calendar: { productionDate: date, currentShift: 'S1', shifts }, context: {
-      userId, displayName: 'Synthetic ' + role, registerRole: role, synthetic: true, stations: [], openShift: null, shops, alternates: [], shopMachines: [{ id: 1, shopId: 2, code: 'SYN-M1', name: 'Synthetic machine 1', stationCode: mc.code, isActive: true }], people, approvalLevels: 2 } } });
+      allocationPublishing: !!routes.allocations, userId, displayName: 'Synthetic ' + role, registerRole: role, synthetic: true, stations: [], openShift: null, shops, alternates: [], shopMachines: [{ id: 1, shopId: 2, code: 'SYN-M1', name: 'Synthetic machine 1', stationCode: mc.code, isActive: true }], people, approvalLevels: 2 } } });
     if (p.endsWith('/models')) return route.fulfill({ json: models });
+    if (p.endsWith('/allocations') && routes.allocations) return routes.allocations(route);
     if (p.endsWith('/review/summary') && routes.summary) return route.fulfill({ json: routes.summary(url) });
     if (p.endsWith('/submissions/counts') && routes.counts) return route.fulfill({ json: routes.counts(url) });
     if (p.endsWith('/submissions/behind') && routes.behind) { const a = await routes.behind(url); return a && a.status ? route.fulfill({ status: a.status, json: a.json }) : route.fulfill({ json: a }); }

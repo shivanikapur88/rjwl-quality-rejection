@@ -62,7 +62,7 @@ No secrets are in source. The API refuses to start without these settings (user-
 | `Register:Participants` | optional; employee codes (comma, semicolon or space separated) of the people of a supervised trial. When set, only they may use the register. On a server with `Register:SyntheticData` off and no `Register:Cutover`, the register refuses everyone until this list is set |
 | `Register:SyntheticData` | optional, default false; `true` only on a test server with synthetic data (screens show "Synthetic data – not plant figures") |
 | `Register:Cutover` | optional; the date from which the register's approved entries count as plant figures in reports. A reporting rule only: it does not decide who may record ([register README](register/README.md), *Migration*) |
-| `Register:ApprovalLevels` | Set explicitly to **2** for confirmed rules. The packaged configuration ships with 2 and the register off. The missing-key fallback of 1 is for legacy regression only. Keep the register disabled pending approval. See the R114 installation guide. |
+| `Register:ApprovalLevels` | Set explicitly to **2** for confirmed rules. The packaged configuration ships with 2 and the register off. The missing-key fallback of 1 is for legacy regression only. Keep the register disabled pending approval. See the R115 installation guide. |
 
 Connection strings: add `Connect Timeout=5` so that, while a database is down, requests fail after about 5 seconds instead of the default 15 per attempt (a report touches several databases). After a database restart the API recovers by itself; readiness clears the connection pools when a database could not be reached (measured: "ok" again within about 10 seconds of the databases being online).
 

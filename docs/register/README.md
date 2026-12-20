@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R115
+
+[Allocation review, release checks and open plant decisions](R115_REVIEW.md) and [installation and recovery](INSTALL.md). The dated publication screen is available only in a configured synthetic rehearsal.
+
 ## Round R114
 
 [Corrections and open decisions](R114_REVIEW.md) and [installation and recovery](INSTALL.md). Keep the register disabled outside authorised isolated testing.

@@ -184,7 +184,8 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
     bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false, bool SupervisedTrial = false, Func<int,string?>? TrialCustomer = null,
-    TimeOnly? DailyAssignmentBy = null, bool AllowPreviousAllocation = false)
+    TimeOnly? DailyAssignmentBy = null, bool AllowPreviousAllocation = false, bool CarryMissingCells = false,
+    DateOnly[]? AllocationHolidays = null, AllocationJournal? Allocations = null, TimeOnly? AllocationStart = null)
 {
     /// <summary>R112 (plant reply A3): the Section Incharge updates the day's cell, machine, model and cavity allocation between
     /// 09:00 and 10:00. Until this plant time on a production day, the previous day's allocation is accepted as well.</summary>
@@ -192,7 +193,8 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// <summary>Whether an entry written at <paramref name="utc"/> may use the previous day's allocation for <paramref name="day"/>.
     /// The plant clock is India Standard Time (UTC+05:30, no daylight saving).</summary>
     public bool CarriesAllocation(DateOnly day, DateTime utc) => Synthetic && ConfirmedRules && AllowPreviousAllocation && day > DateOnly.MinValue &&
-        utc >= day.ToDateTime(new TimeOnly(6,0),DateTimeKind.Utc).AddMinutes(-330) &&
+        AllocationHolidays?.Contains(day) != true &&
+        utc >= day.ToDateTime(AllocationStart ?? ShiftCalendar.Default(TimeZoneInfo.Utc).DayStart,DateTimeKind.Utc).AddMinutes(-330) &&
         utc < day.ToDateTime(DailyAssignmentDeadline, DateTimeKind.Utc).AddMinutes(-330);
     public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => ConfirmedRules || StageTraceabilitySetting == true;
@@ -214,6 +216,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// <summary>R83 follow-up (Astra R83 M4, Fable L6): why the month-end settings may not start the server, or null. Lock days are 0 or
     /// more (a negative value no longer means "off": leave it unset); HOD days need lock days and are at least as many.</summary>
     public string? MonthEndProblem() =>
+        (CarryMissingCells || AllocationHolidays?.Length > 0) && !AllowPreviousAllocation ? "Allocation options require synthetic carry." :
         AllowPreviousAllocation && !Synthetic ? "AllowPreviousAllocation requires synthetic data." :
         SupervisedTrial && (!Enabled || !Synthetic || !ConfirmedRules || !RequireDailyAssignments ||
             Maker == null || ApprovedMaker == null || Maker.SameSource(ApprovedMaker) || TrialCustomer == null || HistoricalFixture) ?
@@ -509,7 +512,8 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false,
     bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
     bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
-    CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null, bool DailyRequired = false, DateTime? PreviousAllocationUntilUtc = null, DateOnly? PreviousAllocationDay = null);
+    CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null, bool DailyRequired = false, DateTime? PreviousAllocationUntilUtc = null, DateOnly? PreviousAllocationDay = null,
+    string[]? CarriedCells = null, int? AllocationVersion = null, bool AllocationPublishing = false);
 /// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
 /// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
 /// shifts in force on every date.</summary>
@@ -528,7 +532,15 @@ public sealed class RegisterService
     private readonly IRegisterStore _store;
     private readonly IMasterData _master;
     private readonly TimeProvider _time;
-    private readonly RegisterOptions _options;
+    private RegisterOptions _options;
+    // RegisterService is scoped. Never share a calendar or a trial result between requests.
+    private async Task BindAllocationClockAsync()
+    {
+        if (!_options.AllowPreviousAllocation || _calendar == null) return;
+        var cal = await _calendar.GetAsync();
+        _options = _options with { AllocationStart = cal.DayStart,
+            AllowPreviousAllocation = !cal.IsStale && !cal.IsFallback };
+    }
     private readonly IShiftCalendarProvider? _calendar;
     private readonly RegisterReadHook? _hook;
     public RegisterService(IRegisterStore store, IMasterData master, TimeProvider time, RegisterOptions options, IShiftCalendarProvider? calendar = null, RegisterReadHook? hook = null)
@@ -1136,6 +1148,7 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
     {
+        await BindAllocationClockAsync();
         // B7 (Astra H7): the register switch and the trial list are enforced here as well as on every register endpoint
         if (_options.Refusal(u) is { } off) return Fail<SubmitResult>(ErrorKind.Forbidden, off.Code, off.Message);
         if (r.SubmissionId == Guid.Empty) return Fail<SubmitResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
@@ -1329,7 +1342,7 @@ public sealed class RegisterService
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate)));
             if (_options.SupervisedTrial && role == RegisterRoles.Operator && !await ReadyForTrialAsync(r.ProductionDate, heldAt ?? now))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Unavailable, "trial_not_ready", TrialNotReady));
-            if (!r.IsReversal && _options.AllowPreviousAllocation && _options.Maker?.Check(_options, station.Stage, r.Kind,
+            if (!r.IsReversal && (_options.AllowPreviousAllocation || _options.Allocations != null) && _options.Maker?.Check(_options, station.Stage, r.Kind,
                 r.Payload, r.ProductionDate, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, heldAt ?? now) is string issue)
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "maker_workflow", issue));
             var s = new Submission
@@ -1523,6 +1536,7 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<SubmissionView>> CorrectAsync(CurrentUser u, Guid id, CorrectRequest r)
     {
+        await BindAllocationClockAsync();
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
         // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking, and only a posted booking can be
@@ -1579,7 +1593,7 @@ public sealed class RegisterService
             var at = Now;
             if (await MonthFinalAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
             if (!hodFix && await MonthClosedAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
-            if (correctionStage != null && _options.AllowPreviousAllocation && _options.Maker?.Check(_options, correctionStage, s.Kind,
+            if (correctionStage != null && (_options.AllowPreviousAllocation || _options.Allocations != null) && _options.Maker?.Check(_options, correctionStage, s.Kind,
                 r.Payload, s.ProductionDate, s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s,s.SubmissionId), at) is string issue)
                 return Fail<SubmissionView>(ErrorKind.Validation, "maker_workflow", issue);
             var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, at, r.Note?.Trim(), hodFix ? VersionRoutes.HodResolution : null);
@@ -1601,6 +1615,7 @@ public sealed class RegisterService
     /// but it meets every other rule of a new entry, and a closed target shift is refused (the Quality Manager reopens it).</summary>
     public async Task<ServiceResult<SubmissionView>> RebookAsync(CurrentUser u, Guid id, RebookRequest r)
     {
+        await BindAllocationClockAsync();
         if (_options.Refusal(u) is { } off) return Fail<SubmissionView>(ErrorKind.Forbidden, off.Code, off.Message);
         if (r.SubmissionId == Guid.Empty || r.SubmissionId == id) return Fail<SubmissionView>(ErrorKind.Validation, "submission_id_required", "The new entry needs its own number.");
         var s = await _store.GetAsync(id);
@@ -1656,7 +1671,12 @@ public sealed class RegisterService
             return Fail<SubmissionView>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         // Existing replacement receipts were replayed above. Check only a new destination.
         if (_options.SupervisedTrial && !await ReadyForTrialAsync(r.ProductionDate))
+        {
+            // A matching concurrent replacement can have committed during the readiness reads.
+            if (await _store.GetAsync(r.SubmissionId) is { } copy && await _store.GetAsync(id) is { } latest &&
+                Replay(latest,copy,r,note) is { } receipt) return receipt;
             return Fail<SubmissionView>(ErrorKind.Conflict,"trial_not_ready",TrialNotReady);
+        }
         var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
         if (_hook?.RebookBeforeLock is { } overtake) await overtake();
         try
@@ -1743,6 +1763,7 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<SubmissionView>> DecideAsync(CurrentUser u, Guid id, DecideRequest r)
     {
+        await BindAllocationClockAsync();
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
         if (Decisions.IsOutcome(r.Decision)) return await ReworkOutcomeAsync(u, s, r);
@@ -2044,6 +2065,7 @@ public sealed class RegisterService
     /// </summary>
     public async Task<ServiceResult<GroupDecideResult>> GroupDecideAsync(CurrentUser u, GroupDecideRequest r)
     {
+        await BindAllocationClockAsync();
         // R62 (Astra R61 H1): every refusal names the group number it answers (an answer the tablet can tell from a proxy's), and a
         // refusal is final: the number is closed under its lock, so a copy of the request still on its way can never be recorded
         // after the refusal. A copy that was recorded first is answered from its record instead.
@@ -2692,6 +2714,7 @@ public sealed class RegisterService
     /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
     public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null, Guid? expectedAttendanceId = null)
     {
+        await BindAllocationClockAsync();
         var role = RoleOf(u);
         // B14 (Astra M1): an operator's shift start comes from the current register app only (an older app kept whole by its worker
         // cannot start a stint either)
@@ -2745,6 +2768,7 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<TrialCheck>> TrialAsync(CurrentUser user, DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer)
     {
+        await BindAllocationClockAsync();
         if (RoleOf(user) is not (RegisterRoles.Management or RegisterRoles.PlantQualityManager))
             return Fail<TrialCheck>(ErrorKind.Forbidden,"not_plant_reader","You cannot read this report.");
         return ServiceResult<TrialCheck>.Ok(await InspectTrialAsync(day, shifts, customer));
@@ -2759,24 +2783,38 @@ public sealed class RegisterService
 
     private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer, DateTime? at = null)
     {
-        var stations=(await _store.GetStationsAsync()).Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
+        var allStations = await _store.GetStationsAsync();
+        var stations = allStations.Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
+        // Read each live input once per inspection, including inside the write lock.
+        var changes = await _store.GetStationMapChangesAsync();
+        var history = MachineHistory.Build(await _master.GetMachineStatusEventsAsync());
+        var machines = await _master.GetMachinesAsync(null,null,null);
         HashSet<int> casting=[], machining=[];
         var rosters = new List<TrialRoster>();
         var castingRosters = new Dictionary<(string,string),IReadOnlyList<int>>();
-        foreach (var s in stations.Where(x => Stages.Detection.Contains(x.Stage)))
-            foreach (var shift in shifts)
+        foreach (var shift in shifts)
+        {
+            var (from,to) = await WindowAsync(day,shift);
+            var mapped = StationMachines.During(allStations,changes,from,to);
+            var available = machines.Where(m=>history.TryGetValue(m.Id,out var h) ? h.ActiveDuring(from,to) : m.IsActive)
+                .ToLookup(m=>m.ShopId,m=>m.Id);
+            foreach (var s in stations.Where(x => Stages.Detection.Contains(x.Stage)))
             {
-                var ids = await StationRosterAsync(s,day,shift);
+                var effective = mapped.FirstOrDefault(x=>x.Code==s.Code) ?? s;
+                IReadOnlyList<int> ids = _options.StageTraceability && IsDownstream(effective) && effective.Machines.Count==0
+                    ? [] : StationMachines.AtStation(effective,mapped,available[s.ShopId].ToList());
                 rosters.Add(new(s.Code,s.Stage,shift,ids.Any()));
                 if (s.Stage == Stages.Gdc) { casting.UnionWith(ids); castingRosters[(s.Code,shift)] = ids; }
                 if (s.Stage == Stages.Machining) machining.UnionWith(ids);
             }
+        }
         return TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
             customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters,at ?? Now);
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)
     {
+        await BindAllocationClockAsync();
         var role = RoleOf(u);
         if (role == RegisterRoles.None) return Fail<RegisterContext>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
         var stations = new List<StationContext>();
@@ -2843,15 +2881,18 @@ public sealed class RegisterService
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         var allocationAt = Now;
+        var allocated = _options.Maker?.Effective(_options, date, allocationAt);
+        var carried = _options.Maker?.Carried(_options,date,allocationAt).Select(x=>x.Cell).Distinct().ToArray() ?? [];
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
             new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest,
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
             CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow(), ConfirmedRules: _options.ConfirmedRules, CastingCells: _options.CastingCells,
-            MakerWorkflow: _options.Maker != null, DailyCells: _options.Maker?.Effective(_options, date, allocationAt), DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic,
-            PreviousAllocationUntilUtc: _options.CarriesAllocation(date, allocationAt) && _options.Maker != null &&
-                !_options.Maker.Assignments.Any(a=>a.Day==date)
-                ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null, PreviousAllocationDay: date));
+            MakerWorkflow: _options.Maker != null, DailyCells: allocated, DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic,
+            PreviousAllocationUntilUtc: carried.Length > 0
+                ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null,
+            PreviousAllocationDay: date, CarriedCells: carried, AllocationVersion: _options.Allocations?.At(allocationAt)?.Version,
+            AllocationPublishing: role==RegisterRoles.QualityManager && _options.Allocations!=null && stations.Any(s=>s.Stage==Stages.Gdc)));
     }
 
     /// <summary>R84 (Astra R83 follow-up M3): the schedule a casting shift is chosen from, by casting date (see <see cref="CastingSchedule"/>).

@@ -37,6 +37,7 @@ node "$ROOT/tools/register/bundle.js" --check
 node "$ROOT/tools/register/e2e/b14_recovery.js"
 node "$ROOT/tools/register/practice/r111-peer.cjs" http://127.0.0.1:5091
 node "$ROOT/tools/register/practice/r114-expiry.cjs"
+node "$ROOT/tools/register/practice/r115-allocation.cjs" http://127.0.0.1:5091
 node "$ROOT/tools/register/e2e/walkthrough.js" http://127.0.0.1:5091 "$OUT" "$AXE"
 # B3 (optional): the register's DPR export through the morning dashboard's own "Upload sheets" (a synthetic dashboard page,
 # with the claude.ai store mocked in the browser: nothing is published). DASHBOARD_PAGE = the dashboard v39 synthetic build.

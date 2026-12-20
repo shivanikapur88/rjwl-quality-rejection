@@ -1,0 +1,84 @@
+using Quality.Api.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Quality.Core.Abstractions;
+using Quality.Core.Register;
+using Quality.Core.Services;
+
+namespace Quality.Api.Controllers;
+
+[ApiController, Route("api/register/allocations"), Authorize, RegisterGate]
+public sealed class RegisterAllocationsController(RegisterService register, RegisterOptions options,
+    IRegisterStore store, IMasterData master, IShiftCalendarProvider calendar, TimeProvider clock) : ApiControllerBase
+{
+    public sealed record Change(DateOnly Day, int Version, string Reason, DailyCell[] Rows, int? Restore, bool Publish);
+
+    // One synthetic GDC shop per journal. Covers do not grant publication rights.
+    private async Task<Station[]> Scope()
+    {
+        if (!options.Synthetic || options.Allocations == null ||
+            RegisterService.RoleOf(Me) != RegisterRoles.QualityManager) return [];
+        var stations = (await store.GetStationsAsync()).Where(s=>s.Stage==Stages.Gdc && s.IsActive).ToArray();
+        if (stations.Select(x=>x.ShopId).Distinct().Count()!=1 ||
+            !(await master.GetUserShopIdsAsync(Me.Id)).Contains(stations[0].ShopId)) return [];
+        return stations;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Get(DateOnly day)
+    {
+        if ((await Scope()).Length==0) return Forbid();
+        Response.Headers.CacheControl="no-store";
+        var history=options.Allocations!.History;
+        var current=history[^1];
+        return Ok(new { current.Version, rows=current.Rows.Where(x=>x.Day==day),
+            history=history.Where(x=>x.Version==0 || x.Day==day).Reverse().Select(x=>new {
+                x.Version,x.AtUtc,x.Actor,x.Reason,x.Restore,count=x.Rows.Count(r=>r.Day==day) }) });
+    }
+
+    [HttpPost, RequestSizeLimit(1024*1024)]
+    public async Task<IActionResult> Update(Change request)
+    {
+        var stations=await Scope();
+        if (stations.Length==0) return Forbid();
+        var book=options.Allocations!;
+        var versions=book.History;
+        var old=versions[^1];
+        if (old.Version!=request.Version) return Conflict();
+        var cal=await calendar.GetAsync();
+        var day=request.Day;
+        if (cal.IsStale || cal.IsFallback || cal.Resolve(clock.GetUtcNow().UtcDateTime).ProductionDate!=day ||
+            options.AllocationHolidays?.Contains(day)==true || string.IsNullOrWhiteSpace(request.Reason) ||
+            request.Reason.Length>200 || request.Reason.Any(char.IsControl)) return BadRequest();
+        var rows=request.Rows;
+        if (rows==null) return BadRequest();
+        if (request.Restore is int index)
+        {
+            if (index<0 || index>=old.Version || index>0 && versions[index].Day!=day || rows.Length!=0) return BadRequest();
+            rows=versions[index].Rows.Where(r=>r.Day==day).ToArray();
+        }
+        if (rows.Length>5000 || rows.Length==0 && request.Restore==null || rows.Any(x=>x==null || x.Day!=day || !options.CastingCells!.Contains(x.Cell)) ||
+            rows.Distinct().Count()!=rows.Length) return BadRequest();
+        var roster=new HashSet<int>();
+        foreach(var station in stations) roster.UnionWith(await register.StationRosterAsync(station,day));
+        var pairs=(await store.GetModelsAsync()).Where(m=>m.IsActive)
+            .SelectMany(m=>m.Dies.Where(d=>d.IsActive).Select(d=>(m.Id,d.Id))).ToHashSet();
+
+
+        var prior=old.Rows.Where(r=>r.Day==day).ToArray();
+        var updated=rows.Select(r=>r.Cell).ToHashSet();
+        if (options.CarryMissingCells && request.Restore==null)
+            rows=[..rows,..prior.Where(r=>!updated.Contains(r.Cell))];
+        var missing=options.CastingCells!.Except(rows.Select(r=>r.Cell)).ToArray();
+        if (rows.Length>5000 || missing.Length>0 && !options.CarryMissingCells && request.Restore==null ||
+            rows.Any(x=>!roster.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)))) return BadRequest();
+        var added=rows.Except(prior).ToArray();
+        var removed=prior.Except(rows).ToArray();
+        if (!request.Publish) return Ok(new { added,removed,missing,total=rows.Length });
+        if (added.Length+removed.Length==0) return Conflict();
+        var at=clock.GetUtcNow().UtcDateTime;
+        if (cal.Resolve(at).ProductionDate!=day) return Conflict();
+        var next=book.Publish(old.Version,at,Me.Id,day,request.Reason,request.Restore,rows);
+        return next==null ? Conflict() : Ok(new {next.Version,next.AtUtc});
+    }
+}

@@ -1,0 +1,48 @@
+// Run the actual register on loopback. No live data or persistent browser state.
+const { chromium }=require('playwright'), assert=require('node:assert/strict');
+const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
+(async()=>{
+ const base=process.argv[2];
+ assert.equal(new URL(base).hostname,'127.0.0.1');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ try {
+  const state={errors:[]}, calls=[];
+  const {page}=await reviewerPage(browser,base,state,'QualityManager',42,{
+   allocations:route=>{
+    if(route.request().method()==='GET') return route.fulfill({json:{version:1,rows:[],history:[
+     {version:0,actor:0,count:1,atUtc:date+'T03:00:00Z'}]}});
+    const body=route.request().postDataJSON();
+    calls.push(body);
+    if(body.publish) return route.abort();
+    return route.fulfill({json:{added:[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}],removed:[],missing:['B']}});
+   }
+  });
+  page.setDefaultTimeout(15000);
+  await page.setViewportSize({width:360,height:780});
+  await page.getByText(/Daily GDC allocations/i).click();
+  const click = name=>page.getByRole('button',{name}).click();
+  await click(/Load allocation history/i);
+  const file=page.locator('#allocationFile'),reason=page.locator('#allocationReason');
+  await reason.fill('SYN-rehearsal');
+  await click(/Preview changes/i);
+  assert.equal(calls.length,0);
+  await file.setInputFiles({name:'SYN.csv',mimeType:'text/csv',buffer:Buffer.from('Production day,Cell,Machine ID,Model ID,Cavity ID\r\n'+date+',A,1,2,3\r\n')});
+  await click(/Preview changes/i);
+  const publish=page.getByRole('button',{name:/Confirm and publish/i});
+  await publish.waitFor();
+  assert.equal(calls[0].rows[0].dieId,3);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await reason.fill('SYN-correction');
+  assert.equal(await publish.isVisible(),false);
+  await page.locator('#allocationSource').selectOption('0');
+  await click(/Preview changes/i);
+  await publish.click();
+  await page.getByText(/Publication unconfirmed/i).waitFor();
+  assert.equal(calls.length,3);
+  assert.deepEqual(calls[2],{...calls[1],publish:true});
+  assert.equal(calls[2].restore,0);
+  assert.deepEqual(calls[2].rows,[]);
+  assert.deepEqual(state.errors,[]);
+  console.log('PASS R115 360px allocation upload, invalidate, restore and lost reply');
+ } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

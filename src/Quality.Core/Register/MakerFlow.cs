@@ -86,10 +86,24 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
         kind == RegisterKinds.Rework && before is { CastingDate: null, CastingShift: null, CastingCell: null,
             MachineId: null, ModelId: null, DieId: null } && (before with { Remarks = p.Remarks }) == p;
 
-    /// <summary>R112 (plant reply A3): the allocation in force for <paramref name="day"/> at <paramref name="utc"/>: the day's own
-    /// rows and, before the daily update deadline, the previous day's rows restated for this day. Other days are unchanged.</summary>
-    public DailyCell[] Effective(RegisterOptions o, DateOnly day, DateTime utc) => !o.CarriesAllocation(day, utc) || Assignments.Any(a=>a.Day==day) ? Assignments :
-        Assignments.Concat(Assignments.Where(a => a.Day == day.AddDays(-1)).Select(a => a with { Day = day })).Distinct().ToArray();
+    private DailyCell[] Snapshot(RegisterOptions o, DateTime utc) =>
+        o.Allocations == null ? Assignments : o.Allocations.At(utc)?.Rows ?? [];
+
+    // Only explicitly designated non-working dates may be skipped. A missing working
+    // day is never treated as a holiday. No partial fallback unless explicitly enabled.
+    public DailyCell[] Carried(RegisterOptions o, DateOnly day, DateTime utc)
+    {
+        if (!o.CarriesAllocation(day,utc)) return [];
+        var rows = Snapshot(o,utc);
+        var published = rows.Where(a=>a.Day==day).Select(a=>a.Cell).ToHashSet();
+        if (published.Count != 0 && !o.CarryMissingCells) return [];
+        var source = day.AddDays(-1);
+        while (o.AllocationHolidays?.Contains(source)==true && source>DateOnly.MinValue) source=source.AddDays(-1);
+        return rows.Where(a=>a.Day==source && !published.Contains(a.Cell)).Select(a=>a with { Day=day }).ToArray();
+    }
+
+    public DailyCell[] Effective(RegisterOptions o, DateOnly day, DateTime utc) =>
+        [..Snapshot(o,utc), ..Carried(o,day,utc)];
 
     public string? Check(RegisterOptions o, string stage, string kind, RegisterPayload p, DateOnly day, RegisterPayload? before, DateTime? at = null)
     {
@@ -112,7 +126,7 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
             p.ModelId == before.ModelId && p.DieId == before.DieId && kind != RegisterKinds.Rework) return null;
         if (p.CastingCell == null || o.CastingCells?.Contains(p.CastingCell) != true) return "Check the casting cell.";
         var allocation = at is DateTime written ? Effective(o, day, written) : Assignments;
-        if ((o.RequireDailyAssignments || !o.Synthetic || Assignments.Length > 0) && !allocation.Any(a => a.Day == day && a.Cell == p.CastingCell &&
+        if ((o.RequireDailyAssignments || o.Allocations != null || !o.Synthetic || Assignments.Length > 0) && !allocation.Any(a => a.Day == day && a.Cell == p.CastingCell &&
             a.MachineId == p.MachineId && (kind == RegisterKinds.Production && p.Produced == 0 ||
             a.ModelId == p.ModelId && a.DieId == p.DieId))) return "Check the daily cell, machine, model and cavity combination.";
         return null;

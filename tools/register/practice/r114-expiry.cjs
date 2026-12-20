@@ -2,16 +2,19 @@
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const root=process.argv[2] || path.resolve(__dirname,'../../../src/Quality.Api/wwwroot');
 const js=fs.readFileSync(path.join(root,'register/b14/register.js'),'utf8');
-const fn=js.match(/function previousAllocationExpired\(day\) \{[^}]+\}/)[0];
-assert.equal(js.split('previousAllocationExpired(k.date)').length,3);
-const check=Function('S','Date',fn+';return previousAllocationExpired');
-const ctx={previousAllocationDay:'2036-09-02',previousAllocationUntilUtc:'2036-09-02T04:30:00Z'};
+const fn=js.match(/function previousAllocationExpired\(day, cell\) \{[^}]+\}/)[0];
+assert.equal(js.split('previousAllocationExpired(k.date,').length,3);
+const check=Function('S','Date','performance','clockSamples',fn+';return previousAllocationExpired');
+const ctx={previousAllocationDay:'2036-09-02',previousAllocationUntilUtc:'2036-09-02T04:30:00Z',carriedCells:['A']};
 const at=Date.parse(ctx.previousAllocationUntilUtc);
-for(const delta of [-1,0,1]){
- const expired=check({ctx},{now:()=>at+delta,parse:Date.parse});
- assert.equal(expired('2036-09-01'),false);
- assert.equal(expired('2036-09-02'),delta>=0);
- assert.equal(expired('2036-09-03'),false);
+for(const delta of [-1,0,1]) for(const offset of [-3600000,0,3600000]){
+ const samples=new WeakMap([[ctx,{ms:at-100,tick:0,offset}]]);
+ const expired=check({ctx},{now:()=>at+delta+offset,parse:Date.parse},{now:()=>100+delta},samples);
+ assert.equal(expired('2036-09-01','A'),false);
+ assert.equal(expired('2036-09-02','A'),delta>=0);
+ assert.equal(expired('2036-09-02','B'),false);
+ assert.equal(expired('2036-09-03','A'),false);
+ samples.delete(ctx);
+ assert.equal(expired('2036-09-02','A'),true);
 }
-assert.equal(check({ctx:{}},Date)('2036-09-02'),false);
-console.log('PASS date-scoped expiry at and around 10:00 IST');
+console.log('PASS date and cell expiry at 10:00 IST with fast, slow and missing clock samples');

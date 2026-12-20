@@ -55,12 +55,22 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
             foreach (var shop in waiting.GroupBy(x=>x.ShopId))
             {
                 var approved = await store.HoldFamiliesAsync(shop.Key, shop.Min(x => x.Date), shop.Select(x => x.Ref!));
-                var byTag = approved.Where(s=>s.Kind==RegisterKinds.Rejection && s.AmendsSubmissionId==null &&
-                    !s.IsReversal && s.ApprovedPayload?.HoldTag!=null)
-                    .ToLookup(s=>s.ApprovedPayload!.HoldTag!.Trim(),StringComparer.OrdinalIgnoreCase);
+                var families = approved.ToDictionary(x=>x.SubmissionId);
+                Guid Root(Submission entry)
+                {
+                    var seen = new HashSet<Guid>();
+                    while (entry.AmendsSubmissionId is Guid parent && seen.Add(parent) &&
+                        families.TryGetValue(parent, out var up)) entry=up;
+                    return entry.SubmissionId;
+                }
+                // An approved amendment can supply the first tag. Match rechecks
+                // the latest effective version, including reversals and recycled tags.
+                var byTag = approved.Where(s=>s.Kind==RegisterKinds.Rejection &&
+                    s.Status==SubmissionStatus.Approved && !s.IsReversal && s.ApprovedPayload?.HoldTag!=null)
+                    .ToLookup(s=>s.ApprovedPayload!.HoldTag!.Trim(),Root,StringComparer.OrdinalIgnoreCase);
                 foreach (var item in shop)
-                    foreach (var root in byTag[item.Ref!.Trim()])
-                        if (root.CreatedAt>=item.Created && await Match(item,root.SubmissionId) != null)
+                    foreach (var root in byTag[item.Ref!.Trim()].Distinct())
+                        if (await Match(item,root) != null)
                         {
                             item.ClosurePending=true;
                             break;

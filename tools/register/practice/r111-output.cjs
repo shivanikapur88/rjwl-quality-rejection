@@ -20,7 +20,7 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
    assert.equal(result.outputRows.length,expected?1:0);
    assert.equal(controls.outputExceptions.hidden,!expected);
    if(expected){
-     assert.equal(result.outputRows[0][8],stage==='GDC'?'A':null);
+     assert.equal(result.outputRows[0][3],stage==='GDC'?'A':null);
      assert.equal(result.outputRows[0][9],expected);
      assert.equal(result.outputRows[0][0],'2036-09-01');
    }

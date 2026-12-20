@@ -109,6 +109,9 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     HistoricalFixture: builder.Configuration.GetValue<bool>("Register:HistoricalFixture"),
     HoldBookingDays: builder.Configuration.GetValue<int?>("Register:HoldBookingDays"),
     // R112 (plant reply A3): plant time (HH:mm) by which the Section Incharge has published the day's allocation (10:00 when not set)
+    CarryMissingCells: cfg.GetValue<bool>("Register:CarryMissingCells"),
+    AllocationHolidays: (cfg["Register:AllocationHolidays"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .Select(x=>DateOnly.ParseExact(x,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
     AllowPreviousAllocation: builder.Configuration.GetValue<bool>("Register:AllowPreviousAllocation"),
     DailyAssignmentBy: TimeOnly.TryParseExact(builder.Configuration["Register:DailyAssignmentBy"], "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
         System.Globalization.DateTimeStyles.None, out var dailyBy) ? dailyBy
@@ -127,6 +130,17 @@ if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)
 if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, registerOptions.ReviewTeams) is { Count: > 0 } bpProblems)
     throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));
+if (cfg["Register:AllocationJournal"] is { Length: > 0 } journalPath)
+{
+    if (!registerOptions.Synthetic || !registerOptions.ConfirmedRules || !registerOptions.RequireDailyAssignments ||
+        registerOptions.Maker == null || !Path.IsPathFullyQualified(journalPath) ||
+        Path.GetFullPath(journalPath).StartsWith(Path.GetFullPath(builder.Environment.ContentRootPath)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException("Allocation publishing needs synthetic confirmed daily assignments and private storage outside the application.");
+    var journal = new Quality.Core.Register.AllocationJournal(journalPath,registerOptions.Maker.Assignments,DateTime.UtcNow);
+    if (journal.History.Any(r=>!(registerOptions.Maker with {Assignments=r.Rows}).Valid(registerOptions)))
+        throw new InvalidDataException("Invalid allocation history.");
+    registerOptions=registerOptions with { Allocations=journal };
+}
 builder.Services.AddSingleton(registerOptions);
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Api.Infrastructure.HoldClosure>();   // R112: close a HOLD on approval
@@ -226,6 +240,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+if (registerOptions.Allocations is { } journalStore) app.Lifetime.ApplicationStopped.Register(journalStore.Dispose);
 if (knownProxies.Length > 0) app.UseForwardedHeaders();
 else
 {
