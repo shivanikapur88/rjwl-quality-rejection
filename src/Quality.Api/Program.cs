@@ -86,7 +86,12 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
         builder.Configuration.GetSection("Register:ShiftMap").GetChildren().ToDictionary(c => c.Key, c => c.Value?.Trim() ?? "", StringComparer.Ordinal)),
     // R74 (plant rule): one welding operation per booking; the matrix operation codes that are welding (WELD when not set)
     builder.Configuration.GetValue<bool?>("Register:OneWeldPerBooking"),
-    builder.Configuration.GetSection("Register:WeldingOperations").GetChildren().Select(c => c.Value?.Trim() ?? "").Where(c => c.Length > 0).ToList());
+    builder.Configuration.GetSection("Register:WeldingOperations").GetChildren().Select(c => c.Value?.Trim() ?? "").Where(c => c.Length > 0).ToList(),
+    // R75 (Astra R74 H2): the selected-review rows: SQL page, bookings shown per row and page, most bookings one screen counts
+    new Quality.Core.Register.ReviewPaging(builder.Configuration.GetValue<int?>("Register:ReviewRows:ReadPage") ?? 2000,
+        builder.Configuration.GetValue<int?>("Register:ReviewRows:RowPage") ?? 100, builder.Configuration.GetValue<int?>("Register:ReviewRows:Max") ?? 20000));
+if (registerOptions.Paging is { ReadPage: < 1 } or { RowPage: < 1 } or { Max: < 1 })
+    throw new InvalidOperationException("Register:ReviewRows: ReadPage, RowPage and Max must be at least 1.");
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
     throw new InvalidOperationException(string.Join(" ", mapProblems));
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)

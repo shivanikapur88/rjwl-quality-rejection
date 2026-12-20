@@ -534,7 +534,7 @@ async function p3_si_selects_and_confirms(browser, base) {
     const dlg = page.locator('#dlg');
     await dlg.getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
     assert.equal(await dlg.locator('ol.members li').count(), 1);
-    assert.match(await dlg.locator('ol.members li').first().textContent(), new RegExp('Entry ' + gid(1).slice(0, 8) + ' · version 1'));
+    assert.match(await dlg.locator('ol.members li').first().textContent(), new RegExp('Entry ' + gid(1).slice(0, 8) + '(…[0-9a-f]{4})? · version 1'));
     await shot(page, 'p3_si_confirmation_frozen', false);
     await page.locator('#dlgOk').click();
     await until(page, async () => (await page.locator('#selResult').count()) === 1, 'the result is shown on the row');
@@ -610,6 +610,7 @@ async function drillOnScreen(page) {
 const checks = { h1_lookup_owns_press, m1_later_version_shown, m2_cleanup_said_apart, l1_exact_times, p2_weld_form, p3_si_selects_and_confirms, p3_refusal_hindi_widths, hi_new_messages };
 module.exports = async function r74(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+module.exports.helpers = { rowEntry, reviewRow, gid, drillOnScreen, headers, cells, selStatus, activeId, noSideScroll };   // R75
 
 /** Run alone: serves the register (this checkout's wwwroot, or R6X_WWW=<dir>) on loopback and prints one PASS/FAIL line per check. */
 async function standalone() {

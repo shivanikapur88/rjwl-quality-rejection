@@ -1,0 +1,200 @@
+{
+  "synthetic": true,
+  "day": "2035-03-08",
+  "kind": "Rejection (MR, one wheel per booking)",
+  "bookings": 20,
+  "verifyGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+  "verifyGroupMembers": 18,
+  "approveGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e",
+  "approveGroupMembers": 15,
+  "row": {
+    "total": 20,
+    "pendingVerification": 1,
+    "verified": 18,
+    "approved": 15,
+    "awaitingApproval": 3,
+    "returned": 1
+  },
+  "members": [
+    {
+      "booking": 1,
+      "id": "7c356066-681f-46e8-b772-019f69a4cdae",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 2,
+      "id": "9ea5c519-06db-495b-b336-0ca3263a930a",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 3,
+      "id": "d322c2d6-7fc1-4746-a807-5b9211757da3",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 4,
+      "id": "27a6d525-ea1e-4334-86bb-8bb11e0ddb45",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 5,
+      "id": "7cc692b9-ff08-4fd1-b2f5-339f3f123b8f",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 6,
+      "id": "72ba5dd4-3945-4035-9761-6eeda510cc5b",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 7,
+      "id": "02c6d1f8-893d-46d2-8f9a-dd15748005a6",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 8,
+      "id": "fb8a5e25-2214-4848-b581-fa3113118bf7",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 9,
+      "id": "d67bd0e1-5b32-448a-a5f3-422f08cf8e52",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 10,
+      "id": "96fd5690-3fb8-4388-902a-2a40ffd93334",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 11,
+      "id": "80b3c096-b79f-404d-b65e-6037899259bd",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 12,
+      "id": "d5cedec7-d7c4-4558-a377-39b6b6a7d620",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 13,
+      "id": "0255d594-dff5-4df1-91d8-56f176b82029",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 14,
+      "id": "5410956e-10a3-4398-87d9-e8552857805e",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 15,
+      "id": "bf7e881b-dddf-4c67-8e26-d3189bfdbd1c",
+      "status": "Approved",
+      "verifications": 1,
+      "approvals": 1,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": "cf2645d5-67fa-4333-bd8b-0fc5007e010e"
+    },
+    {
+      "booking": 16,
+      "id": "48952188-278a-4fd1-a2aa-8d8c35edb1ff",
+      "status": "Verified",
+      "verifications": 1,
+      "approvals": 0,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": null
+    },
+    {
+      "booking": 17,
+      "id": "eb34dda9-3882-42b8-aec5-fa1fce3c20ba",
+      "status": "Verified",
+      "verifications": 1,
+      "approvals": 0,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": null
+    },
+    {
+      "booking": 18,
+      "id": "77415ae4-380e-41ac-9f41-cefe52c56493",
+      "status": "Verified",
+      "verifications": 1,
+      "approvals": 0,
+      "verifiedInGroup": "339f8676-ad54-469e-9232-9a7bed381aa9",
+      "approvedInGroup": null
+    },
+    {
+      "booking": 19,
+      "id": "fed0d14e-5cb7-47f6-985f-d397220eaa59",
+      "status": "Returned",
+      "verifications": 0,
+      "approvals": 0,
+      "verifiedInGroup": null,
+      "approvedInGroup": null
+    },
+    {
+      "booking": 20,
+      "id": "a7305928-d7e3-45ae-a025-5833ea3eb1a5",
+      "status": "Submitted",
+      "verifications": 0,
+      "approvals": 0,
+      "verifiedInGroup": null,
+      "approvedInGroup": null
+    }
+  ]
+}

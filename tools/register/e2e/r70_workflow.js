@@ -92,7 +92,7 @@ const pendingLock = (page, name) => page.evaluate(n => navigator.locks.query().t
 /** a `outcomes` entry with its note, and its decision row with the note */
 const withNote = (o, note) => ({ ...o, note });
 /** R71 (Astra R70 H1, M3): the kept presses `o` as they read once the press records `marks` about itself (resent, hold) */
-const marked = (o, marks) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, wrap({ ...unwrap(v), ...marks })]));
+const marked = (o, marks) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.stringify({ oc: 4, press: { ...unwrap(v), ...marks } })]));   // R75: kept as { oc: 4 } (Astra R74 H3)
 const rowNote = (o, note) => ({ ...rawOf(o), note });
 
 /** H1: the original v1 PASS is stored; the second send is refused stale_version: the check decides (recorded), never "not recorded". */

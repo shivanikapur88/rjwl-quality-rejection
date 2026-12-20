@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "day": "2035-04-10",
+  "sheet": "Rej. Trends",
+  "cell": "row 50, MR",
+  "whileNotFinal": {
+    "mr": null,
+    "listedInRegisterDays": false,
+    "notes": [
+      "10 Apr 2035 left out: shifts not final: GDC A: Awaiting first entry, GDC B: Awaiting first entry, GDC C: Awaiting first entry, CNC A: Open, CNC B: Awaiting first entry, CNC C: Awaiting first entry"
+    ]
+  },
+  "whenFinal": {
+    "mr": 20,
+    "listedInRegisterDays": true
+  }
+}

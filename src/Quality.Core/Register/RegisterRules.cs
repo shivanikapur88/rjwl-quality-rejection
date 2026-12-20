@@ -297,6 +297,10 @@ public static class WeldRules
             ? (AggregateCode, $"This booking is an earlier record of {before!.Operations} welding operations in one booking, kept as booked. Its number of operations stays {before.Operations}, or is corrected to 1 if only one weld was done; book any other weld as a new punch. Nothing was saved.", before.Operations!.Value.ToString(inv))
             : (Code, $"Each welding operation is its own booking: this entry says {n} welding operations. Book one weld here, then punch each further weld of the wheel as a new booking, so each gets its own PASS or FAIL. Nothing was saved.", n.ToString(inv));
     }
+    /// <summary>R75 (Astra R74 H1): approval of a welding amendment refused because the booking in force changed since it was made:
+    /// the amendment's number of operations and the number the booking in force records now.</summary>
+    public static string AtApproval(string proposed, string inForce) =>
+        $"Nothing was approved: this amendment books {proposed} welding operations, but the booking in force now records {inForce}. An earlier several-weld booking keeps the count in force or is corrected to 1. Return this amendment, or record a new one from the booking in force.";
 }
 
 /// <summary>Model and die on an entry: casting production (when it ran), warm-up, casting and CRAM rejects carry the model and

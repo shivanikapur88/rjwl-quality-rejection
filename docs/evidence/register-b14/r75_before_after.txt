@@ -1,0 +1,51 @@
+R75 before and after (Astra's review of R74 at 8b34fd9). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server tests, the synthetic seed for the walkthrough and the R59 screens. No plant data, names or
+figures.
+
+== Server ==
+New integration tests (RegisterR75Tests), run against 8b34fd9's server with the same test code (the ApprovalRoutes constants written
+as literals there, because 8b34fd9 has none):  1 of 4 pass
+  FAIL R75_H1_an_amendment_cannot_restore_a_superseded_several_weld_count   the amendment keeping 3 welds was approved after the one
+       correcting to 1 (expected 409 approval_weld_count, got 200 OK): the posted figures went back to 3 operations
+  FAIL R75_H2_the_rows_count_every_booking_and_page_each_row_by_cursor   the row sent all 11 bookings in one list (expected the first
+       page of 3 with more/nextAfter); no rowKey/after paging, no range_too_large
+  FAIL R75_M2_a_direct_HOD_approval_is_counted_apart_by_its_recorded_route   (total, pending, verified, approved, awaiting,
+       returned) = (2, 0, 1, 2, 0, 0): Approved 2 > Verified 1, the direct HOD approval counted as approved (expected 2, 0, 1, 1, 0, 0
+       and approvedDirectHod 1)
+  pass R75_plant_example_20_rejections_one_group_of_18_verified_then_15_approved   (an acceptance test of the plant's example: R74
+       already recorded it correctly; R75 adds the per-member records as evidence)
+  The H2 before-run shows the missing paging and full-scope count; it does not stage the literal case of a void booking past the
+  2,000th row (Astra's reproduction), which the new query rules out by construction (the void filter is in SQL, before any limit).
+After (R75): 5 of 5 pass, with the new acceptance test R75_plant_example_workbook_export_counts_the_day_only_when_final (not run on
+8b34fd9: the DPR export is unchanged by R75; it is the rehearsal's workbook inspection, not a regression test).
+
+Plant example (real API, synthetic; r75_plant_example.json): 20 MR rejections, booking 19 returned (WrongDefect), booking 20 left
+unchecked, bookings 1-18 verified in ONE group, bookings 1-15 approved in ONE group. Each of 1-18: exactly 1 verification at
+version 1, noted with that group's number; each of 1-15: 1 approval noted with the HOD's group; 19 and 20: none. Row: total 20,
+pending verification 1, verified 18, approved 15, awaiting approval 3, returned 1 (the same for the Section Incharge and the HOD).
+Workbook export (real API, synthetic; r75_workbook_export.json): while the day is not final, "Rej. Trends" row 50 MR is blank, the
+day is not in X-Register-Days, and the export names it "10 Apr 2035 left out: shifts not final: ... CNC A: Open ...". After the 3
+approved, booking 20 verified and approved, booking 19 corrected by its maker (version 2) and approved, the machines' zero counts
+confirmed and CNC A closed (other shop-shifts not worked): MR 20, the day listed.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R74 wwwroot from 8b34fd9> node tools/register/e2e/r75_workflow.js   ->  0 of 9 pass
+  FAIL h3_old_tab_cannot_use_press      the press is kept as { oc: 3 }, which R73 reads and checks without the lookup lock (Astra H3)
+  FAIL h3_upgrade_takes_over_check      nothing rewrites R73/R74 presses; no take-over of a check under way
+  FAIL m1_signout_releases_lookup       after sign-out in the owning tab (still open) the lookup lock stayed held (Astra M1)
+  FAIL m3_same_minute_welds             no booking reference on the cards (0 of 2); "Welding punch n of 2 on this page" (Astra M3)
+  FAIL l1_moved_member_named            the changed booking is not listed by reference and version, no "Take out" beside it (L1)
+  FAIL h2_row_pages                     "in this row" with 3 of 7 shown, no "Show the next bookings of this row"
+  FAIL m2_direct_hod_said               the direct HOD approval is not said apart
+  FAIL l2_exact_times                   0099-12-11 matched 1999-12-11: said "Rework PASS recorded." (Astra L2)
+  FAIL layout_controls_focusable        no per-member removal control to measure
+After (R75): 9 of 9 pass.
+
+Earlier checks whose expectations changed with R75 (each passes after the change):
+  r67_workflow h1_network_failure_panel, r74_workflow p3 (the frozen list): "entry 00000000" is now "entry 00000000…1751"
+    (the booking reference, M3)
+  r69 / r67 unwrap, r70 marked(), r73 h1: a kept press is { oc: 4 } (H3); { oc: 3 } is still read and rewritten
+  r74_workflow h1/m2: read { oc: 4 }; p3: the per-member "Take out" is added and "Take the changed bookings out" kept
+  r59_screens.js (real API) "the 3B weld bookings ... told apart": "Welding punch 1 of 2 / 2 of 2" is replaced by the same-operation
+    note and two distinct "Booking xxxxxxxx…xxxx · punched at hh:mm:ss" lines (M3). The first full run on R75 failed this one check
+    (122 of 123) on the old wording; after the update the full run gave 123 of 123.

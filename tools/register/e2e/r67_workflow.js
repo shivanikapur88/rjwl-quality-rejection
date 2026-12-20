@@ -140,7 +140,7 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
 }
 // R73 (Astra R72 H1): a kept press is { oc: 3, press } (one kept flat by R70–R72 is read as it is)
-const ocUnwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && r.oc === 3 ? r.press : r; };
+const ocUnwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && (r.oc === 3 || r.oc === 4) ? r.press : r; };   // R75: { oc: 4 } (Astra R74 H3)
 const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => [k, localStorage.getItem(k)])), OC);
 const keyOf = (uid, n, v = 1) => `${OC}${uid}:${uuid(n)}:${v}`;
 async function press(page, row, name) { await row.getByRole('button', { name }).click(); await page.locator('#dlgOk').click(); }
@@ -171,7 +171,7 @@ async function h1_network_failure_panel(browser, base) {
     assert.ok(typeof r.what === 'string' && /FACE/.test(r.what), 'what the booking showed: ' + r.what);
     // the banner, behind the dialog, on this screen
     await banner.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    assert.match(await banner.innerText(), new RegExp(`You pressed Rework PASS on version 1 of .*FACE.* \\(entry ${uuid(1751).slice(0, 8)}\\) at .+, against amendment ${amendId.slice(0, 8)} v2\\.`));
+    assert.match(await banner.innerText(), new RegExp(`You pressed Rework PASS on version 1 of .*FACE.* \\(entry ${uuid(1751).slice(0, 8)}(…[0-9a-f]{4})?\\) at .+, against amendment ${amendId.slice(0, 8)} v2\\.`));
     assert.equal(await page.getByText(/^Rework (PASS|FAIL) recorded/).count(), 0, 'never said as recorded');
     await shot(page, 'h1_network_failure_panel');
     assert.equal(st.gets.length, 0, 'nothing read unless asked');

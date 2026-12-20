@@ -642,6 +642,7 @@ public sealed class EfRegisterStore : IRegisterStore
             s = hod ? s.Where(isHod) : s.Where(Not(isHod));
         }
         if (q.StationCodes is { } st) { var codes = st.ToList(); s = s.Where(x => codes.Contains(x.StationCode)); }
+        if (q.ExcludeVoided) s = s.Where(x => x.Status != SubmissionStatus.Voided);   // R75 (Astra R74 H2): before the limit
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
         if (q.Amendments is true) s = s.Where(x => x.AmendsSubmissionId != null);

@@ -200,6 +200,12 @@ public static class VersionRoutes
     public const string HodResolution = "HodResolution";
 }
 
+/// <summary>R75 (Astra R74 M2): how an approved booking was approved (ReviewEntry.ApprovalRoute).</summary>
+public static class ApprovalRoutes
+{
+    public const string Verified = "verified", HodDirect = "hod_direct", OneLevel = "one_level";
+}
+
 /// <summary>R61 (Astra R60 H3): who must act next on an entry, one state for the queues, the counts and the toast.</summary>
 public static class Awaiting
 {
