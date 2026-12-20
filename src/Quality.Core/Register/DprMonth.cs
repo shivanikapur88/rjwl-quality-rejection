@@ -24,10 +24,11 @@ public static class DprSheets
     public static string ForOption(DefectOption o) => o.SourceSheet;
 }
 
-/// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + machine setting (setting is booked once, under CR).
-/// Machining production is NET of setting, as the register counts it and as "Rej. Trends" keeps it.</summary>
+/// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + the "Machine setting" column. R59 revised (plant rule): the
+/// register books setting as usage that adds 0, so a day built from the register carries 0 in <see cref="MachineSetting"/> and the
+/// usage apart in <see cref="SettingUsage"/>; a plant workbook's column is read as it stands. Machining production is NET.</summary>
 public sealed record DprDay(DateOnly Date, int? GdcProduction, int? WarmUp, int? CastingDefects, int? MachineSetting, int? MachiningProduction, int? Mr,
-    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false)
+    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false, int? SettingUsage = null)
 {
     /// <summary>CR as the register computes it, or (read from a workbook, <see cref="FromSheet"/>) exactly as "Rej. Trends" records
     /// it: B4 (Astra H1) a blank CR cell stays blank, it is never filled in from the other cells.</summary>
@@ -58,9 +59,11 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 }
 
 /// <summary>One model row of a stage sheet on one day. Processed = column D (GDC production; "received" in machining, which is
-/// net production + setting). Defects are keyed by the sheet's column heading.</summary>
+/// net production + setting). Defects are keyed by the sheet's column heading. R59 revised: a row built from the register has
+/// Setting 0 (setting adds 0 to rejection) and the wheels used to set machines in <see cref="SettingUsage"/>.</summary>
 public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, int? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
+    public int SettingUsage { get; init; }
     public int Rejected => Defects.Values.Sum() + (Sheet == DprSheets.Gdc ? WarmUp : 0);
 }
 
@@ -92,6 +95,28 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
 /// <summary>Builds the DPR month from the register's approved (posted) facts.</summary>
 public static class RegisterDpr
 {
+    /// <summary>
+    /// R59: the register month in the DPR workbook's terms. A defect with an export alias (a Post Operations defect booked on the GDC
+    /// Stage sheet under the heading the plant chose) is counted under that heading; rework of the matrix whose operation has no
+    /// Detailed Rework Data column is taken out of the workbook's figures and named in the notes as unmapped, with its operations,
+    /// so nothing is dropped silently or put in a column the dashboard reads as something else.
+    /// </summary>
+    public static DprMonth ForLayout(DprMonth m, DprLayout layout)
+    {
+        var rows = m.Rows.Select(r => layout.Aliases.TryGetValue(r.Sheet, out var a) && r.Defects.Keys.Any(k => a.ContainsKey(DprReconcile.Norm(k)))
+            ? r with { Defects = r.Defects.GroupBy(kv => a.TryGetValue(DprReconcile.Norm(kv.Key), out var h) ? h : kv.Key).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value)) }
+            : r).ToList();
+        bool Unmapped(DprReworkRow x) => BookingPoints.IsReworkGroup(x.Stage) && !layout.Rework.Any(c => c.Stage == x.Stage && c.Operation == x.Operation);
+        var notes = new List<string>(m.Notes);
+        foreach (var g in m.Rework.Where(Unmapped).GroupBy(x => (x.Stage, x.Operation, x.Cause)).OrderBy(g => g.Key.Stage).ThenBy(g => g.Key.Operation).ThenBy(g => g.Key.Cause))
+        {
+            var name = layout.UnmappedRework.TryGetValue((g.Key.Stage, g.Key.Operation), out var n) ? n : g.Key.Operation;
+            var ops = g.Sum(x => x.Operations);
+            notes.Add($"Unmapped rework (no Detailed Rework Data column yet; plant decision): {BookingPoints.ReworkGroups.FirstOrDefault(r => r.Code == g.Key.Stage)?.Name ?? g.Key.Stage} · {name}{(g.Key.Cause is null ? "" : " · " + g.Key.Cause)}: {ops} operation{(ops == 1 ? "" : "s")} on {string.Join(", ", g.Select(x => x.Date.Day).Distinct().Order())} {m.First:MMM}. Counted in the register, not in this workbook.");
+        }
+        return m with { Rows = rows, Rework = m.Rework.Where(x => !Unmapped(x)).ToList(), Notes = notes };
+    }
+
     public const string NoModel = "(no model)";
     /// <summary>The figures the rejection rate uses (rejects of a machine-shift with no production count left out), as the morning
     /// screen: the DPR export and the analysis dataset. Booked: every approved reject, as the plant's sheets book them (reconciliation).</summary>
@@ -123,12 +148,13 @@ public static class RegisterDpr
                 gdcProd.Count > 0 ? gdcProd.Sum(f => f.Payload.Produced ?? 0) : null,
                 gdcAny ? Sum(Cat(RejectCategory.WarmUp)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.Casting)) : null,
-                mcAny ? Sum(Cat(RejectCategory.Setting)) : null,
+                mcAny ? 0 : null,   // R59 revised: setting adds 0 to rejection (its usage is SettingUsage below)
                 mcProd.Count > 0 ? mcProd.Sum(f => f.Payload.Produced ?? 0) : null,
                 mcAny ? Sum(Cat(RejectCategory.MR)) : null,
                 mcAny ? Sum(Cat(RejectCategory.CRAM, Stages.Machining)) : null,
                 mcAny || ptAny ? Sum(Cat(RejectCategory.CRAM, Stages.PreTreatment)) : null,
-                mcAny || ptAny || fiAny ? Sum(Cat(RejectCategory.CRAM, Stages.Final)) : null));
+                mcAny || ptAny || fiAny ? Sum(Cat(RejectCategory.CRAM, Stages.Final)) : null,
+                SettingUsage: mcAny ? Sum(Cat(RejectCategory.Setting)) : null));
 
             // stage-sheet rows: one per model and sheet
             var keys = new HashSet<(string Sheet, string Model)>();
@@ -142,16 +168,16 @@ public static class RegisterDpr
                 var defects = mine.Where(f => f.Payload.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM)
                     .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0));
                 var warm = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.WarmUp).Sum(f => f.Payload.Quantity ?? 0) : 0;
-                var setting = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
+                var usage = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
                 int? processed = sheet switch
                 {
                     DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => f.Payload.Produced ?? 0) : null,
-                    // "received" in machining: net production + the setting rejects of the model that day (net = received - setting)
-                    DprSheets.Mr or DprSheets.CramMc => mcProd.Where(Mine).ToList() is { Count: > 0 } m
-                        ? m.Sum(f => f.Payload.Produced ?? 0) + rej.Where(f => Mine(f) && f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : null,
+                    // "received" in machining: net production (R59 revised: setting adds 0, so the SETTING column is 0 and
+                    // net = received - 0; the setting usage is reported apart)
+                    DprSheets.Mr or DprSheets.CramMc => mcProd.Where(Mine).ToList() is { Count: > 0 } m ? m.Sum(f => f.Payload.Produced ?? 0) : null,
                     _ => null,
                 };
-                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, setting));
+                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage });
             }
             foreach (var f in day.Where(f => f.Kind == RegisterKinds.Rework))
                 rework.Add(new DprReworkRow(date, f.Payload.ReworkStage ?? "", f.Payload.ReworkOperation ?? "", string.IsNullOrWhiteSpace(f.Payload.Defect) ? null : f.Payload.Defect, f.Payload.Operations ?? 0));

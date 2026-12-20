@@ -12,10 +12,12 @@ public static class RegisterValidation
         {
             case RegisterKinds.Rejection:
                 // R55 (plant, 7 Dec): PT and FI book no machine; they may record the casting date and shift instead
-                var ptFi = p.DetectionStage is Stages.PreTreatment or Stages.Final;
+                // R59: Post Operations books no machine either
+                var ptFi = Stages.NoMachine(p.DetectionStage);
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
-                Need(ptFi || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at PT or FI.");
+                Need(ptFi || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at Post Operations, PT or FI.");
+                Need(p.CavityUnreadable != true || p.DieId is null, "A cavity that could not be read has no die: clear the cavity or untick \"cavity unreadable\".");
                 Need(p.CastingShift is null || (p.CastingShift.Length is > 0 and <= 4 && p.CastingShift.All(char.IsLetterOrDigit)), "Choose the casting shift.");
                 Need(p.Category is not null && RejectCategory.All.Contains(p.Category), "Choose the reject category: warm-up, setting, casting defect, MR or CRAM.");
                 Need(p.DetectionStage is not null && Stages.Detection.Contains(p.DetectionStage), "Choose where the defect was found.");
@@ -23,8 +25,10 @@ public static class RegisterValidation
                 // As the DPR sheets keep them: warm-up and casting defects are found and made at casting (GDC Stage); machine
                 // setting is punched in machining (the SETTING column of Machine shop MR) and booked once, under CR; MR is made and
                 // found in machining; CRAM is a casting defect found after casting (Machine shop CRAM, PT or FI).
-                if (p.Category is RejectCategory.WarmUp or RejectCategory.Casting) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up and casting defects are found and made at casting.");
-                if (p.Category == RejectCategory.Setting) Need(p.DetectionStage == Stages.Machining && p.SourceStage == Stages.Machining, "Machine setting rejects are punched in machining (they count once, under CR).");
+                // R59: casting defects are also found at Post Operations (its own list); warm-up only at GDC
+                if (p.Category == RejectCategory.WarmUp) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up is booked at GDC only.");
+                if (p.Category == RejectCategory.Casting) Need(p.SourceStage == Stages.Gdc && p.DetectionStage is Stages.Gdc or Stages.PostOps, "Casting defects are made at casting and found at GDC or Post Operations.");
+                if (p.Category == RejectCategory.Setting) Need(p.DetectionStage == Stages.Machining && p.SourceStage == Stages.Machining, "Machine setting usage is punched in machining (an operational count: it adds 0 to MR, CR and total rejection).");
                 if (p.Category == RejectCategory.MR) Need(p.SourceStage == Stages.Machining && p.DetectionStage == Stages.Machining, "An MR reject is made and found in machining.");
                 if (p.Category == RejectCategory.CRAM) Need(p.SourceStage == Stages.Gdc && p.DetectionStage is Stages.Machining or Stages.PreTreatment or Stages.Final, "A CRAM reject is a casting defect found after casting (machining, PT or final).");
                 if (p.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM) Need(!string.IsNullOrWhiteSpace(p.Defect), "Choose the defect.");
@@ -39,9 +43,21 @@ public static class RegisterValidation
                 Need(p.LeakResult is "Pass" or "Fail", "Choose Pass or Fail.");
                 break;
             case RegisterKinds.Rework:
-                Need(p.ReworkStage is not null && Stages.Rework.Contains(p.ReworkStage), "Choose the stage where the rework was done.");
-                Need(p.ReworkOperation is "Runout" or "Welding" or "Casting" or "BearingBore" or "Paint", "Choose the rework operation.");
+                // R59: the rework matrix (groups 1–2, 3A, 3B–4, 5): the booking point, the operation and the phenomenon are catalogue
+                // choices (checked against the catalogue, RegisterCatalogue.Check). The R55 operations stay valid for the old stages.
+                if (BookingPoints.IsReworkGroup(p.ReworkStage))
+                {
+                    Need(!string.IsNullOrWhiteSpace(p.BookingPoint) && p.BookingPoint.Length <= 8, "Choose the booking point.");
+                    Need(!string.IsNullOrWhiteSpace(p.ReworkOperation) && p.ReworkOperation.Length <= 60, "Choose the rework operation.");
+                    Need(!string.IsNullOrWhiteSpace(p.Defect), "Choose the phenomenon (what was reworked).");
+                }
+                else
+                {
+                    Need(p.ReworkStage is not null && Stages.Rework.Contains(p.ReworkStage), "Choose the stage where the rework was done.");
+                    Need(p.ReworkOperation is "Runout" or "Welding" or "Casting" or "BearingBore" or "Paint", "Choose the rework operation.");
+                }
                 Need(Pos(p.Operations), "Enter how many operations were done (1 or more).");
+                Need(p.WorkLocation is null || Stages.WorkLocations.Contains(p.WorkLocation), "Choose where the rework was done.");
                 break;
             case RegisterKinds.Transfer:
                 Need(p.Direction is "Transfer" or "Return", "Choose transfer or return.");
@@ -113,12 +129,13 @@ public static class RegisterRates
         var prod = facts.Where(f => f.Kind == RegisterKinds.Production).ToList();
         int gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0), mc = prod.Where(f => machiningShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0);
         var hasGdc = prod.Any(f => castingShops.Contains(f.ShopId)); var hasMc = prod.Any(f => machiningShops.Contains(f.ShopId));
-        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Setting) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
+        // R59 revised: setting usage adds 0 (plant rule); the machining denominator is unchanged (pending a signed example)
+        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
         var excl = (missingCounts ?? []).ToList();
         PeriodRate Make(string n, int r, int? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
         return [
             Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
-            Make("CR", cr, hasGdc ? gdc : null, "warm-up + setting + casting defects over GDC production"),
+            Make("CR", cr, hasGdc ? gdc : null, "warm-up + casting defects over GDC production (setting usage adds 0)"),
             Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production"),
             Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production"),
         ];
@@ -224,6 +241,30 @@ public static class ReworkRules
 /// The operator chooses from the stage's own options only (the DPR stage sheet's defect columns); free text is never a defect.
 /// A reject is punched at the stage of the station (a PT inspector punches PT's list); "Others" needs a remark.
 /// </summary>
+/// <summary>R59 revised (plant rules, 7 Dec): what a punch may hold under the plant workflow. An ordinary rejection punch is ONE
+/// wheel; rework is counted in operations; machine-setting usage is an operational count and keeps its quantity. MR and CRAM need the
+/// die (cavity). A correction of an older record (<paramref name="before"/>) keeps the quantity and the missing cavity it already had.</summary>
+public static class PunchRules
+{
+    public const string OneWheel = "One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).";
+    public const string CavityNeeded = "MR and CRAM rejects need the die (cavity no.). Choose it.";
+    public const string CavityUnreadable = "The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).";
+
+    public static IReadOnlyList<string> Check(RegisterOptions o, string kind, RegisterPayload p, RegisterPayload? before = null)
+    {
+        var e = new List<string>();
+        if (kind != RegisterKinds.Rejection) return e;
+        if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(before is not null && before.Quantity == p.Quantity))
+            e.Add(OneWheel);
+        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(before is not null && before.DieId is null))
+        {
+            if (p.CavityUnreadable != true) e.Add(CavityNeeded);
+            else if (!o.UnreadableCavityAllowed) e.Add(CavityUnreadable);
+        }
+        return e;
+    }
+}
+
 /// <summary>Model and die on an entry: casting production (when it ran), warm-up, casting and CRAM rejects carry the model and
 /// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
 public static class RegisterMasterRules
@@ -251,40 +292,67 @@ public static class RegisterMasterRules
             if (die is null) e.Add("This die (cavity) is not one of the model's.");
             else if (!die.IsActive) e.Add("This die (cavity) is retired.");
         }
-        else if (needDie) e.Add("Choose the die (cavity no.) that cast the wheel.");
+        else if (needDie && p.CavityUnreadable != true) e.Add("Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".");
         return e;
     }
 }
 
 public static class RegisterCatalogue
 {
-    /// <summary>The register stage of a station whose rejects are stage-bound (GDC, MC, PT, FI); null otherwise.</summary>
-    public static string? RejectStage(Station s) => s.Stage is Stages.Gdc or Stages.Machining or Stages.PreTreatment or Stages.Final ? s.Stage : null;
+    /// <summary>The register stage of a station whose rejects are stage-bound (GDC, PO, MC, PT, FI); null otherwise.</summary>
+    public static string? RejectStage(Station s) => Stages.Detection.Contains(s.Stage) ? s.Stage : null;
 
-    /// <summary>The options a station's operator sees: for each category, the active options in sheet order.</summary>
-    public static IReadOnlyList<DefectOption> ForStation(IReadOnlyList<DefectOption> all, Station s) =>
-        !s.Kinds.Contains(RegisterKinds.Rejection) && !s.Kinds.Contains(RegisterKinds.Rework) ? [] : all.Where(d => d.IsActive && (s.Stage == "REWORK" ? d.Category is "ReworkOperation" or "ReworkCause" : d.Stage == s.Stage && d.Category is not ("ReworkOperation" or "ReworkCause")))
-           .OrderBy(d => d.SortOrder).ToList();
-
-    public static IReadOnlyList<string> Check(IReadOnlyList<DefectOption> all, Station station, string kind, RegisterPayload p)
+    /// <summary>The options a station's operator sees: for each category, the active options in sheet order. R59: a booking-point
+    /// station also sees the rework matrix of its booking points' rework groups; a REWORK station keeps the R55 operations.</summary>
+    public static IReadOnlyList<DefectOption> ForStation(IReadOnlyList<DefectOption> all, Station s, IReadOnlyList<BookingPoint>? points = null)
     {
+        if (!s.Kinds.Contains(RegisterKinds.Rejection) && !s.Kinds.Contains(RegisterKinds.Rework)) return [];
+        if (s.Stage == "REWORK") return all.Where(d => d.IsActive && d.Category is "ReworkOperation" or "ReworkCause" && !BookingPoints.IsReworkGroup(d.Stage)).OrderBy(d => d.SortOrder).ToList();
+        var groups = s.Kinds.Contains(RegisterKinds.Rework) ? BookingPoints.ReworkGroupsAt(points ?? BookingPoints.Default, s.Stage) : new HashSet<string>();
+        return all.Where(d => d.IsActive && (d.Category is "ReworkOperation" or "ReworkCause" ? groups.Contains(d.Stage) : d.Stage == s.Stage && s.Kinds.Contains(RegisterKinds.Rejection)))
+            .OrderBy(d => d.SortOrder).ToList();
+    }
+
+    /// <summary>The same rule on Save, correction and rebook: every choice must be an ACTIVE catalogue row of the booking's stage (or
+    /// rework group). R59: a retired choice is named as retired, so the person correcting it knows why it must change; the stored
+    /// booking keeps it.</summary>
+    public static IReadOnlyList<string> Check(IReadOnlyList<DefectOption> all, Station station, string kind, RegisterPayload p, IReadOnlyList<BookingPoint>? points = null)
+    {
+        points ??= BookingPoints.Default;
         var e = new List<string>();
         var active = all.Where(d => d.IsActive).ToList();
+        string Retired(string what, string? name) => $"\"{name}\" was retired from the {what} list; choose one in use now.";
         if (kind == RegisterKinds.Rejection)
         {
             var stage = RejectStage(station);
             if (stage is null) { e.Add("Rejects are not punched at this station."); return e; }
             if (p.DetectionStage != stage) e.Add($"At this station rejects are found at {stage}; choose a {stage} defect.");
+            var bp = BookingPoints.ForReject(points, p.DetectionStage, p.Category);
+            if (p.Category is not null && bp is null) e.Add($"{p.Category} is not booked at {p.DetectionStage}.");
+            else if (p.BookingPoint is not null && bp is not null && p.BookingPoint != bp.Code) e.Add($"A {p.Category} reject at {p.DetectionStage} is booked at booking point {bp.Code}, not {p.BookingPoint}.");
             if (p.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM)
             {
                 var opt = active.FirstOrDefault(d => d.Stage == p.DetectionStage && d.Category == p.Category && d.Name == p.Defect);
-                if (opt is null) e.Add($"Choose the defect from the {p.DetectionStage} {p.Category} list.");
+                if (opt is null) e.Add(all.Any(d => d.Stage == p.DetectionStage && d.Category == p.Category && d.Name == p.Defect) ? Retired($"{p.DetectionStage} {p.Category}", p.Defect) : $"Choose the defect from the {p.DetectionStage} {p.Category} list.");
                 else if (opt.RequiresRemark && string.IsNullOrWhiteSpace(p.Remarks)) e.Add("Say what the defect was in the remarks (\"Others\").");
             }
             else if (p.Category == RejectCategory.Setting && !active.Any(d => d.Stage == p.DetectionStage && d.Category == RejectCategory.Setting))
                 e.Add("Machine setting is not punched at this stage.");
             else if (p.Category is RejectCategory.WarmUp or RejectCategory.Setting && !string.IsNullOrWhiteSpace(p.Defect))
                 e.Add("Warm-up and setting rejects have no defect name.");
+        }
+        else if (kind == RegisterKinds.Rework && BookingPoints.IsReworkGroup(p.ReworkStage))
+        {
+            // R59: booking point -> its rework group -> operation -> phenomenon, all from the catalogue
+            var bp = points.FirstOrDefault(x => x.Code == p.BookingPoint);
+            if (bp is null) { e.Add("Choose the booking point."); return e; }
+            if (bp.Stage != station.Stage) e.Add($"Booking point {bp.Code} ({bp.Name}) is not booked at this station.");
+            if (bp.ReworkGroup != p.ReworkStage) e.Add($"Booking point {bp.Code} books rework of group {bp.ReworkGroup}, not {p.ReworkStage}.");
+            var op = active.FirstOrDefault(d => d.Category == "ReworkOperation" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation);
+            if (op is null) { e.Add(all.Any(d => d.Category == "ReworkOperation" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation) ? Retired($"{p.ReworkStage} rework", p.ReworkOperation) : $"This rework operation is not in the {p.ReworkStage} matrix."); return e; }
+            var ph = active.FirstOrDefault(d => d.Category == "ReworkCause" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation && d.Name == p.Defect);
+            if (ph is null) e.Add(all.Any(d => d.Category == "ReworkCause" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation && d.Name == p.Defect) ? Retired($"{op.Name} phenomenon", p.Defect) : $"\"{p.Defect}\" is not a phenomenon of {op.Name} in the {p.ReworkStage} matrix.");
+            else if (ph.RequiresRemark && string.IsNullOrWhiteSpace(p.Remarks)) e.Add("Say what it was in the remarks (\"Others\").");
         }
         else if (kind == RegisterKinds.Rework)
         {

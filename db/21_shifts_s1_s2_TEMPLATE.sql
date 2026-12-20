@@ -1,9 +1,10 @@
 /* ============================================================================
    21_shifts_s1_s2_TEMPLATE.sql  (R55) — TEMPLATE, NOT RUN BY ANY INSTALL STEP
-   The plant asked (7 Dec 2026) for two shifts, S1 and S2, in place of A, B and C. The TIMES BELOW ARE PLACEHOLDERS:
-   S1 06:00-18:00 and S2 18:00-06:00 (12-hour shifts; S2 runs overnight like C, Sam, 7 Dec) until Plant Quality confirms the exact times (question 1 in
-   docs/register/PLANT_DECISIONS_R55.md). Edit the two times, then run this on the MASTER database at a shift boundary.
-
+   The plant asked (7 Dec 2026) for two shifts, S1 and S2, in place of A, B and C, and CONFIRMED the times (7 Dec, evening):
+   S1 06:00 to before 18:00, S2 18:00 to before 06:00 (Asia/Kolkata), S2 belonging to the production day it started. What is NOT
+   yet agreed is the EFFECTIVE DATE (plant decision 1). Run this on the MASTER database at the S1 start (06:00) of that day, and
+   set Register:ShiftCutover to the same date so reports know where booked S1/S2 begins (docs/register/DECISIONS_R59.md).
+   Old A/B/C bookings keep their codes; reports map them with Register:ShiftMap (an unmapped shift is reported as Unresolved).
    - A, B and C are kept but switched off (IsActive = 0): entries saved under them keep their code and stay readable.
    - The production day starts at S1 (the active shift with the lowest SortOrder), so an S2 entry made at 02:00
      belongs to the day S2 started.
@@ -21,7 +22,7 @@ IF EXISTS (SELECT 1 FROM sys.objects WHERE name = N'UQ_ShiftDefinitions_Start' A
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_ShiftDefinitions_ActiveStart' AND object_id = OBJECT_ID(N'qa.ShiftDefinitions'))
     CREATE UNIQUE INDEX UX_ShiftDefinitions_ActiveStart ON qa.ShiftDefinitions (StartTime) WHERE IsActive = 1;
 GO
-DECLARE @S1 time(0) = '06:00', @S2 time(0) = '18:00';   -- PLACEHOLDER TIMES: replace with the plant's confirmed times
+DECLARE @S1 time(0) = '06:00', @S2 time(0) = '18:00';   -- the plant's confirmed times (7 Dec 2026)
 BEGIN TRAN;
 UPDATE qa.ShiftDefinitions SET IsActive = 0 WHERE ShiftCode NOT IN (N'S1', N'S2') AND IsActive = 1;
 IF NOT EXISTS (SELECT 1 FROM qa.ShiftDefinitions WHERE ShiftCode = N'S1')

@@ -65,6 +65,14 @@ public sealed class HealthController : ControllerBase
         -- R55: db/20 (two-level review). Its last step adds this column, so the column says every earlier step of db/20 is done.
         SELECT N'qa.RegisterDecisions ReasonCode (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NULL
         UNION ALL
+        -- R59: db/22 (booking points, rework matrix, queue watermark). Its last step adds this column.
+        SELECT N'qa.RegisterSubmissions RowVerNum (db/22)' WHERE OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NULL
+        UNION ALL
+        -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
+        SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
+                AND definition LIKE N'%''ReworkPass''%' AND definition LIKE N'%''ReworkFail''%' AND is_disabled = 0)
+        UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
         -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
         -- the expected keys, both unique
@@ -73,16 +81,17 @@ public sealed class HealthController : ControllerBase
         UNION ALL
         -- R58 (Astra R57 M6): the one-signer index is checked for what it holds, not its name: its keys in order (entry, version,
         -- signer), its filter (Verify and Approve only) and that it is switched on; a disabled index enforces nothing. The API login
-        -- reads the filter only with VIEW DEFINITION on this table (db/15); without it this line and the grant line above are reported
+        -- reads the filter only with VIEW DEFINITION on this table (db/15); without it this line and the grant line above are reported.
+        -- R59: formatting is ignored but the quoted values are compared as written (exactly N'Verify' and N'Approve'); a descending
+        -- key does not pass. The same predicate is in db/20's repair and its final message.
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_Signer (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_Signer' AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
-                AND REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')')
-                AND (SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0) = N'SubmissionId,VersionNo,DecidedBy')
+                AND (REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')') AND LEN(REPLACE(i.filter_definition, N'''', N'''''')) - LEN(i.filter_definition) = 4 AND CHARINDEX(N'N''Verify''', i.filter_definition) > 0 AND CHARINDEX(N'N''Approve''', i.filter_definition) > 0)
+                AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo,DecidedBy')
         UNION ALL
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_VersionDecision (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_VersionDecision' AND i.is_unique = 1 AND i.has_filter = 0 AND i.is_disabled = 0
-                AND (SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-                     WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0) = N'SubmissionId,VersionNo,Decision')
+                AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo,Decision')
         """;
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
@@ -602,15 +611,27 @@ public sealed class RegisterController : ApiControllerBase
     /// R58 (Astra R57 M5): with enteredSince and upToAt/upToId (and order=oldest), how many entered or changed since a time at or before
     /// the cursor of a later page: work that arrived behind it.</summary>
     public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments,
-        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId) =>
+        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId, [FromQuery] long? changedFrom) =>
         Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, order == "oldest", amendments,
-            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId)));
+            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom)));
+
+    /// <summary>R59: the commit watermark a screen keeps with the first page of a list (taken before that page is read).</summary>
+    [HttpGet("submissions/watermark")]
+    public async Task<IActionResult> Watermark() => Map(await _svc.WatermarkAsync(Me));
+
+    /// <summary>R59: the entries (number and current version) that changed at or above a watermark at or before a later page's cursor,
+    /// at most 200; the screen leaves out those it already showed at that version.</summary>
+    [HttpGet("submissions/behind")]
+    public async Task<IActionResult> Behind([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments,
+        [FromQuery] string? order, [FromQuery] long changedFrom, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId) =>
+        Map(await _svc.BehindAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, order == "oldest", amendments,
+            UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom)));
 
     /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
     [HttpGet("review/summary")]
     public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status,
-        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since) =>
-        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since)));
+        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since, [FromQuery] long? fromWatermark, [FromQuery] string? reviewGroup) =>
+        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since), fromWatermark, reviewGroup));
 
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]
@@ -622,6 +643,10 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>Ratify &amp; approve, Return for correction, or Void as duplicate: always for the exact version reviewed.</summary>
     [HttpPost("submissions/{id:guid}/decision")]
     public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) => Map(await _svc.DecideAsync(Me, id, r));
+
+    /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
+    [HttpPost("decisions/group")]
+    public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r) => Map(await _svc.GroupDecideAsync(Me, r));
 
     [HttpGet("shifts/handover")]
     public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>
@@ -648,6 +673,10 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpPost("shifts/cover")]
     public async Task<IActionResult> Cover([FromBody] CoverBody b) => Map(await _svc.AssignCoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UserId, b.AlternateLogin));
+
+    /// <summary>R59 revised: booked A/B/C and S1/S2 shifts reported as S1/S2, with the Unresolved bucket and the totals check.</summary>
+    [HttpGet("reports/shift-map")]
+    public async Task<IActionResult> ShiftMap([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Map(await _svc.ShiftMapAsync(Me, from, to));
 
     [HttpGet("reports/period")]
     public async Task<IActionResult> Period([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] DateTime? asOf) =>
@@ -703,6 +732,11 @@ public sealed class RegisterController : ApiControllerBase
         await using var s = file.OpenReadStream();
         return Map(await sheets.ReconcileAsync(Me, s, file.FileName, month));
     }
+
+    /// <summary>R59: the six revised rejection sheets, the rework report and the bridge, from approved bookings.</summary>
+    [HttpGet("sheets/views")]
+    public async Task<IActionResult> SheetViews([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
+        Map(await sheets.SheetViewsAsync(Me, from, to));
 
     [HttpGet("reconciliations")]
     public async Task<IActionResult> Reconciliations([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>

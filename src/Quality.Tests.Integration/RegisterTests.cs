@@ -62,10 +62,18 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         return c;
     }
 
-    private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1)
+    /// <param name="plantPunch">R59 revised: the plant's punch rules of 7 Dec (one wheel per punch; MR and CRAM need the cavity; a leak-test
+    /// reject is never retested), which
+    /// the API turns on with two levels. Tests written before them book several wheels in one punch to exercise the review workflow,
+    /// so they keep the earlier punch rules (false); the tests of the punch rules pass true; the end-to-end run uses the API default.</param>
+    private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1, bool plantPunch = false, IDictionary<string, string?>? extra = null)
     {
         var clock = new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
-        var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true", ["Register:ApprovalLevels"] = levels.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        var cfg = new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true", ["Register:ApprovalLevels"] = levels.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["Register:OneWheelPerPunch"] = plantPunch ? "true" : "false", ["Register:CavityRequired"] = plantPunch ? "true" : "false",
+            ["Register:LeakNoRetest"] = plantPunch ? "true" : "false" };
+        foreach (var (k, v) in extra ?? new Dictionary<string, string?>()) cfg[k] = v;
+        var app = F.CreateFactory(cfg)
             .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); }));
         var admin = ClientFor(app, await F.AdminTokenAsync());
         var opG = await F.CreateUserAsync("QualityInspector", "GDC");
@@ -175,7 +183,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
 
     // ---------- §7: the synthetic two-day walkthrough ----------
     [Fact]
-    public async Task Walkthrough_day_one_is_7_percent_day_two_brings_the_period_to_8_percent()
+    public async Task Walkthrough_day_one_is_6_percent_day_two_brings_the_period_to_7_percent()
     {
         var D1 = new DateOnly(2031, 3, 3); var D2 = D1.AddDays(1);
         await using var fl = await FloorAsync(D1, "WALK");
@@ -200,11 +208,13 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("stale_version", (await Decide(fl.SupA, cast, 1, Decisions.Approve)).Code);   // the reviewer must see version 2
 
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Production, Prod(m, 80, fl.Model));
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));       // booked once, under CR
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));       // usage: adds 0
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model));
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "POROSITY", model: fl.Model, die: fl.Die1));
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "AIR LEAKAGE", model: fl.Model, die: fl.Die1));
 
-        // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel)
+        // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel). R59 revised: the plant workflow never
+        // retests a leak-test reject (Register:LeakNoRetest, R59rev_a_leak_test_reject_is_never_retested_…); this one-level walkthrough
+        // keeps the re-run as an older record, which still counts as one failed wheel
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D1, "A")).Status);
         foreach (var (wheel, result) in new[] { ("SYN-W-001", "Pass"), ("SYN-W-002", "Fail"), ("syn-w-002 ", "Pass") })
@@ -255,8 +265,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(-8, ht.GetProperty("figures").GetProperty("adjustment").GetInt32());
         Assert.Empty((await Get(fl.SupA, periodUrl)).Body.GetProperty("wip").EnumerateArray());
         var r1 = Rates(morning1.Body);
-        Assert.Equal("Overall: 7 / 100 = 7.00%", r1["Overall"].GetProperty("text").GetString());
-        Assert.Equal((4, 100), (r1["CR"].GetProperty("rejects").GetInt32(), r1["CR"].GetProperty("production").GetInt32()));   // 2 warm-up + 1 setting + 1 casting
+        Assert.Equal("Overall: 6 / 100 = 6.00%", r1["Overall"].GetProperty("text").GetString());   // R59 revised: setting adds 0
+        Assert.Equal((3, 100), (r1["CR"].GetProperty("rejects").GetInt32(), r1["CR"].GetProperty("production").GetInt32()));   // 2 warm-up + 1 casting; setting adds 0
         Assert.Equal((1, 80), (r1["MR"].GetProperty("rejects").GetInt32(), r1["MR"].GetProperty("production").GetInt32()));
         Assert.Equal((2, 80), (r1["CRAM"].GetProperty("rejects").GetInt32(), r1["CRAM"].GetProperty("production").GetInt32()));
         var leak = Assert.Single(morning1.Body.GetProperty("leakage").EnumerateArray());
@@ -271,7 +281,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D2, "A", m)).Status);
         await Punch(fl.OpG, "GDC-CAST", D2, "A", RegisterKinds.Production, Prod(g, 0));
         await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Production, Prod(m, 20, fl.Model));
-        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY", model: fl.Model, die: fl.Die1));
+        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, "AIR LEAKAGE", model: fl.Model, die: fl.Die1));
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupB, fl.Gdc, D2, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupB, fl.Cnc, D2, "A");
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D2, "A")).Status);
@@ -284,7 +294,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var period = await Get(fl.Mgmt, $"/api/register/reports/period?from={D1:yyyy-MM-dd}&to={D2:yyyy-MM-dd}");
         Assert.Equal(HttpStatusCode.OK, period.Status);
         var p = Rates(period.Body);
-        Assert.Equal("Overall: 8 / 100 = 8.00%", p["Overall"].GetProperty("text").GetString());   // Σ rejects / Σ production
+        Assert.Equal("Overall: 7 / 100 = 7.00%", p["Overall"].GetProperty("text").GetString());   // Σ rejects / Σ production
         Assert.Equal((3, 100), (p["CRAM"].GetProperty("rejects").GetInt32(), p["CRAM"].GetProperty("production").GetInt32()));
         Assert.Empty(period.Body.GetProperty("excluded").EnumerateArray());
         // die-wise: the die cast 100 wheels; its casting-origin rejects are 2 warm-up + 1 casting + 3 CRAM (MR and setting are not the die's)
@@ -431,20 +441,31 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var line = mc.GetProperty("MC-LINE").EnumerateArray().ToList();
         Assert.Equal(19, line.Count(d => d.GetProperty("category").GetString() == "MR"));            // Machine shop MR E:X without SETTING
         Assert.Equal("SETTING", Assert.Single(line, d => d.GetProperty("category").GetString() == "Setting").GetProperty("name").GetString());
-        Assert.Equal(34, line.Count(d => d.GetProperty("category").GetString() == "CRAM"));          // Machine shop CRAM E:AL
+        // R59: Machine shop CRAM without Porosity, Over Die Coat, Paint Peel Off and Over DFT (the revised sheet's stage rule)
+        Assert.Equal(30, line.Count(d => d.GetProperty("category").GetString() == "CRAM"));
+        Assert.DoesNotContain(line, d => d.GetProperty("name").GetString() == "POROSITY");
+        // R59: the machining station also offers the rework matrix of its booking points (3A and 3B: groups 3A and 3B–4)
+        Assert.Equal(["G3A", "G3B4"], line.Where(d => d.GetProperty("category").GetString() == "ReworkOperation").Select(d => d.GetProperty("stage").GetString()).Distinct().Order().ToList());
         var rework = mc.GetProperty("REWORK").EnumerateArray().ToList();
         Assert.Equal(6, rework.Count(d => d.GetProperty("category").GetString() == "ReworkOperation"));
         Assert.Equal(16, rework.Count(d => d.GetProperty("category").GetString() == "ReworkCause"));
 
-        // reviewers read every stage's list; PT and FI each have the 34 casting defects of their own sheet
+        // reviewers read every stage's list; R59: PT and FI each have their own sheet's CRAM list (PT without Air Leakage, Over Die
+        // Coat, Paint Peel Off, Over DFT; FI without Air Leakage and Run Out), and Post Operations its own casting list
         var all = (await Get(fl.SupA, "/api/register/catalogue")).Body;
-        Assert.Equal(34, all.GetProperty("PT-INSP").GetArrayLength());
-        Assert.Equal(34, all.GetProperty("FI-INSP").GetArrayLength());
+        int Cram(string st) => all.GetProperty(st).EnumerateArray().Count(d => d.GetProperty("category").GetString() == "CRAM");
+        Assert.Equal((30, 32), (Cram("PT-INSP"), Cram("FI-INSP")));
+        Assert.Contains(all.GetProperty("FI-INSP").EnumerateArray(), d => d.GetProperty("name").GetString() == "OVER DFT");
+        Assert.DoesNotContain(all.GetProperty("PT-INSP").EnumerateArray(), d => d.GetProperty("name").GetString() == "OVER DFT");
+        Assert.Equal(5, all.GetProperty("PO-INSP").EnumerateArray().Count(d => d.GetProperty("category").GetString() == "Casting"));
         Assert.Equal("no_register_role", (await Get(fl.Admin, "/api/register/catalogue")).Code);
 
-        // every GDC, MR, setting and CRAM option is the same defect as the existing app's phenomenon of that stage
-        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects WHERE Category IN ('Casting','MR','Setting','CRAM') AND PhenomenonId IS NULL"));
-        Assert.Equal(169, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects"));
+        // every GDC, MR, setting and CRAM option is the same defect as the existing app's phenomenon of that stage (R59: Post
+        // Operations options are new; they have no phenomenon in the existing app)
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects WHERE Category IN ('Casting','MR','Setting','CRAM') AND Stage <> 'PO' AND PhenomenonId IS NULL"));
+        // db/19's 169 options (10 retired by db/22) and the synthetic R59 catalogue: 5 Post Operations options, 13 operations, 44 phenomena
+        Assert.Equal(169 + 5 + 13 + 44, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects"));
+        Assert.Equal(10, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects WHERE IsActive = 0"));
 
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var free = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "cold shot near hub", model: fl.Model, die: fl.Die1));
@@ -1058,8 +1079,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var book = Xlsx.Read(new MemoryStream(file));
         var tr = book.Sheet(DprSheets.Trends);
         var row = 40 + D.Day - 1;
-        // GDC production, CR (warm-up + casting + setting), machining net of setting, MR, CRAM, warm-up, setting
-        Assert.Equal([100d, 4d, 80d, 0d, 1d, 2d, 1d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => tr[row, c] is double v ? v : -1));
+        // GDC production, CR (warm-up + casting), machining (net), MR, CRAM, warm-up, machine setting (0: setting adds 0)
+        Assert.Equal([100d, 3d, 80d, 0d, 1d, 2d, 0d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => tr[row, c] is double v ? v : -1));
         Assert.Null(tr[row + 1, 1]);                                                                    // the open day: blank
         Assert.Contains(book.Sheet("Register export").Cells.Values.OfType<string>(), x => x.Contains("4 Jun") && x.Contains("shifts not final"));
 

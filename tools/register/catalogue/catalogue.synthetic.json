@@ -1,0 +1,34 @@
+{
+  "_comment": "SYNTHETIC catalogue for development, tests and screenshots. Every label below is invented except the operation names, Porosity and the rule anchors. The plant's approved catalogue is configured privately in the same format and never committed (docs/register/CATALOGUE.md).",
+  "version": 59,
+  "postOperations": [
+    { "key": "SYN-PO-01", "name": "Post-op fault 1", "dpr": "Pin Deep" },
+    { "key": "SYN-PO-02", "name": "Post-op fault 2", "dpr": "Gas Block" },
+    { "key": "SYN-PO-03", "name": "Post-op fault 3", "dpr": "Shrinkage" },
+    { "key": "SYN-PO-04", "name": "Post-op fault 4", "dpr": "Dent" },
+    { "key": "SYN-PO-05", "name": "Post-op other", "remark": true }
+  ],
+  "rework": {
+    "G12": [
+      { "key": "SYN-G12-WELD", "code": "WELD", "name": "Welding", "phenomena": ["Weld fault 1", "Weld fault 2", "Weld fault 3", "Weld fault 4", "Weld fault 5", "Weld fault 6", "Weld fault 7"] },
+      { "key": "SYN-G12-OTHER", "code": "OTHERS", "name": "Others", "phenomena": ["Other fault 1"] }
+    ],
+    "G3A": [
+      { "key": "SYN-G3A-CHAT", "code": "CHATTER", "name": "Chattering", "phenomena": ["Chatter mark 1", "Chatter mark 2", "Chatter mark 3"] },
+      { "key": "SYN-G3A-ID", "code": "ID", "name": "ID", "phenomena": ["Bore size fault 1"] },
+      { "key": "SYN-G3A-OD", "code": "OD", "name": "OD", "phenomena": ["Outer size fault 1", "Outer size fault 2"] },
+      { "key": "SYN-G3A-GROOVE", "code": "GROOVE", "name": "Grooving", "phenomena": ["Groove fault 1", "Groove fault 2", "Groove fault 3"] }
+    ],
+    "G3B4": [
+      { "key": "SYN-G3B4-WELD", "code": "WELD", "name": "Welding", "phenomena": ["Weld fault 1", "Weld fault 2", "Weld fault 3", "Weld fault 4", "Weld fault 5", "Weld fault 6", "Weld fault 7"] },
+      { "key": "SYN-G3B4-MACH", "code": "MACHINING", "name": "Machining", "phenomena": ["Machining fault 1", "Machining fault 2", "Machining fault 3"] },
+      { "key": "SYN-G3B4-FILL", "code": "FILLING", "name": "Filling", "phenomena": ["Fill fault 1", "Fill fault 2"] },
+      { "key": "SYN-G3B4-GRIND", "code": "GRINDING", "name": "Grinding", "phenomena": ["Grind fault 1", "Grind fault 2", "Grind fault 3"] }
+    ],
+    "G5": [
+      { "key": "SYN-G5-WELD", "code": "WELD", "name": "Welding", "phenomena": ["Weld fault 1", "Weld fault 2", "Weld fault 3", "Weld fault 4", "Weld fault 5", "Weld fault 6", "Weld fault 7"] },
+      { "key": "SYN-G5-MACH", "code": "MACHINING", "name": "Machining", "phenomena": ["Machining fault 1", "Machining fault 2", "Machining fault 3", "Machining fault 4"] },
+      { "key": "SYN-G5-CAST", "code": "CASTING", "name": "Casting", "phenomena": ["Porosity"] }
+    ]
+  }
+}

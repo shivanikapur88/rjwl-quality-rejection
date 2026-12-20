@@ -24,28 +24,53 @@ public sealed class DprLayout
     /// <summary>Defect headings by sheet: heading → 0-based column.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<(string Heading, int Col)>> Stage { get; init; } = new Dictionary<string, IReadOnlyList<(string, int)>>();
     public IReadOnlyList<DprReworkColumn> Rework { get; init; } = [];
+    /// <summary>R59: the mapping version. 2 (current): PT and FI have their own defect lists (the revised sheets); 1: PT and FI use
+    /// the Machine shop CRAM headings, as exports made before R59 did (kept to read and re-create old exports).</summary>
+    public int Version { get; init; } = 2;
+    /// <summary>R59: by DPR sheet, an option's label (normalised) → the sheet heading it is exported under (its ExportAlias), e.g. a
+    /// Post Operations defect booked on the GDC Stage sheet under the GDC heading the plant chose.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Aliases { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+    /// <summary>R59: rework operations of the matrix that have no Detailed Rework Data column (stage, operation) → label. They are
+    /// reported as unmapped, never dropped silently and never put in a column the dashboard reads as something else.</summary>
+    public IReadOnlyDictionary<(string Stage, string Operation), string> UnmappedRework { get; init; } = new Dictionary<(string, string), string>();
+    public const int CurrentVersion = 2;
 
-    public static DprLayout FromOptions(IReadOnlyList<DefectOption> options)
+    public static DprLayout FromOptions(IReadOnlyList<DefectOption> options, int version = CurrentVersion)
     {
         var stage = new Dictionary<string, IReadOnlyList<(string, int)>>();
         (string, int) H(DefectOption o) => (o.Name, Xlsx.ColIndex(o.SourceColumn));
-        stage[DprSheets.Gdc] = options.Where(o => o.Category == RejectCategory.Casting && o.SourceSheet == DprSheets.Gdc).OrderBy(o => o.SortOrder).Select(H).ToList();
-        stage[DprSheets.Mr] = options.Where(o => o.Category is RejectCategory.MR or RejectCategory.Setting && o.SourceSheet == DprSheets.Mr).OrderBy(o => o.SortOrder)
+        static bool Mapped(DefectOption o) => !string.IsNullOrWhiteSpace(o.SourceColumn);
+        options = options.Where(o => Mapped(o) || o.Category is "ReworkOperation" or "ReworkCause" || !string.IsNullOrWhiteSpace(o.ExportAlias)).ToList();
+        var placed = options.Where(Mapped).ToList();
+        stage[DprSheets.Gdc] = placed.Where(o => o.Category == RejectCategory.Casting && o.Stage == Stages.Gdc && o.SourceSheet == DprSheets.Gdc).OrderBy(o => o.SortOrder).Select(H).ToList();
+        stage[DprSheets.Mr] = placed.Where(o => o.Category is RejectCategory.MR or RejectCategory.Setting && o.SourceSheet == DprSheets.Mr).OrderBy(o => o.SortOrder)
             .Select(o => o.Category == RejectCategory.Setting ? (Setting, Xlsx.ColIndex(o.SourceColumn)) : H(o)).ToList();
-        var cram = options.Where(o => o.Category == RejectCategory.CRAM && o.SourceSheet == DprSheets.CramMc).OrderBy(o => o.SortOrder).Select(H).ToList();
+        var cram = placed.Where(o => o.Category == RejectCategory.CRAM && o.SourceSheet == DprSheets.CramMc).OrderBy(o => o.SortOrder).Select(H).ToList();
         stage[DprSheets.CramMc] = cram;
-        // CRAM found at PT and at final inspection is booked on the PT and FI sheets with the same CRAM headings
-        stage[DprSheets.Pt] = cram; stage[DprSheets.Fi] = cram;
+        // v1 (before R59): CRAM found at PT and at final inspection was booked on the PT and FI sheets with the Machine shop CRAM
+        // headings. v2: each has its own list (its catalogue rows, retired ones included so old columns are still read).
+        List<(string, int)> Own(string sheet, string st) => placed.Where(o => o.Category == RejectCategory.CRAM && o.Stage == st && o.SourceSheet == sheet).OrderBy(o => o.SortOrder).Select(H).ToList();
+        stage[DprSheets.Pt] = version >= 2 && Own(DprSheets.Pt, Stages.PreTreatment) is { Count: > 0 } pt ? pt : cram;
+        stage[DprSheets.Fi] = version >= 2 && Own(DprSheets.Fi, Stages.Final) is { Count: > 0 } fi ? fi : cram;
+        var aliases = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var o in options.Where(o => !string.IsNullOrWhiteSpace(o.ExportAlias) && o.Category is not ("ReworkOperation" or "ReworkCause")))
+            if (DprSheets.ForReject(o.Category, o.Stage) is string sh)
+                (aliases.TryGetValue(sh, out var a) ? a : aliases[sh] = new Dictionary<string, string>(StringComparer.Ordinal))[DprReconcile.Norm(o.Name)] = o.ExportAlias!;
+        var unmapped = new Dictionary<(string, string), string>();
         var rework = new List<DprReworkColumn>();
         foreach (var op in options.Where(o => o.Category == "ReworkOperation").OrderBy(o => o.SortOrder))
         {
+            // R59: a matrix operation with no column of its own is unmapped (plant decision), reported, never guessed
+            if (!Mapped(op)) { unmapped[(op.Stage, op.Operation!)] = op.Name; continue; }
             var causes = options.Where(o => o.Category == "ReworkCause" && o.Stage == op.Stage && o.Operation == op.Operation).OrderBy(o => o.SortOrder).ToList();
             // RCM welding at the casting shop has its own column; "Welding" alone is PT welding (as the dashboard reads it)
             var category = op.Stage == "GDC" && !op.Name.StartsWith("RCM", StringComparison.OrdinalIgnoreCase) ? "RCM " + op.Name : op.Name;
+            causes = causes.Where(Mapped).ToList();
             if (causes.Count == 0) rework.Add(new DprReworkColumn(Xlsx.ColIndex(op.SourceColumn), category, ReworkQty, op.Stage, op.Operation!, null));
             else rework.AddRange(causes.Select(c => new DprReworkColumn(Xlsx.ColIndex(c.SourceColumn), category, c.Name, op.Stage, op.Operation!, c.Name)));
         }
-        return new DprLayout { Stage = stage, Rework = rework.OrderBy(c => c.Col).ToList() };
+        return new DprLayout { Stage = stage, Rework = rework.OrderBy(c => c.Col).ToList(), Version = version, UnmappedRework = unmapped,
+            Aliases = aliases.ToDictionary(x => x.Key, x => (IReadOnlyDictionary<string, string>)x.Value) };
     }
 }
 
@@ -61,6 +86,9 @@ public static class DprWorkbook
     /// <returns>Problems: B4 (Astra H8) anything the workbook cannot hold (a day with more models than its block, a defect with
     /// no free column, setting with no SETTING column, rework with no cause where the sheet books by cause, a column past the
     /// last one the reader looks at). The caller refuses an export with problems: it would not represent every row.</returns>
+    /// <summary>R59 revised: the export's sheet of machine-setting usage (operational, not a rejection).</summary>
+    public const string SettingUsageSheet = "Setting usage";
+
     public static (byte[] File, IReadOnlyList<string> Notes, IReadOnlyList<string> Problems) Write(DprMonth m, DprLayout layout, string source, bool sharedStrings = false)
     {
         var notes = new List<string>(m.Notes); var problems = new List<string>();
@@ -147,7 +175,7 @@ public static class DprWorkbook
                 rcols.Add(new DprReworkColumn(col, cat, x.Cause ?? DprLayout.ReworkQty, x.Stage, x.Operation, x.Cause));
             }
         var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
-        if (rcm > 0) notes.Add($"RCM welding at the casting shop: {rcm} operation{(rcm == 1 ? "" : "s")} this month, in Detailed Rework Data's RCM Welding column. The morning dashboard's rework total leaves that column out (plant question 13); the register counts them.");
+        if (rcm > 0) notes.Add($"RCM welding at the casting shop: {rcm} operation{(rcm == 1 ? "" : "s")} this month, in Detailed Rework Data's RCM Welding column. The register's total rework includes them once (\"of which RCM\", plant rule 7 Dec); the morning dashboard v39 leaves that column out of its rework total, so the two differ by exactly this figure.");
         string? lastCat = null;
         foreach (var c in rcols.OrderBy(c => c.Col))
         {
@@ -161,11 +189,22 @@ public static class DprWorkbook
         foreach (var c in rcols) rw.Set(DprLayout.ReworkTotalRow, c.Col, m.Rework.Where(x => ColFor(x) == c).Sum(x => x.Operations));
         rw.Set(DprLayout.ReworkTotalRow, DprLayout.ReworkDateCol, "Total");
         sheets.Add(rw);
+        // R59 revised (plant rule, 7 Dec): machine setting adds 0 to MR, CR and total rejection. Rej. Trends "Machine setting" and the
+        // MR sheet's SETTING column therefore carry 0; the wheels used to set machines are an operational count on their own sheet,
+        // which the morning dashboard does not read (it reads its sheets by name).
+        var usageRows = m.Rows.Where(r => r.SettingUsage > 0).OrderBy(r => r.Date).ThenBy(r => r.Model, StringComparer.OrdinalIgnoreCase).ToList();
+        var su = new Xlsx.SheetBuilder(SettingUsageSheet);
+        su.Set(0, 0, "Machine setting usage: an operational count, not a rejection (adds 0 to MR, CR and total rejection)");
+        foreach (var (c, t) in new[] { (0, "Date"), (1, "Model"), (2, "Wheels used for setting") }) su.Set(2, c, t);
+        for (var i = 0; i < usageRows.Count; i++) su.Set(3 + i, 0, usageRows[i].Date).Set(3 + i, 1, usageRows[i].Model).Set(3 + i, 2, usageRows[i].SettingUsage);
+        su.Set(3 + usageRows.Count, 0, "Total").Set(3 + usageRows.Count, 2, usageRows.Sum(r => r.SettingUsage));
+        sheets.Add(su);
+        if (usageRows.Count > 0) notes.Add($"Machine setting usage: {usageRows.Sum(r => r.SettingUsage)} wheels this month, on the \"{SettingUsageSheet}\" sheet. Setting adds 0 to MR, CR and total rejection (plant rule), so Rej. Trends \"Machine setting\" and the MR SETTING column are 0.");
         var info = new Xlsx.SheetBuilder("Register export");
         var lines = new List<string> { "Exported from the shop-floor register", source, $"Month: {m.Month}",
             $"Days exported: {(m.Days.Count == 0 ? "none" : string.Join(", ", m.Days.Select(d => d.Date.Day.ToString(CultureInfo.InvariantCulture))))}",
             "A day is exported once every expected shift of the casting and machining shops is closed or confirmed as not worked.",
-            "Empty cells: nothing recorded (never 0). Machining production is net of machine setting; CR includes setting.", "" };
+            "Empty cells: nothing recorded (never 0). CR = warm-up + casting defects; machine setting adds 0 (its usage is on the \"" + SettingUsageSheet + "\" sheet).", "" };
         lines.AddRange(notes.Count == 0 ? ["No notes."] : notes);
         for (var i = 0; i < lines.Count; i++) info.Set(i, 0, lines[i]);
         sheets.Add(info);

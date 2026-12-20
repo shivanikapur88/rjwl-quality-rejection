@@ -460,6 +460,100 @@ Astra's verdict on R57: fit for a synthetic two-level rehearsal and a supervised
 
 **Upgrade:** run `db/20` again (it rebuilds a wrong or disabled signer index; safe to run again), then `db/15` (adds `VIEW DEFINITION` on `qa.RegisterDecisions`). No new table or column. The app version is unchanged (`app` 14); the offline bundle hashes are rewritten.
 
+## Round R59 (Astra's review of R58, the revised sheets and the rework matrix)
+
+Release position at the start of R59: the isolated synthetic rehearsal and the supervised diagnostic tablet trial may proceed; plant-server installation, parallel running and live capture stay on hold. R59 comes in three reviewable parts. **Part 1** fixes what R58 left in rebooking, recovery, the reviewer queues and database readiness. Server tests are `RegisterR59Tests`; screen checks are `tools/register/e2e/r59_workflow.js`. The R57 and R58 checks were updated where they read the old single-map storage.
+
+| Finding | Implementation | Test | Result |
+|---|---|---|---|
+| A request kept by R57 has no source version, and R58 gave it the version on screen | Such a request is "version unknown". It is never sent. *Wrong station, day or shift?* and *Check rebook* show its saved quantity beside the booking's current version and quantity, and offer only *Start again from this booking*, which opens with the current values. The server is asked about the original and any linked replacement; a Void link to the request's number with a matching replacement settles it | `legacyUnknown`: R57 record for quantity 4; the booking is now at version 2 with quantity 7; a reload follows. Nothing sends 4, and starting again opens 7 | pass |
+| A lookup accepted any answer | The original must be this booking (id), this maker's and the request's kind, with a version. Confirming needs the maker's Void naming the request's number, at the request's version, and a replacement with that number made by this maker. An empty `200 {}`, another maker's or an unrelated original or replacement, or a failed read keep the request ("the server's answer was not about this booking…") | `lookupGuards` (six cases kept, one settled) | pass |
+| Two tabs overwrote one map | One storage record per request: `rjwl.register.rb2.<server>.<maker>.<original>`, written under one Web Lock, with an immutable request id (the new entry number) and a revision. A completion removes the record only while it is still the request and revision it settled. Records in the R57/R58 map are moved over and leave the old map only when their record reads back. **Pending rebooks** lists every kept request on its own, whether or not its booking is in *Returned to me*, and survives sign-out, a shift change and an upgrade | `twoTabs` (A's check held, B keeps a newer request, A's answer settles nothing of B's; two originals settle independently), `reloadMidSend` (reload between the durable write and the answer: listed, not resent on its own, sent again only on purpose), `storageFails` (R58: a failed write sends nothing) | pass |
+| Receipts were compared loosely, and differently later | One comparison for the immediate answer and every later check: number, kind, maker, station, day, shift, every first-version payload field in both directions, and the note. Missing, `null` and text empty after trimming are equivalent; text is trimmed with runs of white space as one; numbers and true/false compare by value and type. Not compared: the server's own fields (status, times, decisions, later versions, shop). A receipt that differs keeps the request; when the server holds the number with other values, the request stays in view, marked, until the maker confirms *I have checked that entry* | `receiptRules`: an unrequested remark, a changed quantity, a removed field and another kind do not confirm; a blank note and an explicit empty field do; the conflict stays visible | pass |
+| A replay could read an inconsistent original/replacement pair | When the replacement exists, the original is read again before the replay rule; the rule runs before any conflict, also after a competitor commits between the two reads. The atomic insert and the conditional Void are unchanged | `R59_P1_…`: the competitor commits through a hook between the reads. An identical request gets the same stored receipt, a changed one gets `rebook_differs`, and exactly one live replacement remains | pass |
+| Late answers moved the screen | Roster reads, *Check rebook*, resends and corrections are bound to the screen and visit that asked. Their storage is settled in the background (the sweep of kept requests no longer holds up the list), and they navigate only while that screen is current | `lateAnswers`: held roster and held check; another form with 17 stays. R58 `lateAnswer` also passes | pass |
+| Correction and rebook targets used different rules | A correction uses the screen's rule exactly: an active station, assigned to the maker, in a shop assigned to them (`403 station_not_assigned`). A retired model or die stays on the entry as history, and a correction must name one in service ("This die (cavity) is retired") | `R59_E1_…` (shop removed while the correction is open; retired die), `R59_E2_…` (a backdated rebook across a machine move is checked against that day's station) | pass |
+| Earlier-page warning decided by the clock | `db/22` adds `RowVer rowversion` and `RowVerNum` to `qa.RegisterSubmissions`. The summary takes `MIN_ACTIVE_ROWVERSION()` **before** reading page one and returns it as `watermark`. A later page sends `fromWatermark`, and the server lists the bookings at or before the cursor that changed at or after it (`arrivedBehind`, `behind` with number and version, at most 200). The screen leaves out those it already showed at that version. The HOD's amendment pages use `submissions/behind` the same way. When the check cannot be made, the screen says "Earlier pages could not be checked…" with **Retry**, never "nothing arrived" | `R59_Q1_…`: a booking committed before page one's read but visible only afterwards is reported; one visible on page one with the read's timestamp is not; the old clock rule gives the wrong item. `pagesUnchecked`, and R58 `arrivedBehind` on watermarks | pass |
+| Cover filter for another shop's night shift | Unchanged R58 SQL filter. Now tested for a supervisor covering only shift B (night) of another shop, on the last covered day: list, counts and summary agree, and the day after the cover is refused | `R59_Q2_…` | pass |
+| Signer index check accepted lookalikes | `db/20`, readiness and `db/20`'s final message share one check for both indexes: enabled, unique, ordered keys (descending keys are reported), and the exact filter. The filter is compared after removing spaces, tabs, line breaks and brackets **outside** the quoted values, with exactly two quoted literals `N'Verify'` and `N'Approve'`. So `N'Ver ify'` does not pass. `VIEW DEFINITION` stays scoped to `qa.RegisterDecisions` | `R59_S1_…` on a scratch database: fresh install, rerun (the index is kept: fill factor unchanged), drift (`N'Ver ify'`, `N'App rove'`, `VersionNo DESC`) reported and repaired | pass |
+
+**Upgrade (part 1):** run `db/20` again, then the new `db/22_upgrade_master_register_r59.sql`, then `db/15`. `db/22` is safe to run again; it stops with 50031 if `db/19` or `db/20` has not run. Readiness reports `qa.RegisterSubmissions RowVerNum (db/22)` until it has run.
+
+### R59 part 2: six booking points, the revised rejection sheets and the rework matrix
+
+The plant's workbooks of 8 Dec define **six booking points**. The register now books, reviews and reports by them:
+
+| Point | Sheet | Stage and categories | Reviewed in | Rework group |
+|---|---|---|---|---|
+| 1 | GDC | GDC: Warm-Up, casting defects | GDC+PO | 1–2 (`G12`) |
+| 2 | Post Operations | PO: casting defects (no Warm-Up, no machine) | GDC+PO | 1–2 (`G12`) |
+| 3A | Machining MR | MC: MR, SETTING | MR+CRAM | 3A (`G3A`) |
+| 3B | Machining CRAM | MC: CRAM (Air Leakage here) | MR+CRAM | 3B–4 (`G3B4`) |
+| 4 | PT CRAM | PT: CRAM (Porosity here; casting day and shift, no machine) | PT+FI | 3B–4 (`G3B4`) |
+| 5 | FI CRAM | FI: CRAM (Paint Peel Off, Over DFT here; casting day and shift) | PT+FI | 5 (`G5`) |
+
+The table is configuration (`BookingPoints`, sent with the context as `layout`). `BookingPointRules.Problems` refuses a table with a point listed twice, an unknown stage or group, or a stage and category booked at two points.
+
+| Workbook requirement | Implementation | Test | Result |
+|---|---|---|---|
+| A distinct Post Operations booking point | `db/22` adds station `PO-INSP` (stage `PO`, kinds Rejection, Rework, Transfer) with its own list. Warm-Up is refused there; no machine | `A2_warm_up_only_at_GDC_…`, `R59_B3_…`, r59_screens (Warm-Up at PO refused) | pass |
+| Each reject belongs to exactly one booking point | The server derives the point from stage and category and refuses a different one (`A MR reject at MC is booked at booking point 3A, not 3B`) | `A4_every_reject_has_one_booking_point` (10 cases), `R59_B1_…` | pass |
+| Stage-specific CRAM defects | Air Leakage only at MC (3B); Porosity only at PT (4), retired from MC; Paint Peel Off and Over DFT only at FI (5). A retired option is refused by name ("was retired from the …") | `A5_stage_specific_CRAM_defects_…`, catalogue asserts in `RegisterTests`, `R59_B1_…`, r59_screens (Air Leakage at PT refused) | pass |
+| Rework matrix: group → operation → phenomenon, with local numbering | `qa.RegisterDefects` rows `ReworkOperation` and `ReworkCause` per group, `OptionNo` restarting in each group and each operation, a `StableKey`, `CatalogueVersion`. The server checks point → group → operation → phenomenon, the count of operations (1 or more) and the work location. The screen offers only the station's groups, then that group's numbered operations, then their phenomena | `A6_every_allowed_rework_pair_…` (67 pairs and a disallowed pair per group), `R59_B1_…` (six refusals), r59_screens (cause picker) | pass |
+| Rework counted in operations beside bookings | The rework report lists operations and bookings per point, operation and phenomenon, with its DPR column or "unmapped" | `A7_rework_counts_operations_…`, `R59_B2_…`, `R59_B4_…` | pass |
+| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total includes SETTING. *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
+| Cavity and shift kept apart; unreadable cavity explicit | `cavityUnreadable` is a state with no die, never inferred from the shift. A row "cavity cannot be read" on the sheet | `A3_…` (two tests), r59_screens (PO unreadable row) | pass |
+| Incomplete ranges named | A range with waiting bookings, a removed source or an unmapped operation is `incomplete`. Each item is named once, with the right plural ("4 bookings awaiting approval", "1 booking returned to its maker") | `A11_an_incomplete_range_…`, `R59_B2_…`, r59_screens | pass |
+| Bridge to the headline and the DPR | Separate lines for Warm-Up, GDC and PO casting defects, Setting, MR, CR, CRAM at MC/PT/FI, RCM and rework operations, each naming its DPR measure and whether it agrees | `R59_B2_…`, r59_screens | pass |
+| Review by group | `review/summary` takes `reviewGroup` (`GDC+PO`, `MR+CRAM`, `PT+FI`); an unknown group is `400 review_group_invalid`. The verifier's screen has a *Review group* filter | `R59_B1_…`, r59_screens (MR+CRAM and GDC+PO screenshots) | pass |
+| Historical compatibility | Stored bookings keep their stage, category and label. The DPR layout v1 keeps the machining headings; v2 uses the PT and FI lists. `db/22` retires exactly the options the stage rules remove | `A10_…` (two tests), walkthrough (286) | pass |
+| A private approved catalogue | `tools/register/catalogue/catalogue_sql.js` turns a private JSON file into idempotent SQL; only the synthetic file and its SQL are in Git ([CATALOGUE.md](CATALOGUE.md)) | `R59_B3_…` (seed run twice, census unchanged), `A9_a_choice_retired_between_save_and_sync_…` | pass |
+
+**Upgrade (part 2):** `db/22` (run again: it adds the PO station, the booking-point columns and the catalogue columns, and retires the moved options), then the plant's private catalogue SQL. On a test database, `db/seed/register_catalogue_synthetic.sql` instead.
+
+### R59 part 3: Section 9 acceptance tests
+
+| # | Acceptance test | Where | Result |
+|---|---|---|---|
+| 1 | Stage and role assignment; the night cover sees the exact list, count and summary | `A1_…`, `R59_B1_…` (summary by review group), `R59_Q2_…` (cover of another shop's night shift) | pass |
+| 2 | Warm-Up 3 + casting 2 → GDC sheet shows 3 and 2, Total 2; no Warm-Up at PO | `A2_…` (two), r59_screens (real screens, two levels) | pass |
+| 3 | Cavity apart from shift | `A3_…` (two) | pass |
+| 4 | The 12 directed moves among GDC, MC, PT and FI, and PO and MR/CRAM | `A4_…` (server: one point per stage and category); `directedMoves` in `r59_workflow.js` runs the screen's own `fitFor` from `register.js` for all 12 moves, the PO moves, MR/CRAM and rework group moves | pass |
+| 5 | Stage-specific defects; a rework phenomenon is not a reject choice | `A5_…`, `R59_B1_…`, r59_screens refusals | pass |
+| 6 | Rework matrix: every pair, a disallowed pair per group, local numbering, client and server | `A6_…`, `R59_B1_…`, r59_screens (picker numbered 1–4, seven phenomena) | pass |
+| 7 | Two operations · one booking → returned → corrected to one → verified → approved; report shows one; history kept | `R59_B4_…` (two levels; the HOD can approve neither before verification nor the returned version) | pass |
+| 8 | Across shifts: S2 after midnight, G-shift verifier, HOD approves the exact version; shifts survive export | Partly. The exact-version approval: `R59_B4_…`, `RegisterVerificationTests`. The night-shift cover: `R59_Q2_…`. The production-day convention for night shifts (A/B/C) is in the walkthrough. **Not tested:** S1/S2 with the plant's times, since those are still a template (`db/21`) | partial |
+| 9 | Catalogue change between save and sync; offline recovery | `A9_…` (a retired choice is named), recovery checks R55–R59 | pass |
+| 10 | Historical compatibility | `A10_…` (two), walkthrough | pass |
+| 11 | Incomplete reconciliation, then resolved | `A11_…`, `R59_B2_…`, r59_screens (incomplete with the count, then complete) | pass |
+| 12 | Accessibility and language: roles in EN/HI at phone and tablet | axe on the new maker, verifier and management screens; Hindi for the *Booking points* view at phone width; `i18n_check.js` | pass |
+
+`tools/register/e2e/r59_screens.js` runs after the walkthrough in `run.sh`. It restarts the API with `Register:ApprovalLevels = 2` on the same synthetic databases, then:
+- books at all six points on its own synthetic model `SYN-MODEL-R59`, so the walkthrough's bookings on the same day do not disturb its totals;
+- drives the maker's cause picker, the verifier's summary by review group, and the Section Incharge → HOD flow;
+- checks the sheets;
+- writes `r59_reconciliation.json` and `r59_screens.json`.
+
+The decisions still open, with the plant's answers received after R59 was written, are in [DECISIONS_R59.md](DECISIONS_R59.md).
+
+### R59 revised: the plant's answers of 7 Dec, built (brief of 8 Dec)
+
+What each answer became, where it is enforced, its setting and its test are in [DECISIONS_R59.md](DECISIONS_R59.md), section D. The seven decisions the plant still has to make, and the register's behaviour until then, are in section C.
+
+Acceptance test 8 (S1/S2 with the plant's times) is now covered by the shared resolver: unit `RegisterPlantShiftTests` checks 05:59/06:00, 17:59/18:00, midnight, 02:00 (S2 of the day before), month-end and year-end. The S1/S2 start date is still the plant's decision 1.
+
+**Upgrade (revised round):**
+1. Run `db/22` again. It widens `CK_RegisterDecisions_Decision` to accept `ReworkPass` and `ReworkFail`. Readiness reports `qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)` until it has run. `db/20` run again accepts the two new decisions.
+2. Settings, all off or empty unless set:
+   - `Register:MonthEndLockDays`
+   - `Register:ReciprocalCover:n:ShopA`, `:ShopB`, `:From`, `:To`
+   - `Register:ShiftCutover`
+   - `Register:ShiftMap:<old shift>` = `S1` or `S2`
+   - `Register:OneWheelPerPunch`, `Register:CavityRequired`, `Register:UnreadableCavityAllowed`, `Register:LeakNoRetest`
+
+   A shift map entry that does not map an old shift to `S1` or `S2` stops the API at start-up, naming the entry.
+3. S1/S2 itself: `db/21` at 06:00 on the agreed day, once the plant names it.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -468,16 +562,18 @@ Astra's verdict on R57: fit for a synthetic two-level rehearsal and a supervised
 | GET | `catalogue` |
 | POST | `shift/start` (B14: an operator's start carries `app`, exactly the current one: `409 app_out_of_date` / `app_not_supported`), `shift/end` |
 | POST | `submissions` (B9: an operator's entry carries `app` (exactly the current app, 14 since B14: an older one `409 app_out_of_date`, any other `409 app_not_supported`); B11: it also carries `attendanceId`, the stint it was punched in (`attendance_mismatch`); a correction carries `replacesSubmissionId`, linked once (`already_corrected`, `replaces_not_retired`, `replaces_invalid`, `submission_id_reused`). B10: `replacesAttemptId`, the retired intermediate number of a correction of a correction (only with `replacesSubmissionId`); a repeat must name the same predecessors; an amendment may name neither (`replaces_invalid`); `409 stint_ended` after the operator handed over at the station, unless the plant QM reopened the shift since) |
-| GET | `submissions`, `submissions/{id}` (R56: `amendments=true|false` selects amendments or ordinary bookings in SQL before the limit; `skip` pages; `submissions/counts` takes `amendments` too. R57: `afterAt` and `afterId` together page after that entry, by (`CreatedAt`, `SubmissionId`), in the list's order. R58: `submissions/counts` also takes `order`, `enteredSince` (a version submitted or a decision made at or after that time) and `upToAt`/`upToId` (entries up to and including that one, in the list's order); a covering QM's covered shifts are filtered in SQL) |
+| GET | `submissions`, `submissions/{id}` (R56: `amendments=true|false` selects amendments or ordinary bookings in SQL before the limit; `skip` pages; `submissions/counts` takes `amendments` too. R57: `afterAt` and `afterId` together page after that entry, by (`CreatedAt`, `SubmissionId`), in the list's order. R58: `submissions/counts` also takes `order`, `enteredSince` (a version submitted or a decision made at or after that time) and `upToAt`/`upToId` (entries up to and including that one, in the list's order); a covering QM's covered shifts are filtered in SQL. R59: `submissions/counts` takes `changedFrom`, a commit watermark) |
+| GET | `submissions/watermark` (R59): the commit watermark (`MIN_ACTIVE_ROWVERSION`) a screen keeps with the first page of a list; `submissions/behind?…&changedFrom=&upToAt=&upToId=&order=` (R59): the entries (number and current version, at most 200) at or before that cursor that changed at or after the watermark |
 | GET | `stations/{code}/machines?date=&shift=` (R58): the station's machines in service on that day and shift |
-| GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification). R57: `shift` filters in SQL; `afterAt`/`afterId` read the page after that entry; a capped page returns `truncated`, `nextAt`, `nextId`, `total` and `before` (bookings before this page). R58: the answer carries `readAt`; a later page with `since` (the first page's `readAt`) also answers `arrivedBehind`, the bookings that entered before its cursor since then |
+| GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification). R57: `shift` filters in SQL; `afterAt`/`afterId` read the page after that entry; a capped page returns `truncated`, `nextAt`, `nextId`, `total` and `before` (bookings before this page). R58: the answer carries `readAt`; a later page with `since` (the first page's `readAt`) also answers `arrivedBehind`, the bookings that entered before its cursor since then. R59: the answer carries `watermark`, taken before the read; a later page with `fromWatermark` answers `arrivedBehind` and `behind` (number and version), decided by commit, not by the clock (`since` still works) |
 | POST | `submissions/{id}/rebook` (R56): `{submissionId, expectedVersion, stationCode, productionDate, shiftCode, payload, note}`. The maker's own returned entry is booked again as a new entry at another station, day or shift; the original is closed by the maker's `Void` naming it. Refusals: `not_owner`, `not_rebookable`, `stale_version`, `rebook_same_place`, `station_not_assigned`, `action_not_at_station`, `shift_unknown`, `future_date`, `shift_closed`, `submission_id_reused`. R57: the same request again returns the stored entry; a changed request under that number is `409 rebook_differs`, a second rebook under another number `409 already_rebooked` (both with `args` [station, day, shift, entry]); `note_too_long` (over 500). R58: the replay compares the normalized note too, also after a lost race |
-| POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note) |
+| POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note; R59 revised: `ReworkPass` / `ReworkFail` on a rework entry, by its Section Incharge, one per version, with no change of status or figures) |
+| POST | `decisions/group` (R59 revised): `{groupId, decision, items:[{submissionId, version}], note}`. Verify or Approve several entries as shown on the summary; each is checked again at its version, all or none, and each keeps its own decision record naming the group. The same group again is answered as done; a group number reused for other entries is `409 group_id_reused` |
 | POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
 | POST | `shifts/close` (B11: an operator's Close carries `attendanceId`, the stint it closes (`400 attendance_required`, `attendance_mismatch`, `stint_changed`), and `closeId`, its close number: a repeat is answered without closing again; `close_cancelled`, `close_id_reused`. B12: the answer carries `close`, the Close's receipt (`closeId`, `attendanceId`, `outcome`, `shopId`, `productionDate`, `shiftCode`; `null` for a Close without a number); a repeat must name the same stint, shop, day and shift. B14: a new Close carries `app`, exactly the current one (`409 app_out_of_date` / `app_not_supported`); a repeat of a Close that was done is answered whatever the version), `shifts/reopen`, `shifts/cover` |
 | POST | `shifts/close/{closeId}/settle` `{cancel}` (B11, operators): what became of a Close: `Closed`, `Cancelled` or `Unknown`, with its `closeId` (B12: the tablet accepts only an answer naming its own number and, for `Closed`, its stint; B13: and its shop, day and shift; B14: no app version needed); with `cancel: true` a Close the server has not seen is recorded as cancelled and can never close later |
-| GET | `reports/morning`, `reports/period` |
+| GET | `reports/morning`, `reports/period`, `reports/shift-map?from=&to=` (R59 revised: approved wheels, operations and bookings by booked and by reported shift, with the **Unresolved** bucket; 93 days at most) |
 | POST | `admin/dies` |
 | PUT | `admin/users/{id}/stations`, `admin/stations/{code}/machines`, `admin/dies/{id}/active` |
 | POST | `shifts/not-worked`, `shifts/handover/confirm` (B3) |

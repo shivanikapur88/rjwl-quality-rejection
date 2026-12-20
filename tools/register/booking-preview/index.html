@@ -1099,31 +1099,31 @@
         "Wrong date or shift",
         "Other",
       ];
-      const SHIFT_NOTE = "Shift timings: S1 06:00–18:00, S2 18:00–06:00 (placeholder, awaiting plant confirmation)";
-      const TRIAL_LABEL = "Trial for Quality's decision – not in the live register";
-      const AFTER_LABEL = "Recorded by FI inspector (placeholder, awaiting plant)";
+      const SHIFT_NOTE = "Shift timings: S1 06:00–18:00, S2 18:00–06:00 (confirmed by the plant; start date awaiting)";
+      const TRIAL_LABEL = "As in the live register: each entry is checked again at the version shown, all or none";
+      const AFTER_LABEL = "In the live register the Section Incharge records rework PASS/FAIL (who and when), apart from Correct Entry";
       const questions = [
-        ["S1/S2 start and end times", "S1 06:00–18:00 and S2 18:00–06:00 (12-hour shifts; S2 runs overnight like C)"],
+        ["S1/S2 start and end times", "S1 06:00–18:00 and S2 18:00–06:00 (confirmed 7 Dec; S2 runs overnight). The start date is still to be named."],
         ["S2 entries after midnight", "S2 entry after midnight belongs to the shift's start date."],
-        ["Old A/B/C shift records", "Old A/B/C records stay A/B/C."],
+        ["Old A/B/C shift records", "Old A/B/C records stay A/B/C. Reports show them as S1/S2 only through an agreed mapping; otherwise they are listed as Unresolved."],
         ["Who books Post Operations, Machine Shop CRAM and FI", "Post Operations, Machine Shop CRAM and FI handled by the same people as GDC, Machine Shop MR and PT."],
         ["Review of S2 entries", "S2 entries wait for next morning's verification/approval."],
         ["Verifying and approving the same entry", "One person may not both verify and approve the same entry."],
         ["Punches per wheel", "One punch per wheel."],
         ["What stays on the form after Save", "After Save, person, stage and shift stay; everything else clears."],
         ["Auto-filled detection date and shift", "Maker can't edit auto-filled detection date/shift; correction with a reason."],
-        ["Confirming several bookings together", "Group \"Correct Entry\" shown as a trial; live keeps one at a time."],
+        ["Confirming several bookings together", "Group \"Correct Entry\" and the HOD's group approval are in the live register: each entry is checked again at its version, all or none."],
         ["Reasons for a Wrong Entry", "Return reasons list as above: Wrong defect, Wrong quantity, Wrong model, Wrong stage or location, Wrong date or shift, Other (typed text required for Other)."],
-        ["Result after rework", "FI inspector records pass/fail after rework."],
+        ["Result after rework", "The Section Incharge records rework PASS/FAIL. FI may still find a final scrap and books it as a reject at FI."],
         ["HOD approval view", "HOD approves summary rows that open to show entries."],
-        ["DPR booking of a PT → FI scrap", "DPR books the PT→FI scrap to PT on PT's date (written reply) – an earlier message said final stage; needs sign-off."],
-        ["Warm-Up", "Warm-Up shown separately, not in the rejected total."],
-        ["RCM welding", "RCM welding shown separately."],
-        ["Machine setting", "Machine setting: current calculation unchanged until a worked example arrives (setting uses already-rejected wheels per plant; no new rejected wheel is created)."],
-        ["Leak fail then retest pass", "Leak fail then retest pass: how booked – open."],
+        ["DPR booking of a PT → FI scrap", "A scrap found at FI after PT rework is one reject at FI on FI's date and shift; the welds stay as rework operations."],
+        ["Warm-Up", "Warm-Up has its own column and is counted once in total rejection (the GDC printed subtotal leaves it out)."],
+        ["RCM welding", "RCM welding is inside total rework operations, shown as \"of which RCM\"."],
+        ["Machine setting", "Machine setting adds 0 to MR, CR and total rejection: the wheels are already counted at casting."],
+        ["Leak test", "A leak-test reject is not retested. Tester failures are reconciled with Air Leakage at Machine Shop CRAM, and differences are flagged."],
         ["Morning meeting", "Morning meeting shows approved and pending, labelled."],
-        ["Shift close and month close", "Shift close with pending entries / corrections after month close – open."],
-        ["Revised worksheets", "Revised worksheets awaited (Post Ops, MR incl. cavity, PT, FI, Paint Peel Off / Over DFT / Air Leakage)."],
+        ["Shift close and month close", "A shift closes with pending entries as exceptions open (owner to agree). After the month-end lock only the HOD adjusts, and another HOD signs (lock day to agree)."],
+        ["Revised worksheets", "Revised worksheets received 8 Dec and built as six booking points (Post Ops, MR with cavity, MC CRAM, PT, FI)."],
         ["End-to-end trace", "One completed shift traced end to end – awaited."],
       ];
       const states = {
@@ -1857,16 +1857,17 @@
 
       /* ---------- Management ---------- */
       const isRej = (e) => e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect);
+      const inTotal = (e) => e.kind === "Reject" && e.defect !== "SETTING";   // R59: Warm-Up counted once in total rejection; setting adds 0
       const signoff = ["submitted", "verified"];
       function figures(list) {
         const q = (f) => sumQty(list.filter(f));
         return {
-          rejApproved: q((e) => isRej(e) && e.status === "approved"),
-          rejAwaiting: q((e) => isRej(e) && signoff.includes(e.status)),
+          rejApproved: q((e) => inTotal(e) && e.status === "approved"),
+          rejAwaiting: q((e) => inTotal(e) && signoff.includes(e.status)),
           warmUp: q((e) => e.kind === "Reject" && e.defect === "Warm-Up" && e.status === "approved"),
           setting: q((e) => e.kind === "Reject" && e.defect === "SETTING" && e.status === "approved"),
-          opsApproved: q((e) => e.kind === "Rework" && e.operation !== "RCM welding" && e.status === "approved"),
-          opsAwaiting: q((e) => e.kind === "Rework" && e.operation !== "RCM welding" && signoff.includes(e.status)),
+          opsApproved: q((e) => e.kind === "Rework" && e.status === "approved"),   // R59: RCM inside total rework
+          opsAwaiting: q((e) => e.kind === "Rework" && signoff.includes(e.status)),
           rcmApproved: q((e) => e.kind === "Rework" && e.operation === "RCM welding" && e.status === "approved"),
           rcmAwaiting: q((e) => e.kind === "Rework" && e.operation === "RCM welding" && signoff.includes(e.status)),
           pendVerify: list.filter((e) => e.status === "submitted").length,
@@ -2012,14 +2013,14 @@
               metricBox("rejected", "Finally rejected wheels", [
                 ["approved", "Approved", plural(f.rejApproved, "wheel", "wheels")],
                 ["awaiting", "Awaiting sign-off", plural(f.rejAwaiting, "wheel", "wheels")],
-                ["warmup", "Warm-Up · shown separately, not in the total (placeholder)", plural(f.warmUp, "wheel", "wheels")],
-                ["setting", "Setting · no new rejected wheel (calculation unchanged)", plural(f.setting, "wheel", "wheels")],
+                ["warmup", "of which Warm-Up · counted once in the total", plural(f.warmUp, "wheel", "wheels")],
+                ["setting", "Setting · adds 0 (already counted at casting)", plural(f.setting, "wheel", "wheels")],
               ]) +
               metricBox("rework", "Rework operations", [
                 ["approved", "Approved", plural(f.opsApproved, "operation", "operations")],
                 ["awaiting", "Awaiting sign-off", plural(f.opsAwaiting, "operation", "operations")],
-                ["rcm", "RCM welding approved · shown separately (placeholder)", plural(f.rcmApproved, "operation", "operations")],
-                ["rcmawaiting", "RCM welding awaiting sign-off", plural(f.rcmAwaiting, "operation", "operations")],
+                ["rcm", "of which RCM welding, approved", plural(f.rcmApproved, "operation", "operations")],
+                ["rcmawaiting", "of which RCM welding, awaiting sign-off", plural(f.rcmAwaiting, "operation", "operations")],
               ], "Counts operations, not wheels.") +
               metricBox("pending", "Pending entries", [
                 ["total", "Total pending", plural(pend, "entry", "entries")],
@@ -2066,12 +2067,12 @@
         const outcome = { awaiting: "Not decided yet", accepted: "Accepted after rework (wheel after rework OK)", scrap: "Declared scrap (wheel after rework NG)" }[o];
         const figs = {
           awaiting: [["Rejected wheels", "0 rejected wheels so far"], ["Rework operations", "2 operations"],
-            ["Booking", "No rejection booked yet"], ["Outstanding decision", "FI disposition of the welded wheel · owner: FI inspector (placeholder), then Section Incharge verification and HOD approval"]],
+            ["Booking", "No rejection booked yet"], ["Outstanding decision", "Section Incharge records rework PASS/FAIL; FI books a reject only if it scraps the wheel"]],
           accepted: [["Rejected wheels", "0 rejected wheels"], ["Rework operations", "2 operations"],
             ["Booking", "No rejection booked. The two welds stay as rework operations."], ["Outstanding decision", "None"]],
           scrap: [["Rejected wheels", "1 rejected wheel"], ["Rework operations", "2 operations"],
-            ["First detection", "PT · 2026-12-03 · S1 (proposed DPR booking: PT on PT's date)"], ["Final disposition", "FI · 2026-12-04 · S1"],
-            ["Outstanding decision", "Sign-off of the DPR booking rule (plant decision 14)"]],
+            ["First detection", "PT · 2026-12-03 · S1 (the two welds are booked here as rework)"], ["Final disposition", "FI · 2026-12-04 · S1 (the reject is booked here, on FI's date and shift)"],
+            ["Outstanding decision", "None"]],
         }[o];
         return panel(
           "Worked example · PT detects → welded twice → FI inspects next day",
@@ -2307,7 +2308,7 @@
               x.verifier = person;
               log(x, person, "Correct Entry (group confirm trial)", "with " + picked.map((y) => "#" + y.id).join(", "));
             }
-            msg = "Confirmed " + plural(picked.length, "booking", "bookings") + " as Correct Entry together (trial): " + picked.map((y) => "#" + y.id).join(", ") + " · total " + plural(sumQty(picked), "wheel", "wheels") + ".";
+            msg = "Confirmed " + plural(picked.length, "booking", "bookings") + " as Correct Entry together: " + picked.map((y) => "#" + y.id).join(", ") + " · total " + plural(sumQty(picked), "wheel", "wheels") + ".";
             ui.picks = [];
           } else if ((a === "correct" || a === "wrong") && e) {
             if (e.status !== "submitted") return message("Entry #" + e.id + " is not awaiting verification.");

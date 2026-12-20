@@ -106,8 +106,9 @@ async function rebookLost(browser, base) {
     await until(page, () => st.posts.length === 2, 'the request sent again');
     assert.deepEqual(st.posts[1].body, first, 'the same request (number, place, values and note) is sent again');
     await page.getByText(/Booked again at MC-SYN · .* · shift S2\. It goes to verification\./).waitFor();
-    const kept = await page.evaluate(() => localStorage.getItem('rjwl.register.rebook.7'));
-    assert.equal(JSON.stringify(JSON.parse(kept || '{}')), '{}', 'an answered request is forgotten');
+    // R59: kept per request (rjwl.register.rb2.<host>.<maker>.<original>); none is left once answered
+    const kept = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('rjwl.register.rb')));
+    assert.deepEqual(kept, [], 'an answered request is forgotten');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }

@@ -235,6 +235,7 @@ async function browserChecks() {
     await require('./r56_workflow')(browser, base);
     await require('./r57_workflow')(browser, base);
     await require('./r58_workflow')(browser, base);
+    await require('./r59_workflow')(browser, base);
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

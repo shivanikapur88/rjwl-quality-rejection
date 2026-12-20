@@ -7,7 +7,9 @@ namespace Quality.Data;
 public sealed class RegisterStationRow { public string StationCode { get; set; } = ""; public int ShopId { get; set; } public string StationName { get; set; } = ""; public string Kinds { get; set; } = ""; public string Stage { get; set; } = ""; public bool IsActive { get; set; } }
 public sealed class RegisterModelRow { public int Id { get; set; } public string ModelName { get; set; } = ""; public bool IsActive { get; set; } = true; }
 public sealed class RegisterDieRow { public int Id { get; set; } public int ModelId { get; set; } public string CavityNo { get; set; } = ""; public bool IsActive { get; set; } = true; }
-public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; } }
+public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; }
+    // R59 (db/22)
+    public string? StableKey { get; set; } public int? OptionNo { get; set; } public string? ExportAlias { get; set; } public int? CatalogueVersion { get; set; } }
 public sealed class StationMachineRow { public int MachineId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class UserStationRow { public int UserId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class RegisterSubmissionRow
@@ -16,6 +18,8 @@ public sealed class RegisterSubmissionRow
     public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int CreatedBy { get; set; } public DateTime CreatedAt { get; set; }
     public string Status { get; set; } = ""; public int CurrentVersion { get; set; } public int? ApprovedVersion { get; set; } public int? ApprovedBy { get; set; } public DateTime? ApprovedAt { get; set; }
     public string? Signature { get; set; } public Guid? AmendsSubmissionId { get; set; } public bool IsReversal { get; set; } public string? Reason { get; set; }
+    /// <summary>R59 (db/22): the row's rowversion as a number, computed by SQL Server; it rises with every committed change of the row.</summary>
+    public long RowVerNum { get; set; }
 }
 public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; } }
 public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } }
@@ -37,7 +41,8 @@ public static class RegisterModelConfig
         b.Entity<RegisterDieRow>(e => { e.ToTable("RegisterDies"); e.HasKey(x => x.Id); });
         b.Entity<StationMachineRow>(e => { e.ToTable("RegisterStationMachines"); e.HasKey(x => x.MachineId); });
         b.Entity<UserStationRow>(e => { e.ToTable("UserStations"); e.HasKey(x => new { x.UserId, x.StationCode }); });
-        b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)"); });
+        b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)");
+            e.Property(x => x.RowVerNum).ValueGeneratedOnAddOrUpdate().Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore); });
         b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
         b.Entity<RegisterDecisionRow>(e => { e.ToTable("RegisterDecisions", t => t.HasTrigger("TR_RegisterDecisions_AppendOnly")); e.HasKey(x => x.Id); e.Property(x => x.Signature).HasColumnType("char(64)"); });
         b.Entity<ShiftCloseRow>(e => { e.ToTable("ShiftCloses"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
@@ -194,7 +199,7 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task<IReadOnlyList<DefectOption>> GetDefectsAsync() =>
         (await _db.Set<RegisterDefectRow>().AsNoTracking().OrderBy(x => x.SortOrder).ToListAsync())
-        .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive)).ToList();
+        .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive, x.StableKey, x.OptionNo, x.ExportAlias, x.CatalogueVersion)).ToList();
 
     public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync()
     {
@@ -396,7 +401,8 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         await using var tx = await BeginAsync();
         var q = _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion);
-        var n = newStatus == SubmissionStatus.Approved
+        // R59 revised: a rework result keeps the status (newStatus == expectedStatus); it never re-signs an approved entry
+        var n = newStatus == SubmissionStatus.Approved && expectedStatus != SubmissionStatus.Approved
             ? await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus).SetProperty(x => x.ApprovedVersion, d.VersionNo).SetProperty(x => x.ApprovedBy, d.DecidedBy)
                 .SetProperty(x => x.ApprovedAt, d.DecidedAt).SetProperty(x => x.Signature, d.Signature))
             : await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus));
@@ -407,24 +413,43 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
+    /// <summary>a OR b over one row parameter (EF translates the combined body as one WHERE).</summary>
+    private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Or(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a, System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> b)
+    {
+        var body = new ParamSwap(b.Parameters[0], a.Parameters[0]).Visit(b.Body)!;
+        return System.Linq.Expressions.Expression.Lambda<Func<RegisterSubmissionRow, bool>>(System.Linq.Expressions.Expression.OrElse(a.Body, body), a.Parameters[0]);
+    }
+    private sealed class ParamSwap(System.Linq.Expressions.ParameterExpression from, System.Linq.Expressions.ParameterExpression to) : System.Linq.Expressions.ExpressionVisitor
+    {
+        protected override System.Linq.Expressions.Expression VisitParameter(System.Linq.Expressions.ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+    }
+
     private IQueryable<RegisterSubmissionRow> Filter(RegisterQuery q, bool status = true)
     {
         var s = _db.Set<RegisterSubmissionRow>().AsQueryable();
         if (q.ShopIds is not null)
         {
             var ids = q.ShopIds.ToList();
+            System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> pred = x => ids.Contains(x.ShopId);
             // R58 (Astra R57 H5): a covered shop's entry counts only for the day and shift the cover names, decided here, before any limit
             if (q.CoverUserId is int cu && q.CoverShopIds is { Count: > 0 })
             {
                 var cov = q.CoverShopIds.ToList();
                 var covers = _db.Set<ShiftCoverRow>().Where(c => c.UserId == cu);
-                s = s.Where(x => ids.Contains(x.ShopId) || (cov.Contains(x.ShopId) && covers.Any(c => c.ShopId == x.ShopId && c.ProductionDate == x.ProductionDate && c.ShiftCode == x.ShiftCode)));
+                pred = Or(pred, x => cov.Contains(x.ShopId) && covers.Any(c => c.ShopId == x.ShopId && c.ProductionDate == x.ProductionDate && c.ShiftCode == x.ShiftCode));
             }
-            else s = s.Where(x => ids.Contains(x.ShopId));
+            // R59 revised: a dated reciprocal cover adds the other shop's entries of the cover's production days only
+            foreach (var d in q.DatedShops ?? [])
+            {
+                var (sid, from, to) = (d.ShopId, d.From, d.To ?? DateOnly.MaxValue);
+                pred = Or(pred, x => x.ShopId == sid && x.ProductionDate >= from && x.ProductionDate <= to);
+            }
+            s = s.Where(pred);
         }
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
+        if (q.StationCodes is { } st) { var codes = st.ToList(); s = s.Where(x => codes.Contains(x.StationCode)); }
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
         if (q.Amendments is true) s = s.Where(x => x.AmendsSubmissionId != null);
@@ -439,6 +464,8 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.UpToAt is DateTime ut && q.UpToId is Guid uid)
             s = q.OldestFirst ? s.Where(x => x.CreatedAt < ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0))
                               : s.Where(x => x.CreatedAt > ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0));
+        // R59: changed by a transaction that had not committed when the first page was read (its watermark), whatever its clock time
+        if (q.ChangedFromRv is long rv) s = s.Where(x => x.RowVerNum >= rv);
         if (q.EnteredSince is DateTime es)
         {
             var versions = _db.Set<RegisterVersionRow>(); var decisions = _db.Set<RegisterDecisionRow>();
@@ -457,6 +484,29 @@ public sealed class EfRegisterStore : IRegisterStore
     }
 
     public Task<int> CountAsync(RegisterQuery q) => Filter(q).CountAsync();
+
+    /// <summary>R59 revised: leak-test failures of one wheel. The SQL narrows to leak tests (not voided) whose current version holds a
+    /// FAIL; the wheel number is compared on the parsed payload (JSON may escape characters of a number, so never matched in SQL).</summary>
+    public async Task<IReadOnlyList<(Guid Id, DateOnly Date)>> LeakFailuresAsync(string wheelId)
+    {
+        var w = wheelId.Trim();
+        var rows = await (from s in _db.Set<RegisterSubmissionRow>()
+                          join v in _db.Set<RegisterVersionRow>() on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                          where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(v.Payload, "%\"leakResult\":\"Fail\"%")
+                          select new { s.SubmissionId, s.ProductionDate, v.Payload }).ToListAsync();
+        return rows.Where(r => string.Equals(RegisterPayload.FromJson(r.Payload).WheelId?.Trim(), w, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(r => r.ProductionDate).Select(r => (r.SubmissionId, r.ProductionDate)).ToList();
+    }
+
+    /// <summary>R59: the database's lowest active rowversion. Every change committed before this call has a lower RowVerNum; a change
+    /// by a transaction still open now gets this number or a higher one when it commits.</summary>
+    public async Task<long> WatermarkAsync() =>
+        (await _db.Database.SqlQueryRaw<long>("SELECT CONVERT(bigint, MIN_ACTIVE_ROWVERSION()) AS [Value]").ToListAsync()).Single();
+
+    /// <summary>R59: the entries (number and current version) matching a query, at most <paramref name="max"/>, in the list's order.</summary>
+    public async Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max) =>
+        (await (q.OldestFirst ? Filter(q).OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : Filter(q).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId))
+            .Take(max).Select(x => new { x.SubmissionId, x.CurrentVersion }).ToListAsync()).Select(x => (x.SubmissionId, x.CurrentVersion)).ToList();
 
     public async Task<IReadOnlyList<RegisterCount>> CountByShiftAsync(RegisterQuery q) =>
         (await Filter(q, status: false).GroupBy(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.Status })

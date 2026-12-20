@@ -407,9 +407,29 @@
   const modelOf = id => S.models.find(m => m.id === id);
   const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
   const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
-  const stageLabel = s => tr({ GDC: 'GDC (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
+  const stageLabel = s => tr({ GDC: 'GDC (casting)', PO: 'Post Operations', RCM: 'RCM (casting rework)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
   const stockTiming = value => tr(value === 'Opening' ? 'Start of production day' : value === 'Closing' ? 'End of production day' : 'During the shift');
-  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final' })[s] || s;
+  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final', G12: 'Rework 1–2', G3A: 'Rework 3A', G3B4: 'Rework 3B–4', G5: 'Rework 5' })[s] || s;
+  // R59: the six booking points, the review groups and the rework groups come with the context (configuration); these are the
+  // plant's 8 Dec layout, used when a context saved by an earlier version has none
+  const POINTS0 = [{ code: '1', name: 'GDC', stage: 'GDC', categories: ['WarmUp', 'Casting'], reviewGroup: 'GDC+PO', reworkGroup: 'G12' },
+    { code: '2', name: 'Post Operations', stage: 'PO', categories: ['Casting'], reviewGroup: 'GDC+PO', reworkGroup: 'G12' },
+    { code: '3A', name: 'Machining MR', stage: 'MC', categories: ['MR', 'Setting'], reviewGroup: 'MR+CRAM', reworkGroup: 'G3A' },
+    { code: '3B', name: 'Machining CRAM', stage: 'MC', categories: ['CRAM'], reviewGroup: 'MR+CRAM', reworkGroup: 'G3B4' },
+    { code: '4', name: 'PT CRAM', stage: 'PT', categories: ['CRAM'], reviewGroup: 'PT+FI', reworkGroup: 'G3B4' },
+    { code: '5', name: 'FI CRAM', stage: 'FI', categories: ['CRAM'], reviewGroup: 'PT+FI', reworkGroup: 'G5' }];
+  const layoutOf = () => (S.ctx && S.ctx.layout && S.ctx.layout.bookingPoints && S.ctx.layout.bookingPoints.length ? S.ctx.layout : { bookingPoints: POINTS0, reviewGroups: [], reworkGroups: [] });
+  const pointsAt = stage => layoutOf().bookingPoints.filter(b => b.stage === stage);
+  const catsAt = stage => { const c = []; pointsAt(stage).forEach(b => b.categories.forEach(x => { if (!c.includes(x)) c.push(x); })); return c; };
+  const pointFor = (stage, cat) => pointsAt(stage).find(b => b.categories.includes(cat)) || null;
+  const pointLabel = code => { const b = layoutOf().bookingPoints.find(x => x.code === code); return b ? T('Booking point {0} · {1}', b.code, tr(b.name)) : T('Booking point {0}', code); };
+  const isGroup = s => s === 'G12' || s === 'G3A' || s === 'G3B4' || s === 'G5';
+  /** R59: PO, PT and FI book no machine on a reject (PT and FI record when the wheel was cast instead). */
+  const noMachineStage = s => s === 'PO' || s === 'PT' || s === 'FI';
+  /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
+  const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
+  const opName = (group, op) => { for (const l of Object.values(S.catalogue || {})) { const o = (l || []).find(x => x.category === 'ReworkOperation' && x.stage === group && x.operation === op); if (o) return o.name; } return op; };
+  const numbered = o => (o.optionNo ? o.optionNo + '. ' : '') + o.name;
   const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
   const kindLabel = k => tr({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k;
 
@@ -427,7 +447,8 @@
       case 'Rejection':
         title = T('Reject · {0} × {1}', catLabel(p.category) + (p.defect ? ': ' + p.defect : ''), fmtN(p.quantity));
         if (p.machineId) lines.push(T('Machine {0}', machineName(p.machineId)) + (md ? ' · ' + md : '')); else if (md) lines.push(md);
-        lines.push(T('Found at {0}, made at {1}', stageLabel(p.detectionStage), stageLabel(p.sourceStage)));
+        if (p.cavityUnreadable) lines.push(tr('Cavity number could not be read'));
+        lines.push(T('Found at {0}, made at {1}', stageLabel(p.detectionStage), stageLabel(p.sourceStage)) + (pointFor(p.detectionStage, p.category) ? ' · ' + pointLabel(pointFor(p.detectionStage, p.category).code) : ''));
         if (p.castingDate) lines.push(T('Cast on {0}', fmtDate(p.castingDate)) + (p.castingShift ? ' · ' + T('Shift {0}', p.castingShift) : ''));
         break;
       case 'LeakTest':
@@ -435,8 +456,15 @@
         lines.push(p.machineId ? T('Cast {0} · tester {1}', p.castingDate ? fmtDate(p.castingDate) : '–', machineName(p.machineId)) : T('Cast {0}', p.castingDate ? fmtDate(p.castingDate) : '–'));
         break;
       case 'Rework':
-        title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
-        if (p.defect) lines.push(T('Cause: {0}', p.defect));
+        if (isGroup(p.reworkStage)) {
+          // R59: booking point → operation → phenomenon, counted in operations (never wheels)
+          title = T(p.operations === 1 ? 'Rework · {0} × {1} operation' : 'Rework · {0} × {1} operations', opName(p.reworkStage, p.reworkOperation), fmtN(p.operations));
+          if (p.defect) lines.push(T('Phenomenon: {0}', p.defect));
+          lines.push(pointLabel(p.bookingPoint) + ' · ' + reworkStageLabel(p.reworkStage) + (p.workLocation ? ' · ' + T('done at {0}', stageLabel(p.workLocation)) : ''));
+        } else {
+          title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
+          if (p.defect) lines.push(T('Cause: {0}', p.defect));
+        }
         break;
       case 'Transfer':
         title = T(p.direction === 'Return' ? 'Sent back · {0} from {1} to {2}' : 'Transfer · {0} from {1} to {2}', fmtN(p.quantity), stageLabel(p.fromLocation), stageLabel(p.toLocation));
@@ -816,6 +844,29 @@
    *  returned after the handover is corrected (or booked again) from here, from Start or from the active shift, without starting
    *  the old shift again. The server lists only the signed-in maker's own bookings. */
   const RETURNED_LIMIT = 200;
+  let sweeping = null;
+  function sweepInBackground(sess) {
+    if (sweeping) return sweeping;
+    sweeping = sweepRebooks(sess).catch(() => { }).finally(() => {
+      sweeping = null;
+      if (S.session !== sess) return;
+      // the "Pending rebooks" card on screen is redrawn with what the server said; nothing else on the screen changes
+      const sec = document.getElementById('pendRbTitle') && document.getElementById('pendRbTitle').closest('section');
+      if (sec) { const next = pendingRebooksCard(); if (next) sec.replaceWith(next); else sec.remove(); }
+    });
+    return sweeping;
+  }
+  async function sweepRebooks(sess) {
+    const uid = sess.userId;
+    await rbMigrate(uid);
+    for (const [id, rec] of rbList(uid).slice(0, 25)) {
+      const res = await lookupRebook(id, rec, sess);
+      const kind = res.kind || rec.kind;
+      if (res.state === 'stale') { (S.rbState || (S.rbState = {}))[id] = { state: 'stale-kept', text: rebookOutcome(res, rec, kind) }; continue; }   // shown with both quantities until started again
+      const done = await settleRebook(uid, id, rec, res);
+      if (done === 'cleared' && S.session === sess) toast(rebookOutcome(res, rec, kind));
+    }
+  }
   async function loadReturned() {
     const sess = S.session; if (!sess) return;
     try {
@@ -824,13 +875,11 @@
       S.returned = list; S.returnedFor = sess.userId; S.returnedError = false; S.returnedMore = list.length >= RETURNED_LIMIT;
       // R58 (Astra R57 H2): a kept request is settled only by what the server says became of it, never because its booking left this
       // list (a list is a page, and leaving it says nothing about where the booking went)
-      const open = new Set(list.map(v => v.submission.submissionId));
-      for (const [id, rec] of Object.entries(rebookAll())) {
-        if (open.has(id) || !rec || !rec.body) continue;
-        const res = await lookupRebook(id, { ...rec, expectedVersion: rec.expectedVersion ?? null }, sess);
-        if (S.session !== sess) return;
-        if (SETTLED.has(res.state) && res.state !== 'stale' && setRebookPending(id, null)) toast(rebookOutcome(res, rec, res.r ? res.r.kind : res.orig ? res.orig.kind : ''));
-      }
+      // R59 (Astra R58): every kept request of this maker is asked about (they are listed under "Pending rebooks" whether or not their
+      // booking is in this list); a booked or closed request is settled; a changed one (or one without its version) stays, labelled,
+      // until the person starts again; the answers are recorded even when the person has moved to another screen. The lookups run in
+      // the background: a slow server never holds up this list
+      sweepInBackground(sess);
     } catch {
       if (S.session !== sess) return;
       if (S.returnedFor !== sess.userId) { S.returned = []; S.returnedFor = sess.userId; }
@@ -990,7 +1039,7 @@
         await operatorHome();
       } catch (e) { if (!same()) return; err.textContent = tr(e.message); err.hidden = false; startBtn.disabled = false; }
     });
-    app.replaceChildren(...[form, returnedCard(null)].filter(Boolean));
+    app.replaceChildren(...[form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
     closeBanner();
     // R52: while the saved entries are still opening (a slow or held upgrade: see the note at the top) the tablet CAN store
     // entries; only a queue that failed to open is reported as unable to store
@@ -1069,7 +1118,7 @@
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
     const summary = unknown ? null : makerSummary(mine);
     if (summary) left.append(summary);
-    $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), returnedCard(k, new Set(items.filter(i => i.src === 'server').map(i => i.id)))].filter(Boolean));
+    $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server').map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
   }
@@ -1161,16 +1210,17 @@
       }
     } else {
       const s = item.v.submission;
-      const last = s.decisions[s.decisions.length - 1];
+      const last = statusDecisions(s).pop();
       // R55: a wrong entry comes back with its reason (and a note when the reason is Other or the reviewer added one)
       if (s.status === 'Returned' && last && (last.note || last.reasonCode)) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', (S.ctx.people || []).some(p => p.id === last.decidedBy) || (S.session && last.decidedBy === S.session.userId) ? personName(last.decidedBy) : tr('the Quality Manager'), [last.reasonCode ? reasonLabel(last.reasonCode) : null, last.note].filter(Boolean).join(' · ')) }));
       if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', item.v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
       // R57 (Astra R56 H1): a request to book this again that got no answer is shown on the booking until the server settles it
       const pend = s.status === 'Returned' && rebookPending(s.submissionId);
-      if (pend && pend.body) {
+      if (pend) {
         // R58 (Astra R57 H2): the request stays until the server says what became of it ("Check rebook")
-        li.append(el('p', { class: 'note warn', role: 'status', text: T('Your request to book this again at {0} is not confirmed by the server yet. Press "Check rebook" to see what the server holds.', placeText(pend.body.stationCode, pend.body.productionDate, pend.body.shiftCode)) }));
-        row.append(el('button', { type: 'button', class: 'btn primary', text: 'Check rebook', onclick: () => checkRebook(s) }));
+        li.append(el('p', { class: 'note warn', role: 'status', text: knownVersion(pend) ? T('Your request to book this again at {0} is not confirmed by the server yet. Press "Check rebook" to see what the server holds.', placeText(pend.body.stationCode, pend.body.productionDate, pend.body.shiftCode))
+          : T('A request to book this again at {0} (quantity {1}) was kept without the version it was made from, so it is not sent. Press "Check rebook" to compare it with this booking.', placeText(pend.body.stationCode, pend.body.productionDate, pend.body.shiftCode), qtyText(s.kind, pend.body.payload)) }));
+        row.append(el('button', { type: 'button', class: 'btn primary', text: 'Check rebook', onclick: () => checkRebook(s.submissionId) }));
       }
       // R57 (Astra R56 H3): a booking at a station no longer assigned to this person cannot be opened on its own form here
       const own = stationOf(s.stationCode);
@@ -1200,111 +1250,221 @@
    *  already stored is refused with where the entry really is. */
   // R58 (Astra R57 M1): a request is written to this tablet's storage and read back BEFORE it is sent. If the tablet cannot keep it,
   // nothing is sent: there is no copy kept only in memory, which a reload would lose while the server may have stored the entry.
-  const rebookKey = () => S.session ? `rjwl.register.rebook.${S.session.userId}` : null;
-  function rebookAll() {
-    const k = rebookKey(); if (!k) return {};
-    try { const m = JSON.parse(localStorage.getItem(k) || '{}'); return m && typeof m === 'object' ? m : {}; } catch { return {}; }
+  // R59 (Astra R58): one storage record per request, keyed by server, maker and original booking, written under one lock (one tab at a
+  // time), with an immutable request id (the new entry's number) and a revision. A completion removes the record only while it is
+  // still the request and revision it settled, so a newer request saved meanwhile (another tab) survives. Requests kept by R57/R58 in
+  // the single map are moved into their own records (a request of R57 carries no source version: it stays "version unknown").
+  const RB_PREFIX = uid => `rjwl.register.rb2.${location.host}.${uid}.`;
+  const RB_LEGACY = uid => `rjwl.register.rebook.${uid}`;
+  const rbLock = (uid, fn) => navigator.locks && navigator.locks.request ? navigator.locks.request(`rjwl-rb2-${location.host}-${uid}`, fn) : Promise.resolve().then(fn);
+  const rbUid = () => S.session ? S.session.userId : null;
+  function rbRead(uid, origId) {
+    try { const r = JSON.parse(localStorage.getItem(RB_PREFIX(uid) + origId) || 'null'); return r && typeof r === 'object' && r.id && r.body ? r : null; } catch { return null; }
   }
-  function rebookPending(id) {
-    const rec = rebookAll()[id] || null;
-    // a request kept by R57 carries no source version: it was sent from the version then shown, the one still shown if nothing changed
-    return rec && rec.body ? rec : null;
+  /** Every kept request of this maker on this server, oldest first: [original id, record]. */
+  function rbList(uid) {
+    const out = [], p = RB_PREFIX(uid);
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const r = rbRead(uid, k.slice(p.length)); if (r) out.push([k.slice(p.length), r]); } } } catch { }
+    return out.sort((a, b) => String(a[1].savedAt || '').localeCompare(String(b[1].savedAt || '')));
   }
-  /** Writes (rec) or removes (null) one kept request and reads it back: false when this tablet could not keep the change. */
-  function setRebookPending(id, rec) {
-    const k = rebookKey(); if (!k) return false;
+  const sameRev = (cur, exp) => (!cur && !exp) || (!!cur && !!exp && cur.id === exp.id && cur.rev === exp.rev);
+  /** Writes a request, or a new revision of the same request, and reads it back. `expect` (optional): the request and revision this
+   *  write replaces; without it, only an empty slot or the same request may be written. The record written, or null (nothing kept). */
+  async function rbPut(uid, origId, rec, expect) {
     try {
-      const m = rebookAll(); if (rec) m[id] = rec; else delete m[id];
-      localStorage.setItem(k, JSON.stringify(m));
-      const back = (JSON.parse(localStorage.getItem(k) || '{}') || {})[id];
-      return rec ? !!back && JSON.stringify(back) === JSON.stringify(rec) : !back;
-    } catch { return false; }
+      return await rbLock(uid, () => {
+        const cur = rbRead(uid, origId);
+        if (expect !== undefined ? !sameRev(cur, expect) : (cur && cur.id !== rec.id)) return null;
+        const next = { ...rec, v: 2, rev: (cur && cur.id === rec.id ? cur.rev || 1 : 0) + 1, savedAt: rec.savedAt || new Date().toISOString() };
+        const text = JSON.stringify(next);
+        localStorage.setItem(RB_PREFIX(uid) + origId, text);
+        return localStorage.getItem(RB_PREFIX(uid) + origId) === text ? next : null;
+      });
+    } catch { return null; }
   }
+  /** Removes a request only while it is still the request and revision `settled`: 'cleared' (gone, or already gone), 'kept' (a newer
+   *  request or revision is there, left as it is) or 'failed' (the tablet could not change its storage). */
+  async function rbClear(uid, origId, settled) {
+    try {
+      return await rbLock(uid, () => {
+        const cur = rbRead(uid, origId);
+        if (!cur) return 'cleared';
+        if (!sameRev(cur, settled)) return 'kept';
+        localStorage.removeItem(RB_PREFIX(uid) + origId);
+        return localStorage.getItem(RB_PREFIX(uid) + origId) === null ? 'cleared' : 'failed';
+      });
+    } catch { return 'failed'; }
+  }
+  /** Moves the requests of the R57/R58 single map into their own records; an entry leaves the old map only once its record reads back. */
+  async function rbMigrate(uid) {
+    try { if (!localStorage.getItem(RB_LEGACY(uid))) return; } catch { return; }
+    try {
+      await rbLock(uid, () => {
+        let m; try { m = JSON.parse(localStorage.getItem(RB_LEGACY(uid)) || '{}') || {}; } catch { m = {}; }
+        for (const [origId, r] of Object.entries(m)) {
+          if (!r || !r.id || !r.body) { delete m[origId]; continue; }
+          if (!rbRead(uid, origId)) {
+            const rec = { v: 2, rev: 1, id: r.id, expectedVersion: Number.isInteger(r.expectedVersion) ? r.expectedVersion : null, body: r.body, savedAt: r.at || null, migrated: true };
+            const text = JSON.stringify(rec);
+            localStorage.setItem(RB_PREFIX(uid) + origId, text);
+            if (localStorage.getItem(RB_PREFIX(uid) + origId) !== text) continue;   // stays in the old map
+          }
+          delete m[origId];
+        }
+        if (Object.keys(m).length) localStorage.setItem(RB_LEGACY(uid), JSON.stringify(m)); else localStorage.removeItem(RB_LEGACY(uid));
+      });
+    } catch { }
+  }
+  function rebookPending(id) { const u = rbUid(); return u == null ? null : rbRead(u, id); }
+  const knownVersion = rec => Number.isInteger(rec && rec.expectedVersion);
   const placeText = (station, date, shift) => T('{0} · {1} · shift {2}', station, fmtDate(date), shift);
   const qtyOf = (kind, p) => !p ? null : kind === 'Rework' ? p.operations : kind === 'WipCount' ? p.countedQuantity : kind === 'Production' ? p.produced : p.quantity;
   const qtyText = (kind, p) => qtyOf(kind, p) == null ? '–' : fmtN(qtyOf(kind, p));
 
-  /** R58 (Astra R57 H2): an answer is this request's entry only when its number, maker, station, day and shift, and its first version's
-   *  values and note are the ones asked; anything else leaves the request kept on this tablet. */
-  function rebookReceiptOk(r, rec, userId) {
-    if (!r || !rec || r.submissionId !== rec.id || r.createdBy !== userId) return false;
+  /** R59 (Astra R58): ONE comparison for the answer to a send and for every later check. The answer is this request's entry only when
+   *  its number, kind, maker, station, day and shift, every field of its first version's payload (both ways: a field the server added
+   *  or dropped counts) and its note are the ones asked. Equivalent empty values: missing, null, and text that is empty after trimming.
+   *  Text is compared trimmed, with each run of white space as one space; numbers and true/false by value and type. Not compared: the
+   *  server's own fields (status, times, decisions, later versions, the shop it takes from the station). */
+  const normV = x => x === undefined || x === null ? null : typeof x === 'string' ? (x.trim().replace(/\s+/g, ' ') || null) : x;
+  const sameV = (a, b) => { a = normV(a); b = normV(b); return a === null || b === null ? a === b : typeof a === 'object' || typeof b === 'object' ? JSON.stringify(a) === JSON.stringify(b) : a === b; };
+  function rebookReceiptOk(r, rec, userId, kind) {
+    if (!r || !rec || !rec.body || r.submissionId !== rec.id || r.createdBy !== userId) return false;
+    const k = rec.kind || kind; if (k && r.kind !== k) return false;
     const b = rec.body;
     if (r.stationCode !== b.stationCode || r.productionDate !== b.productionDate || r.shiftCode !== b.shiftCode) return false;
     const first = (r.versions || []).find(x => x.versionNo === 1);
-    if (!first) return false;
-    const got = first.payload || {};
-    for (const [key, val] of Object.entries(b.payload || {})) if (val !== null && val !== undefined && String(got[key]) !== String(val)) return false;
-    return (first.note || null) === (b.note || null);
+    if (!first || !first.payload || typeof first.payload !== 'object') return false;
+    const asked = b.payload || {}, got = first.payload;
+    for (const key of new Set([...Object.keys(asked), ...Object.keys(got)])) if (!sameV(asked[key], got[key])) return false;
+    return sameV(first.note, b.note);
   }
 
-  /** R58 (Astra R57 H2): what became of a kept request, asked of the server (never concluded from a list it left). The original is read:
-   *  still returned at the request's version - not booked yet ('open'); returned at another version - the request can never be booked
-   *  ('stale'); closed and linked to this request's number - that entry is read and checked like a receipt ('booked'); closed otherwise
-   *  - it can no longer be booked again ('closed'). Without an answer: 'unknown' (the request stays kept). */
+  /** What became of a kept request, asked of the server (never concluded from a list it left). The original is read and must be THIS
+   *  booking of THIS maker (R59: an empty answer, another booking, another maker's or a failed read says nothing: 'unknown').
+   *  Still returned: at the request's version 'open', at another 'stale'; a request saved without its version 'unproven' (it is never
+   *  given the version now shown). Voided by its maker with a link to this request's number, at the request's version, and that entry
+   *  read back as this maker's: 'booked' (`differs` when its values are not the request's). Closed otherwise: 'closed'. */
   async function lookupRebook(origId, rec, sess) {
-    let orig;
-    try { orig = (await call(`/api/register/submissions/${origId}`)).submission; }
-    catch (x) { return { state: x.status === 404 ? 'closed' : 'unknown' }; }
-    if (S.session !== sess) return { state: 'unknown' };
-    if (orig.status === 'Returned') return { state: orig.currentVersion === rec.expectedVersion ? 'open' : 'stale', orig };
-    const ds = orig.decisions || [], last = ds[ds.length - 1];
+    const uid = sess.userId;
+    let a;
+    try { a = await call(`/api/register/submissions/${origId}`); }
+    catch (x) { return { state: 'unknown', why: x.status === 404 ? 'hidden' : 'failed' }; }
+    const orig = a && a.submission;
+    if (!orig || orig.submissionId !== origId || orig.createdBy !== uid || (rec.kind && orig.kind !== rec.kind) || !Number.isInteger(orig.currentVersion)) return { state: 'unknown', why: 'mismatch' };
+    const kind = orig.kind;
+    if (orig.status === 'Returned') return { state: !knownVersion(rec) ? 'unproven' : orig.currentVersion === rec.expectedVersion ? 'open' : 'stale', orig, kind };
+    const ds = statusDecisions(orig), last = ds[ds.length - 1];
     const linked = orig.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === orig.createdBy ? last.duplicateOf : null;
     if (linked && linked === rec.id) {
-      let r; try { r = (await call(`/api/register/submissions/${rec.id}`)).submission; } catch { return { state: 'unknown' }; }
-      if (S.session !== sess) return { state: 'unknown' };
-      return { state: 'booked', r, differs: !rebookReceiptOk(r, rec, sess.userId) };
+      if (knownVersion(rec) && Number.isInteger(last.versionNo) && last.versionNo !== rec.expectedVersion) return { state: 'unknown', why: 'mismatch' };
+      let b; try { b = await call(`/api/register/submissions/${rec.id}`); } catch { return { state: 'unknown', why: 'failed' }; }
+      const r = b && b.submission;
+      if (!r || r.submissionId !== rec.id || r.createdBy !== uid || r.kind !== kind) return { state: 'unknown', why: 'mismatch' };
+      return { state: 'booked', r, kind, differs: !rebookReceiptOk(r, rec, uid, kind) };
     }
-    return { state: 'closed', orig, linked };
+    return { state: 'closed', orig, linked, kind };
   }
-  /** The words for a settled request (or one still open). */
+  /** The words for a request's state. */
   function rebookOutcome(res, rec, kind) {
     const asked = placeText(rec.body.stationCode, rec.body.productionDate, rec.body.shiftCode);
     switch (res.state) {
       case 'booked': return res.differs
-        ? T('Booked again at {0} (entry {1}), but its values are not the ones on this tablet. Check that entry.', placeText(res.r.stationCode, res.r.productionDate, res.r.shiftCode), String(res.r.submissionId).slice(0, 8))
+        ? T('The server holds entry {1} at {0} under this request, but its values are not the ones on this tablet. Check that entry with the Quality Manager.', placeText(res.r.stationCode, res.r.productionDate, res.r.shiftCode), String(res.r.submissionId).slice(0, 8))
         : T('Booked again at {0} (entry {1}).', placeText(res.r.stationCode, res.r.productionDate, res.r.shiftCode), String(res.r.submissionId).slice(0, 8));
       case 'closed': return res.linked ? T('This booking was already booked again as entry {0}. Your request to book it at {1} was not made.', String(res.linked).slice(0, 8), asked)
         : T('This booking is no longer returned, so your request to book it again at {0} was not made.', asked);
       case 'stale': return T('Your request to book this again at {0} was made from version {1} (quantity {2}); the booking is now version {3} (quantity {4}). That request was not booked and cannot be.',
         asked, fmtN(rec.expectedVersion), qtyText(kind, rec.body.payload), fmtN(res.orig.currentVersion), qtyText(kind, currentPayload(res.orig)));
+      case 'unproven': return T('Your request to book this again at {0} (quantity {1}) was kept by an earlier version of the register without the version it was made from. The booking is now version {2} (quantity {3}). That request is not sent: start again from this booking.',
+        asked, qtyText(kind, rec.body.payload), fmtN(res.orig.currentVersion), qtyText(kind, currentPayload(res.orig)));
       case 'open': return T('The server has not booked your request to book this again at {0}. You can send the same request again.', asked);
-      default: return 'The server could not be asked now. The request stays on this tablet; check it again when the tablet is online.';
+      default: return res.why === 'mismatch' ? 'The server\'s answer was not about this booking and request, so the request stays on this tablet. Check it again later, or show it to the Quality Manager.'
+        : 'The server could not be asked now. The request stays on this tablet; check it again when the tablet is online.';
     }
   }
   const SETTLED = new Set(['booked', 'closed', 'stale']);
-  /** "Check rebook" on a booking with a kept request: the server says what became of it. */
-  async function checkRebook(s) {
-    const sess = S.session, rec = rebookPending(s.submissionId); if (!sess || !rec) return;
-    const scr = $('app').firstElementChild, shown = () => $('app').firstElementChild === scr;
-    const res = await lookupRebook(s.submissionId, rec, sess);
-    if (S.session !== sess) return;
-    const msg = rebookOutcome(res, rec, s.kind);
+  /** Records the server's answer about a kept request, whatever screen is shown: a settled request is removed (only that request and
+   *  revision); a request whose entry holds other values is kept and marked, until the person has looked at it. */
+  async function settleRebook(uid, origId, rec, res) {
+    (S.rbState || (S.rbState = {}))[origId] = { state: res.state, text: rebookOutcome(res, rec, res.kind || rec.kind) };
+    if (res.state === 'booked' && res.differs) return (await rbPut(uid, origId, { ...rec, conflict: { entry: res.r.submissionId } }, rec)) ? 'kept' : 'failed';
+    return SETTLED.has(res.state) ? rbClear(uid, origId, rec) : 'kept';
+  }
+
+  /** R59 (Astra R58): "Pending rebooks": every request this maker made on this tablet that the server has not confirmed, shown on its
+   *  own (whether or not its booking is in "Returned to me"), until the server settles it. It survives sign-out, a new shift and an
+   *  upgrade (it is kept per server, maker and booking). */
+  function pendingRebooksCard() {
+    const uid = rbUid(); if (uid == null) return null;
+    const list = rbList(uid); if (!list.length) return null;
+    return el('section', { class: 'card', 'aria-labelledby': 'pendRbTitle' }, el('h2', { id: 'pendRbTitle', text: T('Pending rebooks ({0})', fmtN(list.length)) }),
+      el('p', { class: 'hint', text: 'Requests to book a returned booking again that the server has not confirmed yet. Each stays on this tablet until the server says what became of it.' }),
+      el('ul', { class: 'list' }, list.map(([origId, rec]) => {
+        const st = (S.rbState || {})[origId];
+        const li = el('li', { class: 'entry' }, el('p', { class: 'meta', text: T('Entry {0}: book again at {1} · quantity {2}', origId.slice(0, 8), placeText(rec.body.stationCode, rec.body.productionDate, rec.body.shiftCode), qtyText(rec.kind, rec.body.payload)) }));
+        // what the server last said about it, else what this tablet knows
+        if (rec.conflict) li.append(el('p', { class: 'note bad', role: 'status', text: T('The server holds entry {0} under this request with other values. Check that entry with the Quality Manager.', String(rec.conflict.entry).slice(0, 8)) }));
+        else if (st && st.text && !SETTLED.has(st.state)) li.append(el('p', { class: 'note warn', role: 'status', text: st.text }));
+        else if (!knownVersion(rec)) li.append(el('p', { class: 'note warn', text: 'Kept by an earlier version of the register without the version it was made from, so it is never sent as it is. Check it to compare it with the booking now.' }));
+        li.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', text: 'Check rebook', onclick: () => checkRebook(origId) })));
+        return li;
+      })));
+  }
+
+  /** "Check rebook": the server says what became of a kept request. Its storage is settled whatever screen is shown when the answer
+   *  comes; the screen changes only while the one it was asked from is still shown, in the same visit. */
+  async function checkRebook(origId) {
+    const sess = S.session, uid = rbUid(), rec = rebookPending(origId); if (!sess || !rec) return;
+    const v0 = S.visit, scr = $('app').firstElementChild, here = () => S.session === sess && S.visit === v0 && $('app').firstElementChild === scr;
+    const res = await lookupRebook(origId, rec, sess);
+    const done = await settleRebook(uid, origId, rec, res);
+    if (S.session !== sess || S.visit !== v0) return;
+    const kind = res.kind || rec.kind, msg = rebookOutcome(res, rec, kind);
+    if (done === 'failed') { toast('This tablet could not update its storage. Try again.'); return; }
+    if (!here()) { toast(msg); return; }
     if (res.state === 'open') {
-      if (!shown()) return;
-      const again = await ask({ title: 'Check rebook', okText: 'Send the same request again', okClass: 'primary', body: [el('p', { text: msg }), el('p', { class: 'meta', text: T('Quantity {0}', qtyText(s.kind, rec.body.payload)) })] });
-      if (again && S.session === sess) await sendRebook(res.orig, rec, null, () => true);
+      const again = await ask({ title: 'Check rebook', okText: 'Send the same request again', okClass: 'primary', body: [el('p', { text: msg }), el('p', { class: 'meta', text: T('Quantity {0}', qtyText(kind, rec.body.payload)) })] });
+      const now = rebookPending(origId);
+      if (again && here() && now && now.id === rec.id) await sendRebook(res.orig, now, null, here);
       return;
     }
-    if (SETTLED.has(res.state) && !setRebookPending(s.submissionId, null)) { toast('This tablet could not update its storage. Try again.'); return; }
+    if (res.state === 'unproven' || res.state === 'stale') {
+      const fresh = await ask({ title: 'This booking changed', okText: 'Start again from this booking', okClass: 'primary', body: [el('p', { text: msg }), el('p', { class: 'hint', text: 'Start again to book it from its current values. Nothing is sent until you press Book again.' })] });
+      if (!fresh || !here()) return;
+      const now = rebookPending(origId);
+      if (res.state === 'unproven' && now && now.id === rec.id && await rbClear(uid, origId, now) === 'failed') { toast('This tablet could not update its storage. Try again.'); return; }
+      await rebook({ v: { submission: res.orig }, payload: currentPayload(res.orig) });
+      return;
+    }
+    if (res.state === 'booked' && res.differs) {
+      const ok = await ask({ title: 'Check rebook', okText: 'I have checked that entry', okClass: 'primary', body: [el('p', { text: msg })] });
+      const now = rebookPending(origId);
+      if (ok && here() && now && now.id === rec.id && await rbClear(uid, origId, now) === 'failed') toast('This tablet could not update its storage. Try again.');
+      if (here()) await operatorHome();
+      return;
+    }
     toast(msg);
-    if (shown() && SETTLED.has(res.state)) await operatorHome();
+    if (SETTLED.has(res.state)) await operatorHome();
   }
 
   async function rebook(item) {
     const s = item.v.submission, p = item.payload || {};
-    const sess = S.session;
+    const sess = S.session, uid = sess.userId, v0 = S.visit, scr0 = $('app').firstElementChild;
+    const here = () => S.session === sess && S.visit === v0 && $('app').firstElementChild === scr0;
     const stations = (S.ctx.stations || []).filter(x => x.kinds.includes(s.kind));
     if (!stations.length) { toast('None of your stations takes this action.'); return; }
     let pending = rebookPending(s.submissionId);
-    if (pending && pending.expectedVersion == null) pending = { ...pending, expectedVersion: s.currentVersion };   // kept by R57
-    // R58 (Astra R57 H1): a request is bound to the version it was made from. If the booking changed since, that request can never be
-    // booked: both quantities are shown and a new request is started only on purpose
-    if (pending && pending.expectedVersion !== s.currentVersion) {
+    // R59 (Astra R58): a request kept without its source version is never given the version now shown: its saved quantity is shown
+    // beside the booking's current version and quantity, and only a fresh start (from the current values) books it again
+    // R58 (Astra R57 H1): a request is bound to the version it was made from; if the booking changed since, it can never be booked
+    if (pending && (!knownVersion(pending) || pending.expectedVersion !== s.currentVersion)) {
       const fresh = await ask({ title: 'This booking changed', okText: 'Start again from this booking', okClass: 'primary',
-        body: [el('p', { text: rebookOutcome({ state: 'stale', orig: s }, pending, s.kind) }), el('p', { class: 'hint', text: 'Start again to book it from its current values. Nothing is sent until you press Book again.' })] });
-      if (!fresh || S.session !== sess) return;
-      if (!setRebookPending(s.submissionId, null)) { toast('This tablet could not update its storage. Try again.'); return; }
-      pending = null;
+        body: [el('p', { text: rebookOutcome({ state: knownVersion(pending) ? 'stale' : 'unproven', orig: s }, pending, s.kind) }), el('p', { class: 'hint', text: 'Start again to book it from its current values. Nothing is sent until you press Book again.' })] });
+      if (!fresh || !here()) return;
+      if (await rbClear(uid, s.submissionId, pending) === 'failed') { toast('This tablet could not update its storage. Try again.'); return; }
+      pending = rebookPending(s.submissionId);   // a request another tab saved meanwhile is kept, and shown
+      if (pending && (!knownVersion(pending) || pending.expectedVersion !== s.currentVersion)) return;
     }
     const sid = nid('rb'), did = nid('rb'), hid = nid('rb');
     const d = describe(s.kind, p);
@@ -1321,20 +1481,20 @@
           : 'Next opens the booking for that station: check its values there. This entry is closed as "Rebooked" and keeps its history; the new entry goes for approval.' })].filter(Boolean),
       validate: v => !v.station || !v.date || !v.shift ? 'Choose the station, day and shift.'
         : v.station === s.stationCode && v.date === s.productionDate && v.shift === s.shiftCode ? 'The station, day and shift are unchanged. Use Correct to change the values.' : null });
-    if (!values || S.session !== sess) return;
+    if (!values || !here()) return;
     const target = stationOf(values.station);
     if (!target) return;
     // the same place as the request that got no answer: that same request is sent again, unchanged (its values and version too)
     if (pending && pending.body.stationCode === values.station && pending.body.productionDate === values.date && pending.body.shiftCode === values.shift) {
-      const scr = $('app').firstElementChild;
-      await sendRebook(s, pending, null, () => $('app').firstElementChild === scr);
+      await sendRebook(s, pending, null, here);
       return;
     }
     // R58 (Astra R57 M3): the target station's machines on THAT day and shift, by the server's own rule (not today's roster)
+    // R59 (Astra R58): an answer that comes after the person moved on (another form, another visit) opens nothing
     let machines;
     try { machines = await call(`/api/register/stations/${encodeURIComponent(values.station)}/machines?date=${values.date}&shift=${encodeURIComponent(values.shift)}`); }
-    catch (x) { if (S.session === sess) toast(x.network ? 'The machines of that station for that day could not be loaded, so the booking cannot be opened. Try again when the tablet is online.' : x.message); return; }
-    if (S.session !== sess) return;
+    catch (x) { if (here()) toast(x.network ? 'The machines of that station for that day could not be loaded, so the booking cannot be opened. Try again when the tablet is online.' : x.message); return; }
+    if (!here()) return;
     renderForm({ kind: s.kind, station: target, initial: fitFor(s.kind, p, target, machines),
       rebook: { s, date: values.date, shift: values.shift, id: pending ? pending.id : Outbox.newId(), expectedVersion: s.currentVersion, machines } });
   }
@@ -1349,59 +1509,79 @@
     const cat = S.catalogue[station.code] || [];
     if (p.machineId && !mine.includes(p.machineId)) delete p.machineId;
     if (kind === 'Rejection') {
+      // R59: the categories of the target's booking points (GDC: Warm-Up and casting; PO: casting; MC: MR, setting, CRAM; PT, FI: CRAM).
+      // A category the target does not book is asked again (PT → GDC never becomes Warm-Up); its booking point is derived again.
       const ptFi = station.stage === 'PT' || station.stage === 'FI';
-      const cats = { GDC: ['WarmUp', 'Casting'], MC: ['MR', 'Setting', 'CRAM'], PT: ['CRAM'], FI: ['CRAM'] }[station.stage] || [];
+      const cats = catsAt(station.stage);
+      delete p.bookingPoint; delete p.catalogueVersion;
       if (!cats.includes(p.category)) { delete p.category; delete p.defect; }
       else if (p.defect && !cat.some(o => o.category === p.category && o.name === p.defect)) delete p.defect;
       if (!p.category && cats.length === 1) p.category = cats[0];
-      if (ptFi) delete p.machineId; else { delete p.castingDate; delete p.castingShift; }
-      if (p.category && !['WarmUp', 'Casting', 'CRAM'].includes(p.category)) delete p.dieId;
+      if (noMachineStage(station.stage)) delete p.machineId;
+      if (!ptFi) { delete p.castingDate; delete p.castingShift; }
+      if (p.category && !dieCats().includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
-    if (kind === 'Rework' && !cat.some(o => o.category === 'ReworkOperation' && o.stage === p.reworkStage && o.operation === p.reworkOperation)) { delete p.reworkStage; delete p.reworkOperation; delete p.defect; }
+    if (kind === 'Rework') {
+      delete p.catalogueVersion;
+      if (isGroup(p.reworkStage)) {
+        // R59: kept only where the target books the same rework group and offers the same operation and phenomenon
+        const bp = pointsAt(station.stage).find(b => b.reworkGroup === p.reworkStage);
+        const ok = bp && cat.some(o => o.category === 'ReworkCause' && o.stage === p.reworkStage && o.operation === p.reworkOperation && o.name === p.defect);
+        if (ok) p.bookingPoint = bp.code; else { delete p.reworkStage; delete p.reworkOperation; delete p.defect; delete p.bookingPoint; }
+      } else if (!cat.some(o => o.category === 'ReworkOperation' && o.stage === p.reworkStage && o.operation === p.reworkOperation)) { delete p.reworkStage; delete p.reworkOperation; delete p.defect; }
+    }
     return p;
   }
 
   /** Sends one rebook request and confirms it from the server's receipt.
    *  R58 (Astra R57 H1, H2, M1, M2): the request (number, source version, place, values, note) is kept on this tablet and read back
-   *  BEFORE it is sent, and the very same request is what is sent; an answer is accepted only when it is that request's entry; and the
-   *  answer moves the screen only while the screen it was sent from is still shown (`shown`). */
+   *  BEFORE it is sent, and the very same request is what is sent; an answer is accepted only when it is that request's entry.
+   *  R59 (Astra R58): the answer settles the kept request whatever screen is shown when it comes (only the request and revision this
+   *  send wrote); it moves the screen only while the screen it was sent from is still shown, in the same visit (`shown`). A server
+   *  answer that the number holds an entry with other values keeps the request, marked, in "Pending rebooks". */
   async function sendRebook(s, rec, onError, shown) {
-    const sess = S.session, v0 = S.visit, same = () => S.session === sess && S.visit === v0;
-    const here = shown || (() => true);
-    const say = m => { if (onError && here()) onError(m); else toast(m); };
-    if (!setRebookPending(s.submissionId, rec)) {
+    const sess = S.session, uid = sess.userId, v0 = S.visit, same = () => S.session === sess && S.visit === v0;
+    const here = () => same() && (!shown || shown());
+    const say = m => { if (!same()) return; if (onError && here()) onError(m); else toast(m); };
+    const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null });
+    if (!kept) {
       say('Not sent: this tablet could not keep the request, so nothing was sent to the server. Close other register tabs or free space on the tablet, then press Book again.');
       return;
     }
     let settled = false;
     try {
-      const res = await call(`/api/register/submissions/${s.submissionId}/rebook`, { method: 'POST', body: { submissionId: rec.id, expectedVersion: rec.expectedVersion, ...rec.body } });
-      if (!same()) return;
-      const r = res.submission;
-      if (rebookReceiptOk(r, rec, sess.userId)) {
-        setRebookPending(s.submissionId, null); settled = true;
+      const res = await call(`/api/register/submissions/${s.submissionId}/rebook`, { method: 'POST', body: { submissionId: kept.id, expectedVersion: kept.expectedVersion, ...kept.body } });
+      const r = res && res.submission;
+      if (rebookReceiptOk(r, kept, uid, s.kind)) {
+        settled = (await rbClear(uid, s.submissionId, kept)) !== 'failed';
+        if (!same()) return;
         // R58 (Astra R57 L1): the receipt's own state (one level: approval; two levels: verification)
         toast(T(r.status === 'Submitted' && twoLevel() ? 'Booked again at {0}. It goes to verification.' : 'Booked again at {0}. It goes for approval.', placeText(r.stationCode, r.productionDate, r.shiftCode)));
       } else {
-        say('The server answered, but not with the entry this request asked for, so the request is kept on this tablet. Press "Check rebook" on this booking to see what the server holds.');
+        say('The server answered, but not with the entry this request asked for, so the request is kept on this tablet. Press "Check rebook" under "Pending rebooks" to see what the server holds.');
         if (onError && here()) return;
       }
     } catch (x) {
-      if (!same()) return;
-      if (x.network || (x.status >= 500)) {
-        say('No answer from the server, so it is not known whether this was booked. Your request is kept on this tablet: press "Check rebook" on this booking to see what the server holds.');
+      const definite = [400, 403, 404, 409, 422].includes(x.status);
+      if (!definite) {
+        say('No answer from the server, so it is not known whether this was booked. Your request is kept on this tablet: press "Check rebook" under "Pending rebooks" to see what the server holds.');
+        if (onError && here()) return;
+      } else if (x.code === 'rebook_differs') {
+        // the number holds an entry with other values: a real conflict, kept in view until the person has checked it
+        await rbPut(uid, s.submissionId, { ...kept, conflict: { entry: kept.id } }, kept);
+        say(x.message);
         if (onError && here()) return;
       } else {
-        // a definite answer (the server checks the number first): booked elsewhere already, with where, or refused and not stored;
-        // either way this request is settled
-        setRebookPending(s.submissionId, null); settled = true;
+        // a definite answer (the server checks the number first): booked elsewhere already, with where, or refused and not stored
+        settled = (await rbClear(uid, s.submissionId, kept)) !== 'failed';
         const m = x.code === 'stale_version' ? 'This booking changed since this request was made, so nothing was booked. Open it again to book it from its current values.' : x.message;
-        if (onError && here() && !(x.code === 'rebook_differs' || x.code === 'already_rebooked' || x.code === 'stale_version')) { onError(m); return; }
+        if (!same()) return;
+        if (onError && here() && !(x.code === 'already_rebooked' || x.code === 'stale_version')) { onError(m); return; }
         toast(m);
       }
     }
     if (here()) await operatorHome();
-    else if (settled) await loadReturned();   // the lists are brought up to date; the screen the person moved to stays as it is
+    else if (settled && same()) await loadReturned();   // the lists are brought up to date; the screen the person moved to stays as it is
   }
 
   /** B8 (Astra H1): an entry an earlier send of which may still arrive (it was ever unconfirmed, also one saved by an earlier
@@ -1534,10 +1714,14 @@
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
       const dieBox = el('div');
       function drawDie() {
-        if (!needDie) { dieBox.replaceChildren(); return; }
+        if (!needDie) { dieBox.replaceChildren(); v.cavityUnreadable = null; return; }
         const m = modelOf(v.modelId);
         if (!m) { dieBox.replaceChildren(el('p', { class: 'hint', text: 'Choose the model to see its dies.' })); return; }
-        dieBox.replaceChildren(radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }));
+        // R59: a cavity number that cannot be read is booked as such (never guessed); the cavity is not the shift
+        const unread = kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
+          onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
+        dieBox.replaceChildren(v.cavityUnreadable ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
+          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }), unread || '');
       }
       drawDie();
       box.append(field('Model', sel), dieBox);
@@ -1558,27 +1742,34 @@
           break;
         }
         case 'Rejection': {
-          const cats = { GDC: ['WarmUp', 'Casting'], MC: ['MR', 'Setting', 'CRAM'], PT: ['CRAM'], FI: ['CRAM'] }[station.stage] || [];
+          const cats = catsAt(station.stage);
+          const pts = pointsAt(station.stage);
           // R58 (Astra R57 H3): a rebook asks for the category when the target books several and the old one is not among them
           if (v.category && !cats.includes(v.category)) v.category = null;
-          if (!v.category && (!opts.rebook || cats.length === 1)) v.category = cats[0];
+          // R59 revised (plant rule, 7 Dec): after a durable save every choice is made again; nothing is pre-chosen where there is a choice
+          if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (station.stage === 'PT' || station.stage === 'FI') {
             fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
             fields.append(radios('Casting shift', 'castingShift', S.cal.shifts.map(x => ({ value: x.shiftCode, label: T('Shift {0}', x.shiftCode) })), v.castingShift, x => { v.castingShift = x; }));
-          } else fields.append(machinePick());
-          if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c) })), v.category, x => { v.category = x; v.defect = null; draw(); }));
+          } else if (!noMachineStage(station.stage)) fields.append(machinePick());
+          // R59: where a station has two booking points (machining: 3A MR and setting, 3B CRAM) each category names its point
+          if (pts.length === 1) fields.append(el('p', { class: 'note', text: pointLabel(pts[0].code) }));
+          if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c), small: pts.length > 1 && pointFor(station.stage, c) ? pointLabel(pointFor(station.stage, c).code) : null })), v.category, x => { v.category = x; v.defect = null; draw(); }));
           if (['Casting', 'MR', 'CRAM'].includes(v.category)) fields.append(defectPick(opts2.filter(o => o.category === v.category)));
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
-          else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting rejects have no defect name. They count once, in CR (casting rejection).' }));
-          fields.append(field('Quantity rejected', num('quantity', v.quantity, 1)));
-          fields.append(modelPick(['WarmUp', 'Casting', 'CRAM'].includes(v.category)));
+          else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting usage has no defect name. It is an operational count: it adds 0 to MR, CR and total rejection.' }));
+          // R59 revised: one punch is one wheel (10 wheels = 10 punches); machine-setting usage keeps a count
+          if (oneWheel() && v.category !== 'Setting') { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
+          else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
+          fields.append(modelPick(dieCats().includes(v.category)));
           break;
         }
         case 'Rework': {
           const ops = opts2.filter(o => o.category === 'ReworkOperation');
+          if (ops.some(o => isGroup(o.stage))) { drawMatrix(ops); break; }
           const stages = [...new Set(ops.map(o => o.stage))];
-          if (!v.reworkStage) v.reworkStage = stages[0];
+          if (!v.reworkStage && (stages.length === 1 || !opts.saved)) v.reworkStage = stages[0];
           fields.append(radios('Stage where the rework was done', 'reworkStage', stages.map(s => ({ value: s, label: reworkStageLabel(s) })), v.reworkStage, x => { v.reworkStage = x; v.reworkOperation = null; v.defect = null; draw(); }));
           const here = ops.filter(o => o.stage === v.reworkStage);
           if (!here.some(o => o.operation === v.reworkOperation)) v.reworkOperation = here.length ? here[0].operation : null;
@@ -1594,6 +1785,8 @@
           fields.append(field('Wheel number', el('input', { name: 'wheelId', value: v.wheelId || '', autocapitalize: 'characters', spellcheck: false, oninput: e => { v.wheelId = e.target.value; } })));
           fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
           fields.append(radios('Result', 'leakResult', [{ value: 'Pass', label: 'Pass' }, { value: 'Fail', label: 'Fail' }], v.leakResult, x => { v.leakResult = x; }));
+          // R59 revised (plant rule, 7 Dec): a leak-test reject is never retested; the server refuses a test of a wheel that already failed
+          if (S.ctx && S.ctx.leakNoRetest) fields.append(el('p', { class: 'note', id: 'leakNoRetest', text: 'A wheel that fails is never tested again: keep it aside as a reject.' }));
           break;
         }
         case 'Transfer': {
@@ -1621,6 +1814,34 @@
       if (opts.rebook) fields.append(field('Note (optional)', el('textarea', { name: 'note', maxLength: 500, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.correct) fields.append(field('What did you change? (optional)', el('input', { name: 'note', maxLength: 200, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
+    }
+    /** R59: the rework matrix. Booking point → operation → phenomenon → number of operations; where it was done is separate.
+     *  Option numbers restart in each rework group and in each operation, as on the plant's matrix. Nothing is pre-chosen. */
+    function drawMatrix(ops) {
+      const pts = pointsAt(station.stage).filter(b => ops.some(o => o.stage === b.reworkGroup));
+      if (!pts.some(b => b.code === v.bookingPoint)) v.bookingPoint = pts.length === 1 ? pts[0].code : null;
+      if (pts.length > 1) fields.append(radios('Booking point', 'bookingPoint', pts.map(b => ({ value: b.code, label: T('Booking point {0}', b.code), small: tr(b.name) + ' · ' + reworkStageLabel(b.reworkGroup) })), v.bookingPoint,
+        x => { v.bookingPoint = x; v.reworkOperation = null; v.defect = null; draw(); }));
+      else if (pts.length === 1) fields.append(el('p', { class: 'note', text: pointLabel(pts[0].code) + ' · ' + reworkStageLabel(pts[0].reworkGroup) }));
+      const bp = pts.find(b => b.code === v.bookingPoint);
+      if (!bp) { v.reworkStage = null; fields.append(el('p', { class: 'note warn', text: 'Choose the booking point.' })); }
+      else {
+        v.reworkStage = bp.reworkGroup;
+        const here = ops.filter(o => o.stage === bp.reworkGroup);
+        if (!here.some(o => o.operation === v.reworkOperation)) { v.reworkOperation = null; v.defect = null; }
+        fields.append(radios('Rework operation', 'reworkOperation', here.map(o => ({ value: o.operation, label: numbered(o) })), v.reworkOperation, x => { v.reworkOperation = x; v.defect = null; draw(); }));
+        if (v.reworkOperation) {
+          const phen = opts2.filter(o => o.category === 'ReworkCause' && o.stage === bp.reworkGroup && o.operation === v.reworkOperation);
+          if (!phen.some(o => o.name === v.defect)) v.defect = null;
+          fields.append(el('fieldset', {}, el('legend', { text: T('Phenomenon ({0} for {1})', phen.length, opName(bp.reworkGroup, v.reworkOperation)) }),
+            el('div', { class: 'choices defects' }, phen.map(o => el('label', { class: 'choice' },
+              el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: numbered(o) }))))));
+        }
+      }
+      fields.append(field('Number of operations', num('operations', v.operations ?? 1, 1), 'Rework is counted in operations: one wheel welded twice is 2.'));
+      const locs = ['', 'GDC', 'PO', 'HT', 'MC', 'PT', 'FI', 'RCM', 'STORE'];
+      fields.append(field('Where it was done (optional)', el('select', { name: 'workLocation', onchange: e => { v.workLocation = e.target.value || null; } },
+        locs.map(l => el('option', { value: l, text: l ? stageLabel(l) : tr('Same as the booking point'), selected: (v.workLocation || '') === l })))));
     }
     function currentOption() {
       if (kind === 'Rejection' && v.defect) return opts2.find(o => o.category === v.category && o.name === v.defect);
@@ -1726,10 +1947,14 @@
       case 'Production': put('produced', v.produced); if (v.produced !== 0) { put('modelId', v.modelId); put('dieId', v.dieId); if (v.noRejectsConfirmed) p.noRejectsConfirmed = true; } break;
       case 'Rejection':
         put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
-        put('modelId', v.modelId); if (['WarmUp', 'Casting', 'CRAM'].includes(v.category)) put('dieId', v.dieId);
+        put('modelId', v.modelId);
+        if (dieCats().includes(v.category)) { if (v.cavityUnreadable) p.cavityUnreadable = true; else put('dieId', v.dieId); }
         put('castingDate', v.castingDate); put('castingShift', v.castingShift);
         break;
-      case 'Rework': put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1); delete p.machineId; break;
+      case 'Rework':
+        put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1);
+        if (isGroup(v.reworkStage)) { put('bookingPoint', v.bookingPoint); put('workLocation', v.workLocation); }
+        delete p.machineId; break;
       case 'LeakTest': put('wheelId', (v.wheelId || '').trim().toUpperCase()); put('castingDate', v.castingDate); put('leakResult', v.leakResult); break;
       case 'Transfer': put('direction', v.direction); put('fromLocation', v.fromLocation); put('toLocation', v.toLocation); put('quantity', v.quantity); delete p.machineId; break;
       case 'WipCount': put('wipLocation', v.wipLocation); put('wipBoundary', v.wipBoundary); put('countedQuantity', v.countedQuantity); delete p.machineId; break;
@@ -1740,13 +1965,20 @@
   /** The same checks the server makes, in the same words, so the operator sees them before saving. */
   function check(kind, p, station, machines, keepMachine) {
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
-    const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !ptFi;
+    const noMach = kind === 'Rejection' && noMachineStage(station.stage);
+    const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
     if (needMachine && !p.machineId) return 'Choose the machine.';
-    if (ptFi) { if (!keepMachine) delete p.machineId; if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
+    if (noMach && !keepMachine) delete p.machineId;
+    if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
+      // R59: the booking point follows from the station's stage and the category (the server checks the same rule)
+      const bp = pointFor(station.stage, p.category);
+      if (bp) p.bookingPoint = bp.code;
     }
+    // R59: the catalogue version this screen's lists came from (a choice retired since is named on Save, never rewritten)
+    if ((kind === 'Rejection' || kind === 'Rework') && catVersion(station.code)) p.catalogueVersion = catVersion(station.code);
     switch (kind) {
       case 'Production':
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
@@ -1758,9 +1990,18 @@
         if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
         if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
         if (!p.modelId) return 'Choose the model.';
-        if (['WarmUp', 'Casting', 'CRAM'].includes(p.category) && !p.dieId) return 'Choose the die that cast the wheel.';
+        if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
+        if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
+        // R59 revised: MR and CRAM need the cavity; an unreadable one stays here as a draft for Quality (exception rule: plant decision)
+        if (cavityStrict(p.category) && p.cavityUnreadable) return 'The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).';
         break;
-      case 'Rework': if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
+      case 'Rework':
+        if (isGroup(p.reworkStage) || (S.catalogue[station.code] || []).some(o => isGroup(o.stage))) {
+          if (!p.bookingPoint || !isGroup(p.reworkStage)) return 'Choose the booking point.';
+          if (!p.reworkOperation) return 'Choose the rework operation.';
+          if (!p.defect) return 'Choose the phenomenon (what was reworked).';
+        }
+        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
       case 'LeakTest': if (!p.wheelId) return 'Enter the wheel number.'; if (!p.castingDate) return "Enter the wheel's casting date."; if (!p.leakResult) return 'Choose Pass or Fail.'; break;
       case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; break;
       case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; break;
@@ -2077,8 +2318,8 @@
   const isPlantQm = () => S.ctx.registerRole === 'PlantQualityManager';
 
   const tabItems = () => isReviewer()
-    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ...(isPlantQm() ? [['sheets', 'Sheets']] : [])]
-    : S.ctx.registerRole === 'Management' ? [['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']] : [];
+    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets']] : [])]
+    : S.ctx.registerRole === 'Management' ? [['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ['sheets', 'Sheets']] : [];
   /** B4: a screen named in the address (#view=…, the dashboard's register tabs), if this role has it; otherwise none. */
   function hashView() {
     const v = new URLSearchParams(location.hash.slice(1)).get('view');
@@ -2115,8 +2356,62 @@
       } else if (view === 'morning') await renderMorning(body);
       else if (view === 'period') await renderPeriod(body);
       else if (view === 'sheets') await renderSheets(body);
+      else if (view === 'rejsheets') await renderRejectionSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
+  }
+
+  /** R59: the six revised rejection sheets, the rework report and the bridge, from APPROVED bookings. Detail rows come first; each
+   *  figure shows its bookings beside it. "Complete" only when nothing in the range still waits; otherwise every unresolved item is
+   *  named; a source that could not be read says "unavailable". Operations are never shown as wheels. */
+  async function renderRejectionSheets(body) {
+    const q = S.q;
+    if (!q.sFrom) q.sFrom = q.date;
+    if (!q.sTo) q.sTo = q.date;
+    const f = (label, input) => { input.id = nid('s'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
+    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; if (q.sTo < q.sFrom) q.sTo = q.sFrom; go('rejsheets'); } } });
+    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; if (q.sFrom > q.sTo) q.sFrom = q.sTo; go('rejsheets'); } } });
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rejection sheets' }), el('div', { class: 'filters' }, f('From', from), f('To', to)),
+      el('p', { class: 'muted', text: 'The six booking points laid out as the plant\'s revised sheets, from approved bookings. Each figure shows the bookings it comes from.' })));
+    const sess = S.session, v0 = S.visit;
+    const r = await call(`/api/register/sheets/views?from=${q.sFrom}&to=${q.sTo}`);
+    if (S.session !== sess || S.visit !== v0 || S.view !== 'rejsheets') return;
+    const cell = c => c && c.qty ? T('{0} ({1})', fmtN(c.qty), fmtN(c.bookings)) : '–';
+    const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'], unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shStatus' }, el('h2', { id: 'shStatus', text: 'Status' }),
+      el('p', { class: 'note ' + state[0], role: 'status', text: tr(state[1]) + (r.synthetic ? ' ' + tr('Synthetic data (not plant figures).') : '') }),
+      r.unresolved.length ? el('ul', {}, r.unresolved.map(u => { return el('li', { text: tr(u) }); })) : ''));
+    if (r.status === 'unavailable') return;
+    for (const v of r.views) {
+      const cols = v.columns.filter(c => v.totalRow.cells[c] && v.totalRow.cells[c].qty > 0);
+      const shown = cols.length ? cols : [];
+      const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown, 'Total'];
+      const row = (x, th) => el('tr', {}, el(th ? 'th' : 'td', { scope: th ? 'row' : null, text: x.model }), el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
+        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: cell(x.total) }));
+      body.append(el('section', { class: 'card', 'aria-labelledby': 'sh' + v.point.replace(/\W/g, '') },
+        el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
+        el('p', { class: 'hint', text: tr(v.totalRule) + (v.castingDayShift ? ' · ' + tr('No machine; the casting day and shift are recorded.') : '') }),
+        v.rows.length ? el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('caption', { text: T('{0}: wheels (bookings)', tr(v.name)) }),
+          el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { scope: 'col', class: i >= 2 ? 'num' : null, text: tr(h) })))),   // figures and their headings both right-aligned
+          el('tbody', {}, v.rows.map(x => row(x, false)), row({ ...v.totalRow, model: tr('Total'), cavity: '' }, true))))
+          : el('p', { class: 'muted', text: 'No approved bookings in this range.' })));
+    }
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shRw' }, el('h2', { id: 'shRw', text: 'Rework report (operations)' }),
+      el('p', { class: 'hint', text: 'Rework is counted in operations, not wheels: no unique-wheel or first-pass-yield figure is drawn from it.' }),
+      r.rework.length ? el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+        el('thead', {}, el('tr', {}, ['Group', 'Point', 'Operation', 'Phenomenon', 'Operations', 'Bookings', 'DPR column'].map((h, i) => el('th', { scope: 'col', class: i === 4 || i === 5 ? 'num' : null, text: tr(h) })))),
+        el('tbody', {}, r.rework.map(x => el('tr', {}, el('td', { text: tr(x.groupName) }), el('td', { text: x.bookingPoint || '–' }), el('td', { text: (x.optionNo ? x.optionNo + '. ' : '') + x.operationName }),
+          el('td', { text: (x.phenomenonNo ? x.phenomenonNo + '. ' : '') + (x.phenomenon || '–') }), el('td', { class: 'num', text: fmtN(x.operations) }), el('td', { class: 'num', text: fmtN(x.bookings) }),
+          el('td', { class: x.dpr === 'unmapped' ? 'warn' : null, text: x.dpr === 'unmapped' ? tr('unmapped') : x.dpr }))))))
+        : el('p', { class: 'muted', text: 'No approved rework in this range.' })));
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shBr' }, el('h2', { id: 'shBr', text: 'Bridge: sheet total → register → DPR' }),
+      el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Agrees'].map((h, i) => el('th', { scope: 'col', class: [2, 4, 6].includes(i) ? 'num' : null, text: tr(h) })))),
+        el('tbody', {}, r.bridge.map(b => el('tr', {}, el('th', { scope: 'row', text: tr(b.measure) }), el('td', { text: tr(b.printed) }), el('td', { class: 'num', text: fmtN(b.printedQty) }),
+          el('td', { text: tr(b.headline) }), el('td', { class: 'num', text: fmtN(b.headlineQty) }), el('td', { text: tr(b.dprMeasure) }), el('td', { class: 'num', text: b.dprQty === null ? '–' : fmtN(b.dprQty) }),
+          el('td', { text: b.agrees ? tr('Yes') : tr('No') }))))),
+      el('ul', { class: 'hint' }, r.bridge.filter(b => b.note).map(b => el('li', { text: `${tr(b.measure)}: ${tr(b.note)}` })))),
+      r.notes.length ? el('ul', {}, r.notes.map(n => el('li', { text: n }))) : ''));
   }
 
   function qmShiftBanner() {
@@ -2172,6 +2467,11 @@
   // (verify), what happened to the wheel (the entry itself), and sign-off (approve). Every entry is decided on its own; the summary
   // groups bookings of one day, shift, model and defect so a reviewer sees ten bookings as one line and opens it to decide each.
   const twoLevel = () => !!S.ctx && (S.ctx.approvalLevels || 1) >= 2;
+  /** R59 revised (plant rules, 7 Dec): an ordinary rejection punch is one wheel (setting usage keeps its count); MR and CRAM need the
+   *  die (cavity). Both follow the server's context (the plant workflow), so the screen never offers what the server would refuse. */
+  const oneWheel = () => !!(S.ctx && S.ctx.oneWheelPerPunch);
+  const dieCats = () => (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
+  const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
   const modelLabel = id => id ? ((modelOf(id) || {}).modelName || String(id)) : '–';
@@ -2191,15 +2491,25 @@
     // each following on from the last booking of the page before (time and number), so every booking of the range is reachable
     const rShift = el('select', { onchange: e => { q.rShift = e.target.value || null; q.rOpen = null; q.rPages = null; go('review'); } },
       el('option', { value: '', text: 'All shifts' }), ((S.cal && S.cal.shifts) || []).map(s => el('option', { value: s.shiftCode, text: T('Shift {0}', s.shiftCode), selected: s.shiftCode === q.rShift })));
+    // R59: a Section Incharge verifies one review group (GDC+PO, MR+CRAM, PT+FI); the server narrows the list to its stations
+    const groupsCfg = layoutOf().reviewGroups || [];
+    if (q.rGroup && !groupsCfg.some(g => g.code === q.rGroup)) q.rGroup = null;
+    const rGroup = el('select', { onchange: e => { q.rGroup = e.target.value || null; q.rOpen = null; q.rPages = null; go('review'); } },
+      el('option', { value: '', text: 'All review groups' }), groupsCfg.map(g => el('option', { value: g.code, text: `${g.code} · ${tr(g.name)}`, selected: g.code === q.rGroup })));
     const rPages = q.rPages || (q.rPages = [{}]);
     const rCur = rPages[rPages.length - 1];
-    // R58 (Astra R57 M5): a later page sends when the first page was read; the server counts the bookings that entered the queue behind
-    // the cursor since then (a returned booking corrected goes back to its old place, which forward pages never show again)
+    // R58 (Astra R57 M5): a later page asks for the bookings that entered the queue behind its cursor after the first page was read
+    // (a returned booking corrected goes back to its old place, which forward pages never show again).
+    // R59 (Astra R58): decided by COMMIT, not by the clock: the first page keeps the server's commit watermark (taken before it was
+    // read); a later page sends it, and the server lists the bookings at or before the cursor that changed at or after it. Those this
+    // screen already showed at the same version are left out (a booking committed before the read but after the watermark).
     const r = await call(`/api/register/review/summary?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=${q.rStatus}`
-      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (rCur.at ? `&afterAt=${encodeURIComponent(rCur.at)}&afterId=${rCur.id}` : '')
-      + (rCur.at && rPages[0].readAt ? `&since=${encodeURIComponent(rPages[0].readAt)}` : ''));
+      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : '') + (rCur.at ? `&afterAt=${encodeURIComponent(rCur.at)}&afterId=${rCur.id}` : '')
+      + (rCur.at && rPages[0].watermark ? `&fromWatermark=${encodeURIComponent(rPages[0].watermark)}` : ''));
     if (S.view !== 'review') return;
-    if (rPages.length === 1) rPages[0].readAt = r.readAt;
+    if (rPages.length === 1) { rPages[0].watermark = r.watermark || null; rPages[0].readAt = r.readAt; }
+    rCur.seen = Object.fromEntries(r.groups.flatMap(g => g.entries.map(e => [e.submissionId, e.version])));
+    const rBehind = behindNotShown(rPages, r.behind, r.arrivedBehind);
     const models = [...new Set(r.groups.map(g => g.modelId).filter(Boolean))];
     const defects = [...new Set(r.groups.map(g => g.defect))].sort();
     // R56 (Astra R55 M2): a filter left from another date, shop or status that is not among these options is dropped, so the
@@ -2208,16 +2518,16 @@
     if (q.rDefect != null && !defects.includes(q.rDefect)) q.rDefect = null;
     const model = el('select', { onchange: e => { q.rModel = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All models' }), models.map(m => el('option', { value: m, text: modelLabel(m), selected: String(m) === String(q.rModel) })));
     const defect = el('select', { onchange: e => { q.rDefect = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All defects' }), defects.map(d => el('option', { value: d, text: d || '–', selected: d === q.rDefect })));
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), f('Model', model), f('Defect', defect))));
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), groupsCfg.length ? f('Review group', rGroup) : '', f('Model', model), f('Defect', defect))));
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
-    if (isPlantQm()) await amendmentsWaiting(body, r.readAt);
+    if (isPlantQm()) await amendmentsWaiting(body, r.watermark);
     function draw() {
       const groups = r.groups.filter(g => (!q.rModel || String(g.modelId) === String(q.rModel)) && (!q.rDefect || g.defect === q.rDefect));
       const head = { Submitted: 'Bookings to verify', Verified: 'Verified bookings to approve', Returned: 'Bookings returned as wrong entries' }[q.rStatus];
       card.replaceChildren(el('h2', { id: 'rsTitle', text: T('{0} ({1})', tr(head), fmtN(groups.reduce((a, g) => a + g.entries.length, 0))) }),
         el('p', { class: 'muted', text: q.rStatus === 'Submitted'
-          ? 'Check each booking against the wheels. Correct Entry passes it to the HOD for approval; Wrong Entry returns it to the maker with the reason. Each booking is decided on its own.'
+          ? 'Check each booking against the wheels. Correct Entry passes it to the HOD for approval; Wrong Entry returns it to the maker with the reason. A whole row can be marked correct at once: the server checks every booking in it again, and if one has changed nothing is recorded.'
           : q.rStatus === 'Verified' ? 'Each booking here was verified as a correct entry. Approving signs the exact version that was verified. Nobody approves a booking they verified.'
             : 'Returned bookings wait for the maker to correct them; a corrected booking comes back for verification.' }));
       const paged = r.truncated || rPages.length > 1;
@@ -2225,26 +2535,79 @@
         card.append(el('p', { class: 'note warn', role: 'status', text: r.entries ? T('Showing bookings {0}–{1} of {2}, oldest first.', fmtN(r.before + 1), fmtN(r.before + r.entries), fmtN(r.total)) : 'Nothing left on this page: press Previous.' }));
         if (q.rModel || q.rDefect) card.append(el('p', { class: 'hint', text: 'The model and defect filters apply to the page shown. Use Next to see the same model or defect on the next page.' }));
       }
-      if (r.arrivedBehind > 0) card.append(el('div', { class: 'note warn', role: 'status' }, el('span', { text: T('New work arrived on an earlier page ({0}). Refresh from the first page to see it.', fmtN(r.arrivedBehind)) }), ' ',
+      if (rBehind === null) card.append(earlierUnchecked(() => { q.rOpen = null; go('review'); }));
+      else if (rBehind > 0) card.append(el('div', { class: 'note warn', role: 'status' }, el('span', { text: T('New work arrived on an earlier page ({0}). Refresh from the first page to see it.', fmtN(rBehind)) }), ' ',
         el('button', { type: 'button', class: 'btn', text: 'Refresh from the first page', onclick: () => { q.rPages = null; q.rOpen = null; go('review'); } })));
       const pager = el('div', { class: 'row' });
       if (rPages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { rPages.pop(); q.rOpen = null; go('review'); } }));
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
       card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary' },
-        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => el('th', { scope: 'col', class: i === 5 || i === 6 ? 'num' : null, text: c })))),
+        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })))),
         el('tbody', {}, groups.map(g => {
           const open = q.rOpen === g.key;
-          const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.stationCode }),
+          const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || '–' }), el('td', { text: g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
-            el('td', { class: 'num', text: T(g.unit === 'wheels' ? '{0} wheels' : g.unit === 'operations' ? '{0} operations' : '{0} entries', fmtN(g.quantity)) }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
+            el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
-          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 8 }, el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
+          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
           return rows;
         }).flat()))));
       if (pager.childNodes.length) card.append(pager);
     }
     draw();
+  }
+
+  /** R59 revised (plant rule, 7 Dec): Correct Entry (Section Incharge) or approval (HOD) for every booking of an open row at once.
+   *  The ids and versions are frozen when the row is drawn; the server checks each one again and records each booking's own decision,
+   *  all or nothing. Bookings this person made (or verified, for approval) are left out and named. A retry of the same frozen list
+   *  sends the same group number, so a lost answer is never recorded twice. */
+  const groupIds = new Map();
+  function groupBar(g) {
+    if (!twoLevel()) return '';
+    const me = S.session.userId;
+    const verify = q => q.status === 'Submitted', approve = q => q.status === 'Verified' && isPlantQm();
+    const kind = g.entries.some(verify) ? 'Verify' : g.entries.some(approve) ? 'Approve' : null;
+    if (!kind) return '';
+    const fits = e => (kind === 'Verify' ? verify(e) : approve(e)) && e.createdBy !== me && !(kind === 'Approve' && e.verifiedBy === me);
+    const items = g.entries.filter(fits).map(e => ({ submissionId: e.submissionId, version: e.version }));
+    const left = g.entries.length - items.length;
+    const bar = el('div', { class: 'row groupbar' });
+    if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', text: Tn(items.length, kind === 'Verify' ? 'Correct Entry for this booking' : 'Approve this booking', kind === 'Verify' ? 'Correct Entry for all {0} bookings' : 'Approve all {0} bookings'), onclick: () => groupDecide(g, kind, items) }));
+    if (left) bar.append(el('p', { class: 'note', text: Tn(left, '{0} booking in this row is not included (you made or verified it, or it is not waiting for you): decide it below.', '{0} bookings in this row are not included (you made or verified them, or they are not waiting for you): decide them below.') }));
+    return bar;
+  }
+  async function groupDecide(g, decision, items) {
+    const qty = g.entries.filter(e => items.some(i => i.submissionId === e.submissionId)).reduce((a, e) => a + (e.quantity || 0), 0);
+    const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
+    const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
+      body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind)) }),
+        el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
+        el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' })] });
+    if (!ok) return;
+    const sig = decision + '|' + items.map(i => i.submissionId + ':' + i.version).join(',');
+    if (!groupIds.has(sig)) groupIds.set(sig, Outbox.newId());
+    try {
+      await call('/api/register/decisions/group', { method: 'POST', body: { groupId: groupIds.get(sig), decision, items, note: null } });
+      groupIds.delete(sig);
+      toast(decision === 'Verify' ? T('{0} bookings verified as correct entries.', fmtN(items.length)) : T('{0} bookings approved and signed.', fmtN(items.length)));
+    } catch (x) {
+      if (x.status) groupIds.delete(sig);   // answered: a new attempt is a new group; a lost answer keeps the number for the retry
+      toast(x.status ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.' : x.message);
+    }
+    go('review');
+  }
+
+  /** R59: the cavity drill-down of a reject row: each cavity (or "unreadable") with its wheels and bookings. A cavity is never a shift. */
+  function cavityLine(g) {
+    if (g.kind !== 'Rejection') return '';
+    const by = new Map();
+    for (const e of g.entries) {
+      const p = e.payload || {};
+      const c = p.cavityUnreadable ? tr('unreadable') : p.dieId ? (dieCavity(p.modelId, p.dieId) || T('die {0}', p.dieId)) : tr('not recorded');
+      const x = by.get(c) || { q: 0, n: 0 }; x.q += e.quantity; x.n++; by.set(c, x);
+    }
+    return el('p', { class: 'meta', text: T('By cavity: {0}', [...by].map(([c, x]) => T(x.n === 1 ? '{0}: {1} wheels ({2} booking)' : '{0}: {1} wheels ({2} bookings)', c, fmtN(x.q), fmtN(x.n))).join(' · ')) });
   }
 
   function reviewEntryCard(g, e) {
@@ -2261,6 +2624,8 @@
     li.append(el('p', { class: 'meta', text: facts.join(' · ') }));
     if (e.verifierName) li.append(el('p', { class: 'meta', text: T('Verified as a correct entry by {0}', e.verifierName) }));
     if (e.returnReason) li.append(el('p', { class: 'note bad', text: T('Wrong entry: {0}', reasonLabel(e.returnReason)) + (e.returnNote ? ' · ' + e.returnNote : '') }));
+    // R59 revised (plant rule, 7 Dec): the Section Incharge's rework result (who and when), apart from Correct / Wrong Entry
+    if (e.reworkOutcome) li.append(el('p', { class: 'meta outcome', text: T(e.reworkOutcome === 'ReworkPass' ? 'Rework PASS recorded by {0} at {1}' : 'Rework FAIL recorded by {0} at {1}', e.outcomeByName || '–', fmtTime(e.outcomeAt)) }));
     const hist = el('div');
     li.append(hist);
     const row = el('div', { class: 'row' });
@@ -2275,19 +2640,25 @@
         el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => decideOne('Approve') }),
         el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decideOne('Return') }));
     } else if (e.status === 'Verified') li.append(el('p', { class: 'note', text: 'Verified: the HOD approves it.' }));
+    if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
+      el('button', { type: 'button', class: 'btn', text: 'Rework PASS', onclick: () => decideOne('ReworkPass') }),
+      el('button', { type: 'button', class: 'btn', text: 'Rework FAIL', onclick: () => decideOne('ReworkFail') }));
     if (e.versions > 1 || e.status === 'Verified') row.append(el('button', { type: 'button', class: 'btn', text: 'History', onclick: async ev => {
       ev.target.disabled = true;
       try {
         const v = await call(`/api/register/submissions/${e.submissionId}`);
         const s = v.submission;
         hist.replaceChildren(el('ol', { class: 'history' }, s.versions.map(x => el('li', { text: T('Version {0} by {1} at {2}', x.versionNo, personName(x.submittedBy), fmtTime(x.submittedAt)) + (x.note ? ` (“${x.note}”)` : '') })),
-          s.decisions.map(d => el('li', { text: T(d.decision === 'Verify' ? 'Verified by {0} at {1}' : d.decision === 'Approve' ? 'Approved by {0} at {1}' : d.decision === 'Return' ? 'Returned by {0} at {1}' : 'Voided by {0} at {1}', personName(d.decidedBy), fmtTime(d.decidedAt)) + (d.reasonCode ? ' · ' + reasonLabel(d.reasonCode) : '') + (d.note ? ' · ' + d.note : '') }))));
+          s.decisions.map(d => el('li', { text: T(d.decision === 'Verify' ? 'Verified by {0} at {1}' : d.decision === 'Approve' ? 'Approved by {0} at {1}' : d.decision === 'Return' ? 'Returned by {0} at {1}' : d.decision === 'ReworkPass' ? 'Rework PASS recorded by {0} at {1}' : d.decision === 'ReworkFail' ? 'Rework FAIL recorded by {0} at {1}' : 'Voided by {0} at {1}', personName(d.decidedBy), fmtTime(d.decidedAt)) + (d.reasonCode ? ' · ' + reasonLabel(d.reasonCode) : '') + (d.note ? ' · ' + d.note : '') }))));
         if (v.changesFromPrevious && v.changesFromPrevious.length) hist.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
       } catch (x) { toast(x.message); ev.target.disabled = false; }
     } }));
     if (row.childNodes.length) li.append(row);
     return li;
   }
+
+  /** R59 revised: the decisions that set a status, in order (a rework result is recorded beside them, never one of them). */
+  function statusDecisions(s) { return (s.decisions || []).filter(d => d.decision !== 'ReworkPass' && d.decision !== 'ReworkFail'); }
 
   async function reviewDecide(e, decision, g) {
     let values = {};
@@ -2301,6 +2672,13 @@
           el('label', { for: nid2, text: 'Note for the maker (required for Other)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
         validate: v => !v.reason ? 'Choose the reason.' : v.reason === 'Other' && !(v.note || '').trim() ? 'Say what is wrong.' : null });
       if (!values) return;
+    } else if (decision === 'ReworkPass' || decision === 'ReworkFail') {
+      const nid3 = nid('ro');
+      values = await ask({ title: decision === 'ReworkPass' ? 'Record rework PASS' : 'Record rework FAIL', okText: decision === 'ReworkPass' ? 'Record PASS' : 'Record FAIL', okClass: decision === 'ReworkPass' ? 'ok' : 'danger',
+        body: [...signed, el('p', { text: decision === 'ReworkPass' ? 'The reworked wheel passed. This records your name and the time; the booking and its figures do not change.'
+          : 'The reworked wheel failed. The operations stay counted. Book the scrapped wheel as a rejection where it is found, on that date and shift.' }),
+          el('label', { for: nid3, text: 'Note (optional)' }), el('textarea', { id: nid3, name: 'note', maxLength: 500 })] });
+      if (!values) return;
     } else if (decision === 'Approve') {
       values = await ask({ title: T('Approve version {0}?', e.version), okText: 'Approve', okClass: 'ok',
         body: [...signed, el('p', { text: 'Approving records your signature on the exact version that was verified. A posted entry is never edited; a later change needs an amendment.' })] });
@@ -2308,7 +2686,7 @@
     }
     try {
       await call(`/api/register/submissions/${e.submissionId}/decision`, { method: 'POST', body: { version: e.version, decision, note: (values.note || '').trim() || null, duplicateOf: null, reasonCode: values.reason || null } });
-      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : 'Returned to the maker.');
+      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : decision === 'ReworkPass' ? 'Rework PASS recorded.' : decision === 'ReworkFail' ? 'Rework FAIL recorded.' : 'Returned to the maker.');
     } catch (x) { toast(x.message); }
     go('review');
   }
@@ -2317,7 +2695,17 @@
    *  R56 (Astra R55 H4): the server selects them before its limit (amendments=true) and counts them; more than a page shows
    *  "showing N of M" with the next page, so a new amendment is never hidden behind ordinary bookings. */
   const AMEND_PAGE = 200;
-  async function amendmentsWaiting(body, readAt) {
+  /** R59 (Astra R58): how many bookings arrived behind a later page's cursor and were not shown at that version on an earlier page;
+   *  null when that cannot be told (the first page has no watermark, or the server did not list them): the screen says so. */
+  function behindNotShown(pages, behind, count) {
+    if (pages.length < 2) return 0;
+    if (!pages[0].watermark || !Array.isArray(behind)) return null;
+    const shown = b => pages.slice(0, -1).some(p => p.seen && p.seen[b.submissionId] === b.version);
+    return behind.filter(b => !shown(b)).length + Math.max(0, (count || 0) - behind.length);   // past the list's cap: counted as new
+  }
+  const earlierUnchecked = retry => el('div', { class: 'note warn', role: 'status' }, el('span', { text: 'Earlier pages could not be checked for work that arrived after they were read.' }), ' ',
+    el('button', { type: 'button', class: 'btn', text: 'Retry', onclick: retry }));
+  async function amendmentsWaiting(body, watermark) {
     const q = S.q;
     const base = `shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=Submitted&amendments=true`;
     // R57 (Astra R56 M1): pages follow on from the last entry shown (its time and number), never from a position: an amendment
@@ -2325,17 +2713,20 @@
     const pages = q.aPages || (q.aPages = [{ n: 0 }]);
     const cur = pages[pages.length - 1], skip = cur.n;
     const after = cur.at ? `&afterAt=${encodeURIComponent(cur.at)}&afterId=${cur.id}` : '';
-    if (pages.length === 1) pages[0].readAt = readAt;
-    // R58 (Astra R57 M5): on a later page, the amendments that entered the queue behind the cursor since the first page was read
-    const behindQ = cur.at && pages[0].readAt ? call(`/api/register/submissions/counts?${base}&order=oldest&enteredSince=${encodeURIComponent(pages[0].readAt)}&upToAt=${encodeURIComponent(cur.at)}&upToId=${cur.id}`).catch(() => []) : Promise.resolve([]);
-    const [list, counts, behindC] = await Promise.all([call(`/api/register/submissions?${base}&order=oldest&limit=${AMEND_PAGE}${after}`), call(`/api/register/submissions/counts?${base}`), behindQ]);
+    // R59 (Astra R58): the watermark the summary took before ITS first read (so before this list's first read too) is kept with the
+    // first page; a later page lists what changed behind its cursor at or after it. A failed check is shown, never read as "nothing".
+    if (pages.length === 1) pages[0].watermark = watermark || null;
+    const behindQ = cur.at && pages[0].watermark ? call(`/api/register/submissions/behind?${base}&order=oldest&changedFrom=${encodeURIComponent(pages[0].watermark)}&upToAt=${encodeURIComponent(cur.at)}&upToId=${cur.id}`).catch(() => null) : Promise.resolve(cur.at ? null : []);
+    const [list, counts, behindL] = await Promise.all([call(`/api/register/submissions?${base}&order=oldest&limit=${AMEND_PAGE}${after}`), call(`/api/register/submissions/counts?${base}`), behindQ]);
     if (S.view !== 'review') return;
-    const behind = behindC.reduce((a, c) => a + c.count, 0);
+    cur.seen = Object.fromEntries(list.map(v => [v.submission.submissionId, v.submission.currentVersion]));
+    const behind = behindNotShown(pages, behindL, behindL ? behindL.length : 0);
     const total = counts.reduce((a, c) => a + c.count, 0);
     if (!total) return;
     const sec = el('section', { class: 'card', 'aria-labelledby': 'amTitle' }, el('h2', { id: 'amTitle', text: T('Amendments and reversals to approve ({0})', fmtN(total)) }));
     if (total > list.length || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: list.length ? T('Showing {0}–{1} of {2}, oldest first.', fmtN(Math.min(skip + 1, total)), fmtN(Math.min(skip + list.length, total)), fmtN(total)) : 'Nothing left on this page: press Previous.' }));
-    if (behind > 0) sec.append(el('div', { class: 'note warn', role: 'status' }, el('span', { text: T('New work arrived on an earlier page ({0}). Refresh from the first page to see it.', fmtN(behind)) }), ' ',
+    if (behind === null) sec.append(earlierUnchecked(() => go('review')));
+    else if (behind > 0) sec.append(el('div', { class: 'note warn', role: 'status' }, el('span', { text: T('New work arrived on an earlier page ({0}). Refresh from the first page to see it.', fmtN(behind)) }), ' ',
       el('button', { type: 'button', class: 'btn', text: 'Refresh from the first page', onclick: () => { q.aPages = null; go('review'); } })));
     sec.append(el('ul', { class: 'list' }, list.map(v => reviewCard(v, 'review'))));
     const pager = el('div', { class: 'row' });
@@ -2367,14 +2758,17 @@
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));
   }
 
-  /** R55: the three figures management reads first (wheels rejected and signed off, wheels still awaiting sign-off, rework operations). */
+  /** R55: the three figures management reads first. R59 revised (plant rules): approved total rejection in wheels (Warm-Up included
+   *  once, setting usage adds 0), approved total rework in operations (RCM included once), and pending entries as a count of bookings
+   *  split into to verify, to approve and adjustments. */
   function managementFigures(f) {
     if (!f) return null;
     const k = (n, label, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: label }));
+    const pending = (f.awaitingVerification || 0) + (f.awaitingApproval || 0) + (f.adjustmentsAwaitingApproval || 0);
     return el('section', { class: 'card', 'aria-labelledby': 'mfTitle' }, el('h2', { id: 'mfTitle', text: 'The three figures' }),
-      el('div', { class: 'kpis' }, k(f.rejectedApproved, 'Rejected wheels, approved'), k(f.rejectedAwaitingSignOff, 'Rejected wheels awaiting sign-off'), k(f.reworkOperationsApproved, 'Rework operations, approved')),
-      el('p', { class: 'muted', text: T('Warm-up {0} and setting {1} wheels are counted apart. RCM operations (GDC rework): {2}. Waiting: {3} to verify, {4} to approve, {5} returned.',
-        fmtN(f.warmUpApproved), fmtN(f.settingApproved), fmtN(f.rcmOperationsApproved), fmtN(f.awaitingVerification), fmtN(f.awaitingApproval), fmtN(f.returned)) }),
+      el('div', { class: 'kpis' }, k(f.rejectedApproved, 'Total rejection, approved (wheels)'), k(f.reworkOperationsApproved, 'Total rework, approved (operations)'), k(pending, 'Entries pending (bookings)')),
+      el('p', { class: 'muted', text: T('Of which Warm-Up: {0} wheels. Of which RCM: {1} operations. Machine setting usage: {2} wheels (adds 0). Pending entries: {3} to verify, {4} to approve, {5} adjustments; {6} returned.',
+        fmtN(f.warmUpApproved), fmtN(f.rcmOperationsApproved), fmtN(f.settingApproved), fmtN(f.awaitingVerification), fmtN(f.awaitingApproval), fmtN(f.adjustmentsAwaitingApproval || 0), fmtN(f.returned)) }),
       // R56 (Astra R55 H3): an amendment or reversal changes the approved figure only once the HOD approves it
       f.adjustmentsAwaitingApproval ? el('p', { class: 'note warn', role: 'status', text: T(f.adjustmentsAwaitingApproval === 1 ? '{0} amendment or reversal awaits HOD approval; the approved figure changes when it is approved.' : '{0} amendments or reversals await HOD approval; the approved figure changes when they are approved.', fmtN(f.adjustmentsAwaitingApproval)) }) : null);
   }
@@ -2389,7 +2783,7 @@
       : T('{0} · punched by {1} at {2}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt)) }));
     if (s.amendsSubmissionId) li.append(el('p', { class: 'note warn', text: T(s.isReversal ? 'Reverses a posted entry. Reason: {0}. The plant QM approves it.' : 'Amends a posted entry. Reason: {0}. The plant QM approves it.', s.reason || '–') }));
     if (view0.changesFromPrevious && view0.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', view0.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ') + (cur.note ? ` (“${cur.note}”)` : '')) }));
-    const last = s.decisions[s.decisions.length - 1];
+    const last = statusDecisions(s).pop();
     if (last && (s.status !== 'Submitted')) li.append(el('p', { class: 'meta', text: T(last.decision === 'Approve' ? 'Approved by {0} at {1}' : last.decision === 'Return' ? 'Returned by {0} at {1}' : last.decision === 'Verify' ? 'Verified by {0} at {1}' : 'Voided by {0} at {1}', personName(last.decidedBy), fmtTime(last.decidedAt)) + (last.reasonCode ? ' · ' + reasonLabel(last.reasonCode) : '') + (last.note ? ' · ' + last.note : '') }));
     const row = el('div', { class: 'row' });
     const me = S.session.userId;
@@ -2576,6 +2970,17 @@
     }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
     body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates)));
+    // R59 revised: the plant's S1/S2 shifts; old A/B/C bookings by the agreed mapping, the rest in "Unresolved" (never split)
+    try {
+      const m = await call(`/api/register/reports/shift-map?from=${q.from}&to=${q.to}`);
+      if (S.view === 'period' && m.byReported.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Shifts reported as S1 / S2' }),
+        el('p', { class: 'muted', text: 'Approved figures. Old A/B/C bookings keep their shift; they are reported by the agreed mapping. A shift with no agreed mapping is shown as Unresolved, never split.' }),
+        el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Reported shift', 'Wheels rejected', 'Rework operations', 'Bookings'].map((c, i) => el('th', { scope: 'col', class: i ? 'num' : null, text: c })))),
+          el('tbody', {}, m.byReported.map(t => el('tr', {}, el('th', { scope: 'row', text: t.shift === 'Unresolved' ? tr('Unresolved') : t.shift }),
+            el('td', { class: 'num', text: fmtN(t.wheels) }), el('td', { class: 'num', text: fmtN(t.operations) }), el('td', { class: 'num', text: fmtN(t.bookings) })))))),
+        el('p', { class: 'note' + (m.balanced ? '' : ' bad'), text: m.balanced ? 'The reported totals equal the booked totals.' : 'The reported totals do not equal the booked totals: report this.' }),
+        ...m.notes.map(n => el('p', { class: 'note warn', text: n }))));
+    } catch { /* the period figures above stand on their own */ }
     if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
     if (r.dies.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Dies: casting-origin rejects against wheels cast' }),
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),

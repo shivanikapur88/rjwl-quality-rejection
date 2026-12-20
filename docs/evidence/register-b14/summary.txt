@@ -58,19 +58,19 @@ PASS  operator: the machining shift is handed over once every entry reached the 
 PASS  reviewer: the twelve machining-shop entries of day 1 are approved
 PASS  reviewer: day 1 shift A in the machining shop is Closed
 PASS  reviewer: the five day-2 entries are approved (the day-2 shifts stay open)
-PASS  management: read only — only the Morning and Period views, no review or close
-PASS  morning (day 1): overall 7 ÷ 100 = 7.00%
-PASS  morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)
+PASS  management: read only — Morning, Period, the booking-point sheets (R59) and Sheets; no review or close
+PASS  morning (day 1): overall 6 ÷ 100 = 6.00%
+PASS  morning (day 1): CR 3 ÷ 100 = 3.00% (2 warm-up + 1 casting; setting adds 0)
 PASS  morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%
 PASS  morning (day 1): above the 5% target is said in words
 PASS  morning (day 1): leakage by casting date and rework in operations are shown
 PASS  layout: 17_morning fits the phone 390×844 without sideways scrolling
 PASS  axe: morning screen has no serious or critical WCAG 2.1 AA violation
-PASS  period (day 1–2): overall 8 ÷ 100 = 8.00%
+PASS  period (day 1–2): overall 7 ÷ 100 = 7.00%
 PASS  period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional
 PASS  layout: 18_period fits the phone 390×844 without sideways scrolling
 PASS  axe: period report has no serious or critical WCAG 2.1 AA violation
-PASS  server: the period API gives 8 rejects ÷ 100 = 8.00 % overall
+PASS  server: the period API gives 7 rejects ÷ 100 = 7.00 % overall
 PASS  Hindi: the operator screen switches to Hindi (lang="hi") and keeps the session
 PASS  layout: 19_operator_shift_hindi fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  layout: 19_operator_shift_hindi fits the phone 390×844 without sideways scrolling
