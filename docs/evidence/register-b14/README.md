@@ -1,5 +1,48 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R64 check (9 Dec 2026): Astra's review of R63
+
+Astra found R63 fit for the isolated synthetic rehearsal (to include an interrupted current group, one complete pre-db/23 group and one incomplete historical group) and for a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R64", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section I.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. `screenshots/r61/` comes from `r61_usage_screens.js` against the real API with the synthetic rows of `tools/register/e2e/r61_usage_rows.sql`. `screenshots/r64/` comes from `r64_workflow.js` with `R64_SHOTS` set (mocked server): a pending group kept with the reconcile words after the retry's `group_reconcile` (the dark box is the toast carrying the same answer), and the rework PASS/FAIL list showing an amended booking as it stands, a plain one, and one whose amendment cannot be read. The numbers starting `00000000` are the mocked checks' synthetic numbers (used since R58), not the empty number. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds `RegisterR64HistoricalGroupTests`, 8) | **615 pass** |
+| Integration on SQL Server (adds `RegisterR64Tests`, 6, and the db/24 theory `R64_M5_…`, 3 values; `R61_M8`, `R62_M5`, `R63_H1`, `R63_M3`, `R63_M4` updated) | **212 pass** (second full run; see "Found and fixed") |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens (second run; see "Found and fixed") |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run and alone, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API) | pass: tile, "3 entries", the usage list on its own (same figures as R61–R63) |
+| Mocked screen checks `r60`–`r64_workflow` | 4, 12, 10, 11 and 7 pass (r55–r59 run inside `b14_recovery.js`) |
+| `b14_recovery.js` (now with `r64_workflow`) | pass, 43 lines |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --check`) | 14 files, bundle 21ccc96d27fb163c |
+| Hindi (`i18n_check.js`) | 826 screen sentences and 136 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1279) |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R63 (104 files) | 0 hits: no password; plant terms 0; workbook model terms 0 files and new heading terms 0; brand names none; staff names none. The only tracked workbook is the synthetic defect seed `db/seed/Rejection_Phinomina.xlsx`, unchanged |
+
+### R63 findings: before and after (`r64_before_after.txt`)
+
+| Check | On R63 (`11f1123`) | On this branch |
+|---|---|---|
+| R64 server tests (H1, H2, H4, M3, M4, M6) and the db/24 theory (M5, 3 values) | 9 of 9 fail | pass |
+| R64 unit tests (H1 evidence) | 3 of 8 fail (the other 5 are rules R63 already had) | 8 of 8 pass |
+| R64 screen checks (H2, H3, M1, M2, M4) | 7 of 7 fail | 7 of 7 pass |
+
+### Found and fixed during verification
+
+- **R61_M8 and the H2 rule:** the first full run had 211 of 212. `R61_M8` expected `group_id_reused` when the signer whose earlier decision sits under a reserved number sends a new group with it; under H2 that signer gets `group_reconcile` (nothing decided). The test now expects that, and checks `group_id_reused` for another signer under the same number; the entry stays Submitted in both. The second full run passed 212 of 212.
+- **Walkthrough, one timing failure:** the first full walkthrough had 285 of 286. "B3 H4: after the handover the QM closes the shift" read the page before it showed "Closed" (the page held the QM's handover screen, To review (0)). The check has passed in every earlier round's run, no R64 change touches the shift close, and the same check passed in the second run (286 of 286), whose files are the ones kept here. The walkthrough was not changed.
+- **The note rule:** an ordinary decision's note in the group form is refused in either case (`group …` too); the sentence no longer quotes the word, so its Hindi key is plain text.
+- **Hindi for the three new refusals** (`note_group_form`, `outcome_booking_changed`, `shift_calendar_unavailable`), and the tablet shows `shift_calendar_unavailable` from its code with the shift and date.
+
+### Not covered here, or limits
+
+- The historical rule needs every decision of a group to carry the same complete note and the same decision time. From the first group decision (R59 revised) the server stamped every row of one group request with one time inside one transaction, so decisions under one number with different times came from different requests and answer `reconcile`; the HOD settles them against the review list.
+- The effective rework booking and `group_reconcile` are checked through the API (integration) and in the browser against a mocked server, not in a real-API browser run.
+- No axe check of the two new tablet states (the R63 mocked checks have none either).
+
 ## R63 check (9 Dec 2026): Astra's review of R62
 
 Astra found R62 fit for the rehearsal (to include one historical group) and for a tablet trial on the isolated test instance. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R63", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section H.

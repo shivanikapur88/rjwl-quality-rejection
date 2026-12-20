@@ -66,7 +66,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
     /// reject is never retested), which
     /// the API turns on with two levels. Tests written before them book several wheels in one punch to exercise the review workflow,
     /// so they keep the earlier punch rules (false); the tests of the punch rules pass true; the end-to-end run uses the API default.</param>
-    private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1, bool plantPunch = false, IDictionary<string, string?>? extra = null)
+    private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1, bool plantPunch = false, IDictionary<string, string?>? extra = null, Action<IServiceCollection>? services = null)
     {
         var clock = new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
         var cfg = new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true", ["Register:ApprovalLevels"] = levels.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -74,7 +74,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
             ["Register:LeakNoRetest"] = plantPunch ? "true" : "false" };
         foreach (var (k, v) in extra ?? new Dictionary<string, string?>()) cfg[k] = v;
         var app = F.CreateFactory(cfg)
-            .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); }));
+            .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); services?.Invoke(s); }));
         var admin = ClientFor(app, await F.AdminTokenAsync());
         var opG = await F.CreateUserAsync("QualityInspector", "GDC");
         var opM = await F.CreateUserAsync("QualityInspector", "CNC");

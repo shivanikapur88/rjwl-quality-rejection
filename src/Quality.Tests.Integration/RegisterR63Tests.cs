@@ -12,15 +12,20 @@ public sealed partial class RegisterTests
     private static async Task<Res> Lookup(HttpClient c, Guid id) => await Read(await c.GetAsync($"/api/register/decisions/group/{id}"));
     private static string? Settled(Res r) => r.Body.ValueKind == JsonValueKind.Object && r.Body.TryGetProperty("settled", out var s) ? s.GetString() : null;
 
-    /// <summary>Decisions as they were stored before db/23: the group number only in each decision's note.</summary>
-    private async Task SeedHistoricalAsync(Guid group, int declared, int by, string decision, params Guid[] entries)
+    /// <summary>Decisions as they were stored before db/23: the group number only in each decision's note.
+    /// R64 (Astra R63 H1): one request wrote ONE note and ONE time on every member: so does this seed (one call = one request), with
+    /// the group's own note after the count when given.</summary>
+    private Task SeedHistoricalAsync(Guid group, int declared, int by, string decision, params Guid[] entries) => SeedHistoricalAsync(group, declared, by, decision, null, null, entries);
+    private async Task SeedHistoricalAsync(Guid group, int declared, int by, string decision, string? note, DateTime? at, params Guid[] entries)
     {
+        var when = at ?? DateTime.UtcNow;
         foreach (var e in entries)
             await SqlFixture.Scalar<int>(F.MasterCs, """
                 INSERT INTO qa.RegisterDecisions (SubmissionId, VersionNo, Decision, DecidedBy, DecidedAt, Note)
-                VALUES (@s, 1, @d, @by, SYSUTCDATETIME(), N'Group ' + @g + N' (' + @n + N')');
+                VALUES (@s, 1, @d, @by, @at, N'Group ' + @g + N' (' + @n + N')' + @note);
                 UPDATE qa.RegisterSubmissions SET Status = N'Verified' WHERE SubmissionId = @s; SELECT 1
-                """, ("@s", e), ("@d", decision), ("@by", by), ("@g", group.ToString("N")), ("@n", declared == 1 ? "1 entry" : $"{declared} entries"));
+                """, ("@s", e), ("@d", decision), ("@by", by), ("@g", group.ToString("N")), ("@n", declared == 1 ? "1 entry" : $"{declared} entries"),
+                ("@at", when), ("@note", note is null ? "" : ": " + note));
     }
 
     /// <summary>
@@ -61,7 +66,8 @@ public sealed partial class RegisterTests
         Assert.True(again.Status == HttpStatusCode.OK, again.ToString());
         Assert.True(again.Body.GetProperty("replayed").GetBoolean());
         Assert.Equal(members, again.Body.GetProperty("members").GetString());
-        Assert.Equal("group_id_reused", (await Group(fl.SupA, g, Decisions.Verify, (x, 1))).Code);
+        // R64 (Astra R63 H2): the signer's own decisions are under the number, so anything else is the lookup's reconcile outcome
+        Assert.Equal("group_reconcile", (await Group(fl.SupA, g, Decisions.Verify, (x, 1))).Code);
 
         var unsure = await Settle(fl.SupA, partial);
         Assert.True(unsure.Status == HttpStatusCode.OK, unsure.ToString());
@@ -164,7 +170,8 @@ public sealed partial class RegisterTests
         Assert.True(back.Status == HttpStatusCode.Created, back.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, back.Id, 1, Decisions.Approve)).Status);
         Assert.Contains(r, await Awaiting());
-        var pass = await Decide(fl.SupA, r, 1, Decisions.ReworkPass);
+        // R64 (Astra R63 M4): the result names the amendment in force that the Section Incharge was shown
+        var pass = await Outcome(fl.SupA, r, 1, Decisions.ReworkPass, back.Id);
         Assert.True(pass.Status == HttpStatusCode.OK, pass.ToString());
         // reversed again, last: removed again
         var rev2 = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, new RegisterPayload(), amends: back.Id, reversal: true, reason: "booked twice");

@@ -40,11 +40,12 @@ const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localS
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
 const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve')), members: membersOf(items), outOfScope: false, ...extra });
-const cut = (id, items) => `{"groupId":"${id}","decision":"Approve","items":[{"submissionId":"${items[0].submissionId}","ver`;
+const cut = (id, items, decision = 'Approve') => `{"groupId":"${id}","decision":"${decision}","items":[{"submissionId":"${items[0].submissionId}","ver`;
 const INCOMPLETE = 'The server\'s answer was incomplete, so nothing was settled. The damaged record is kept on this tablet; press Check the damaged group again.';
 const NOT_CONFIRMED = 'The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.';
 const OPEN = 'Nothing is recorded under this group number so far. A request still on its way may yet be recorded. Check again later, or show this to the HOD.';
-const RECONCILE = 'Decisions were recorded under this group number before group records were kept. Check them with the HOD; do not decide these bookings again.';
+// R64 (Astra R63 H2): the same words for the lookup's "reconcile" and a retry's group_reconcile
+const RECONCILE = 'Earlier decisions were found under this group number. This check made no new decision. Reconcile them with the HOD; the group stays on this tablet.';
 /** Clears the toast, runs `act`, and waits until the toast says `text` (a string: exactly; a RegExp: matching). */
 async function toastAfter(page, act, text, what) {
   await page.evaluate(() => { const t = document.getElementById('toast'); t.textContent = ''; });
@@ -126,12 +127,15 @@ async function h2_entries_mismatch_keeps_pending(browser, base) {
 /** H2: a complete recorded answer (in scope with its entries, or out of scope) sets the damaged record aside. */
 async function h2_valid_receipt_clears(browser, base) {
   const a = [summaryEntry(1321, rej('Synthetic Defect A')), summaryEntry(1322, rej('Synthetic Defect A'))], items = itemsOf(a);
-  for (const [n, answer, said] of [
+  for (const [n, answer, said, decision] of [
     [881321, id => recorded(id, items), 'Recorded: this group of 2 bookings had been approved and signed by you. The damaged record was set aside on this tablet.'],
     [881322, id => recorded(id, items, { entries: [], outOfScope: true }), 'This group was recorded. You can no longer see its entries. The damaged record was set aside on this tablet.'],
-    [881323, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.'],
+    // R64 (Astra R63 H3): a Verify receipt settles a damaged record only when its text says Verify, or no longer says a decision
+    // (a Verify receipt for a record that still reads "Approve" is kept: see r64_workflow h3_contradictory_receipts_kept)
+    [881323, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', 'Verify'],
+    [881324, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', null],
   ]) {
-    const id = uuid(n), text = cut(id, items);
+    const id = uuid(n), text = decision === null ? `{"groupId":"${id}","deci` : cut(id, items, decision);
     const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: answer(c.id) }) });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: text } });
     try {

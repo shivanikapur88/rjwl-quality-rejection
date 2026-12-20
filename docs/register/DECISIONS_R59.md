@@ -124,6 +124,22 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | Another HOD's return of a month-end correction needs both the reason and the note, for every reason. A verifier's ordinary return needs the note only for "Other" | `CheckDecisionAsync` (Return) | `Register:MonthEndLockDays` |
 | db/24 and readiness compare the route check with the text SQL Server keeps for it, exactly: a different literal (even one space) is another rule, replaced by db/24 and reported by readiness | `db/24`, `HealthController.RegisterGrantsSql` | – |
 
+## I. R64: Astra's review of R63
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R64"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| Decisions recorded before db/23 under one group number are ONE group only when they came from one request: every one carries exactly the same complete note (the group's own note included) and exactly the same decision time, one signer, one decision, one decision per entry, as many entries as the note names, and no more than the batch limit of the time (200). Anything else is "reconcile" for the HOD | `RegisterService.EstablishesOneGroup`, `HistoricalGroupAsync` | – |
+| An answer rebuilt from decision notes says so (`basis: decision_notes`): no group record exists, and an ordinary note written before R64 in the same form would read the same. From R64 an ordinary decision's note cannot start with "Group" and a group number | `GroupSettleResult.Basis`, `DecideAsync` (`note_group_form`) | – |
+| A retry of a group number under which the signer's own earlier decisions exist, but which is not exactly the group they establish, gets the lookup's outcome: `group_reconcile` (nothing new decided; the tablet keeps the group until the HOD reconciles it), never "reused" | `GroupDecideOnceAsync`, `GroupDecideAsync`; `register.js` | – |
+| A tablet clears a group only on an answer that agrees with everything it can still read (decision, signer, members and versions), whose entries carry that decision at that version; every other answer keeps the group and the Check button | `register.js` (`gpLegible`, `gpAgrees`, `gpRecorded`, `gpAnswer`) | – |
+| One production count per machine, shift and die is judged on the count AS IT STANDS through its whole chain (the last approved row below the original decides, at any depth); a count still pending stands as punched | `ProductionClashAsync` → `InForceAsync` | – |
+| A correction of a pending leak-test amendment is judged as the amendment is: against the booking in force that it amends, with that booking's own history left out | `CorrectionLeakAsync` | `Register:LeakNoRetest` |
+| The rework PASS/FAIL list shows the amendment in force (operations and quantity as they stand) with the original booking's number; a result names the amendment shown and is refused (`outcome_booking_changed`) if another is in force. Approving an amendment of a rework booking and recording its result take the same chain lock | `ListAsync` (`Effective`), `ReworkOutcomeAsync`, `DecideAsync` | – |
+| The only route value is exactly `HodResolution` (case and length): db/24's preflight and check compare it byte for byte | `db/24` (50241, check), readiness | – |
+| A machine is never checked against a fallback shift calendar (the shift table could not be read): the booking is refused `shift_calendar_unavailable` and nothing is recorded; one calendar read serves the check and its window. A PT/FI rejection without a machine needs no hours | `CheckMachineAsync`, `WindowIn` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
