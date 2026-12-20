@@ -211,7 +211,10 @@ public sealed partial class RegisterTests
         var op2c = ClientFor(fl.App, await F.LoginAsync(op2.Username, op2.Password));
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(op2c, "LEAK", D, "B")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        var noMachine = await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest,
+            Leak("SYN-R60-NO-MACHINE", "Pass") with { MachineId = null });
+        Assert.Equal("machine_required", noMachine.Code);
         for (var k = 0; k < 6; k++)
         {
             var wheel = $"SYN-R60-{k:D3}";
@@ -333,5 +336,10 @@ public sealed class RegisterR60SqlTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(2, mine.Total.Quantity);                               // the total agrees with the register: setting adds 0
         var cast = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&machineId={g}"))!;
         Assert.Equal(5, cast.Total.Quantity);                               // CR: the casting defects only
+        // R82 (Fable check M4): a viewer who cannot see the machining shops gets no 30 Nov transfer note for a period on or after
+        // the rule date (there is nothing to transfer); before R82 the hidden sources alone made a transfer with the old wording
+        var (_, su, sp) = await F.CreateUserAsync("Supervisor", "GDC");
+        var gdcView = (await F.Client(await F.LoginAsync(su, sp)).GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}"))!;
+        Assert.Null(gdcView.SettingTransfer);
     }
 }

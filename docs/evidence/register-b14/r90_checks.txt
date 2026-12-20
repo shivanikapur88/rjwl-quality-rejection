@@ -1,0 +1,33 @@
+R90 synthetic review
+Base 7af1d5695de738ceced9e0b49ba2115997681dcd
+Register bundle d4ad50767a688d6f, 14 files
+
+Unit tests passed 676/676.
+Focused SQL Server integration passed 16/16 using R83, R84, R87, R89 and R90 filters.
+The HOLD race produced one winner. Retrying the winner preserved the booking number.
+Unknown, open, mismatched, duplicate and closed tags were refused.
+Two-level approval, candidate lookup and matching closure passed.
+
+Connected synthetic profiles ran on disposable databases using a local runner with isolated names and port.
+Legacy S1/S2 passed 64/64. Strict traceability passed 27/27 with S1 selected.
+The first strict pass used the then-current S2 shift (26/26). Selecting S1 in the rerun exercised the later-shift refusal.
+A strict browser punch reached both decision levels and the approved model appeared in management reporting.
+The final HOLD candidate guard was verified by the focused SQL rerun.
+
+Practice checks passed for stages, operator flow, buttons, Hindi grids, duplicate draft and draft storage.
+The extracted HTML passed the R90 offline browser test with an intercepted local origin.
+Same-day S2 casting was blocked for S1 detection. Correcting 50 to 55 kept one production count and yielded 1.82% for one MR.
+Direct adapter checks refused duplicate production, unresolved and duplicate HOLD use, and release after booking.
+The managed browser blocked direct file navigation (ERR_BLOCKED_BY_ADMINISTRATOR). Check local opening on the receiving device.
+
+Worked shift agreed on 59/59 figures, 63 rollups and 7 S1 values. LibreOffice edit cases passed 19/19.
+17 complete punches, 3 GDC production rows with cavities. Rate 3.06%, accepted 190.
+Independent CRAM-only check held the shift and model MR rates at 1%.
+Staging retained the added cavity and formatted 007. Tests rejected inconsistent totals, unexpected rows, formulas and unsupported formats.
+Hindi coverage passed 1,198 screen sentences and 194 server refusals.
+Package checks passed 35 files, 28 screen images and matching PDF pages, three matching workbook downloads,
+nine management tabs, five stage sections, PDF page bounds, no workbook macros or external links.
+The two unchanged connected examples on pages 12 and 24 were retained.
+
+Scope excludes the full historical integration sweep, full connected walkthrough, physical device acceptance, mutation testing and deployment.
+No production connections or private master data in the kit.

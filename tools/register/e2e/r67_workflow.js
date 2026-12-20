@@ -134,7 +134,7 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
     st.gets.push({ id, auth: route.request().headers().authorization });
     return fulfil(route, echoed(one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } }, readOf(id)));
   });
-  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
@@ -279,7 +279,7 @@ async function h1_reload_same_signer_only(browser, base) {
     await signIn(page, 'si.b', 'Demo SI-2');
     // the address still names the Morning screen; then the review list with the same booking awaiting its result
     await page.getByRole('navigation', { name: 'Register views' }).getByRole('button', { name: 'To verify' }).click();
-    await page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) }).waitFor({ timeout: 4000 });
+    await page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) }).waitFor({ timeout: 4000 });
     assert.equal(await bannerCards(banner).count(), 0, 'never shown to another signer');
     assert.equal(await page.getByText(/^You pressed Rework/).count(), 0);
     assert.ok(Object.keys(await kept(page)).includes(keyOf(42, 1751)), 'still kept for its signer');

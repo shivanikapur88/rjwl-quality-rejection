@@ -282,7 +282,7 @@ async function m2_empty_guid_damaged(browser, base) {
 
 /** M4: the PASS/FAIL list shows a reinstated rework as amended and sends the amendment it was recorded against. */
 async function m4_effective_rework_shown(browser, base) {
-  const booked = { modelId: 1, reworkStage: 'MC', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
+  const booked = { modelId: 1, bookingPoint: '3A', reworkStage: 'G3A', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
   const view = (n, payload, effective) => ({ submission: { submissionId: uuid(n), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
     createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`, amendsSubmissionId: null, isReversal: false,
     versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
@@ -314,14 +314,14 @@ async function m4_effective_rework_shown(browser, base) {
   });
   const listReads = () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length;
   try {
-    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
     await sec.waitFor({ timeout: 4000 });
     const row = hasText => sec.locator('li.entry', { hasText });
     const am = row('Synthetic face fault (amended)');
     await am.waitFor({ timeout: 4000 });
     const amText = await am.innerText();
-    assert.match(amText, /FACE × 2 operations/, 'the amended operation and quantity: ' + amText);
-    assert.doesNotMatch(amText, /BORE|× 1 operation|Synthetic bore fault/, 'not the original booking');
+    assert.match(amText, /FACE × 2 operations/i, 'the amended operation and quantity: ' + amText);
+    assert.doesNotMatch(amText, /BORE|× 1 operation\b|Synthetic bore fault/i, 'not the original booking');
     assert.match(amText, new RegExp(`${mc.code} · `), 'the original booking\'s station');
     await am.getByText(AS_AMENDED(uuid(1461))).waitFor({ timeout: 2000 });
     assert.equal(await row('Synthetic plain fault').getByText(/As amended/).count(), 0, 'a booking as booked has no note');

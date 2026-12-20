@@ -1,0 +1,55 @@
+R111    |    SHOP-FLOOR REVIEW
+Synthetic practice only    •    No installation required
+
+    Sample machines and defect options. No daily assignments.
+    Handover is simulated. Practice totals reset on reload.
+    The PDFs and downloaded workbooks are fixed examples.
+
+1   Extract the folder. Open 01-TRY-IN-BROWSER.html in Chrome or Edge.
+    Use the operator form below the instructions. If local HTML is blocked
+    by your organisation, use the PDF walkthrough or ask IT.
+2   Try the machining line on S1. Record one MR wheel and one setting
+    wheel. Record gross production of 50, including the setting wheel.
+    Open Practice Entries and Machining Calculations. Check 1 / 49 = 2.04%.
+    A setting entry and an MR entry each represent one wheel.
+3   Try a HOLD for a different wheel. Keep it separate. In QM Preview,
+    use the HOLD register to simulate confirmation by the Section Incharge.
+    As maker, use the same tag, model and confirmed cavity when booking.
+    Check the time. A HOLD uses confirmation time. Release without a
+    rejection is prohibited. Practice has no real approval or final close.
+4   Try casting production. Choose cell, machine, model and cavity.
+    Change station. PO uses casting production. PT and FI use machining
+    production. Cavity percentages use casting production for the same
+    model and cavity within the selection. No count means no rate.
+    Try Rework at each station. GDC and machining require a machine.
+    GDC also requires a cell. Select casting date and shift, operation,
+    phenomenon, model and cavity. Review the saved entry. Use screens
+    29–33 to compare the stages. Operations never add to reject totals.
+5   Open Management Report at the top. It uses a separate fixed example.
+    Review the Excel, PDF and 33 screens. In Worked-shift.xlsx edit only
+    existing input rows. The example has 200 gross, 10 including 4 setting,
+    196 actual, 6 MR, 190 after MR and a rate of 3.06%.
+6   Try Hindi, narrow-screen use, Back, Keep draft, Resume, Cancel, Save,
+    correction and Reset. Use invented examples only. Close practice tabs
+    and reset after review. Do not use live information or real masters.
+
+Please confirm
+• For PT and FI, should the example use 200 or 196 as production?
+• Should downstream cavity comparisons match the casting date and shift
+  or production in the selected report period? Please share the formula.
+• How should a reject on an idle day affect the next production day
+  without counting it twice in the month? Does zero complete reporting?
+• Does the HOLD deadline mean 24 hours or the following production day?
+  Can a tag be reused? Who closes the link after approval? How should
+  a confirmed wheel missed before shift end or expiry be handled?
+• Which cell-to-machine combinations apply? Please confirm the historical
+  shift schedule, defect lists, rework operations, and translated labels.
+• Which roles may see each report and which comparison time applies?
+  Please share the revised blank DPR headings through the approved channel.
+
+Practice uses a fixed shift clock for detection. Start and receipt labels
+may display your browser time. A dash in My Shift Progress can mean
+another machine has no count. Review the individual machine rows.
+
+The device clock must be locked by IT. The browser cannot enforce it.
+This package has no connection to the plant. Continue existing sheets and DPR.

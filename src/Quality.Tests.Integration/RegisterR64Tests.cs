@@ -123,7 +123,6 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 9, 3);
         await using var fl = await FloorAsync(D, "R64C", levels: 2);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var root = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, root, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, root, 1, Decisions.Approve)).Status);
@@ -141,6 +140,8 @@ public sealed partial class RegisterTests
         var other = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die2));
         Assert.Equal("production_already_recorded", (await Post(fl.OpG, $"/api/register/submissions/{other}/versions", new CorrectRequest(1, Prod(fl.G1, 10, fl.Model, fl.Die1), "die"))).Code);
         // rebook: a Die1 count punched on shift B, returned as the wrong shift, cannot be rebooked onto shift A
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var onB = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, onB, 1, Decisions.Return, ReturnReasons.WrongDateShift, "this was shift A")).Status);
         Assert.Equal("production_already_recorded", (await Rebook(fl.OpG, onB, 1, "GDC-CAST", D, "A", Prod(fl.G1, 42, fl.Model, fl.Die1), note: "punched on the wrong shift")).Code);
@@ -152,6 +153,8 @@ public sealed partial class RegisterTests
         var rev2 = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, new RegisterPayload(), amends: restore.Id, reversal: true, reason: "counted twice");
         Assert.True(rev2.Status == HttpStatusCode.Created, rev2.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, rev2.Id, 1, Decisions.Approve)).Status);
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1))).Status);
     }
 
@@ -167,7 +170,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 9, 4);
         await using var fl = await FloorAsync(D, "R64D", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
         var root = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R64-WA", "Fail"));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, root, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, root, 1, Decisions.Approve)).Status);

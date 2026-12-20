@@ -1,0 +1,163 @@
+namespace Quality.Core.Register;
+
+public sealed partial record ManagementReport
+{
+    public bool ConfirmedRules { get; private set; }
+    // Apply only to a complete scoped report, after adding exceptions. Preserve historical
+    // inputs and decision history. Never invent a denominator by allocating machine counts.
+    public void ApplyConfirmed(IEnumerable<PostedFact> source, IReadOnlyDictionary<Guid,string> stages,
+        IReadOnlyList<ModelInfo> models, IReadOnlyDictionary<int,string> machines, Func<int,string?> customer)
+    {
+        if (ConfirmedRules) return;
+        ConfirmedRules = true;
+        var facts = source.ToArray();
+        var production = facts.Where(f=>f.Kind==RegisterKinds.Production && f.Payload.ProductionStage==null).ToArray();
+        var casting = production.Where(f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Gdc).ToArray();
+        var machining = production.Where(f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Machining).ToArray();
+        var idleGdc = IdleLookup(casting, true);
+        var idleMc = IdleLookup(machining);
+        // Index before splitting machine shifts across customers, models and cavities.
+        static HashSet<Guid> Conflicts(PostedFact[] rows) => rows.Where(f=>f.Payload.MachineId>0)
+            .GroupBy(f=>(f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
+            .Where(g=>g.Any(f=>f.Payload.Produced==0) && g.Any(f=>f.Payload.Produced>0))
+            .SelectMany(g=>g.Select(f=>f.SubmissionId)).ToHashSet();
+        var castingConflicts=Conflicts(casting);
+        var machiningConflicts=Conflicts(machining);
+        var names = models.ToDictionary(m=>m.Id,m=>m.ModelName);
+        var dies = models.SelectMany(m=>m.Dies).ToDictionary(d=>(d.ModelId,d.Id),d=>d.CavityNo);
+        string Model(RegisterPayload p) => names.GetValueOrDefault(p.ModelId??0,"Unknown");
+        string Machine(RegisterPayload p) => machines.GetValueOrDefault(p.MachineId??0,"Unknown");
+        string Cavity(RegisterPayload p) => Model(p)+" / "+dies.GetValueOrDefault((p.ModelId??0,p.DieId??0),"Unknown");
+        static decimal? Rate(long n,long? d) => d>0 ? Math.Round(100m*n/d.Value,2,MidpointRounding.AwayFromZero) : null;
+        static long Qty(IEnumerable<PostedFact> rows) => rows.Sum(f=>(long)(f.Payload.Quantity??0));
+        var mr = facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category==RejectCategory.MR).ToArray();
+        var setup = facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category==RejectCategory.Setting).ToArray();
+        // Only remove legacy scenario rows in the definitions table. Catalogue
+        // labels are data, even if they happen to match a report heading.
+        var definitions = Section("Calculation definitions");
+        definitions.Rows.RemoveAll(r => r[0] is "Net input" or "Cavity rate" or "Gross input");
+        definitions.Rows.Add(["MC MR","MR excluding setting","Gross less setting or historical net","Check coverage"]);
+        definitions.Rows.Add(["Coverage","Recorded combinations only","Missing is different from zero","Flagged rates are provisional"]);
+        definitions.Rows.Add(["DPR comparison","Internal arithmetic","Selected entries","Not signed DPR acceptance"]);
+        foreach(var item in Section("Executive summary").Breakdown.Where(t=>t.Name=="Data completeness"))
+            foreach(var row in item.Rows.Where(r=>r[0] is "Production basis")) row[1]=InputBasis(machining);
+        var stage=new ManagementTable("Stage performance", ["Stage","Rejects","Production","Setting","Rate %","Coverage"], []);
+        Tables[Tables.FindIndex(t=>t.Name==stage.Name)] = stage;
+
+        var detail=Section("Machine and cavity");
+        detail.Breakdown.RemoveAll(t=>t.Name.Contains(" | "));
+        var summary=Section("Executive summary").Detail("Machining balance","A gross","B incl. setting","C setting","D actual","E actual MR","MR balance","MR %");
+        var net=ProductionRules.Net(machining,setup);
+        long e=Qty(mr), c=Qty(setup);
+        summary.Rows.Add([ProductionRules.Classify(machining.Select(f => f.Payload)) is ProductionRules.Basis.Gross or ProductionRules.Basis.Idle ?
+            machining.Sum(f=>(long)(f.Payload.Produced??0)) : null,e+c,c,net,e,net>=e ? net-e : null,Rate(e,net)]);
+        var status=Section("Executive summary").Detail("Machining coverage","Basis","Coverage","Balance");
+        status.Rows.Add([InputBasis(machining),Coverage(machining.Concat(mr).Concat(setup)),"After setting and MR only"]);
+        var cells=detail.Detail("Casting production","Cell","Machine","Model / cavity","Wheels");
+        foreach(var g in casting.GroupBy(f=>(f.Payload.CastingCell,f.Payload.MachineId,f.Payload.ModelId,f.Payload.DieId)))
+            cells.Rows.Add([g.Key.CastingCell??"Historical",Machine(g.First().Payload),IdleRow(g.First()) ? "Idle machine" : Cavity(g.First().Payload),g.Sum(f => (long?)f.Payload.Produced)]);
+        foreach(var code in new[]{Stages.Gdc,Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
+        {
+            bool mc=code==Stages.Machining, downstream=code is Stages.Final or Stages.PreTreatment;
+            var counts=code is Stages.Gdc or Stages.PostOps ? casting : machining;
+            var rejects=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
+                (mc ? f.Payload.Category==RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category))).ToArray();
+            string basis=downstream?"MC input · basis pending":"Casting";
+            var part=detail.Detail(code+" | Approved counts","Group","Name","Rejects","Production","Rate %","Source","Coverage");
+            foreach(var dimension in new[]{"Stage","Model","Customer","Machine","Cavity"})
+            {
+                bool cavity=dimension=="Cavity";
+                string Key(PostedFact f)
+                {
+                    var p=f.Payload;
+                    return dimension switch {
+                        "Stage"=>code, "Model"=>Model(p), "Machine"=>Machine(p), "Cavity"=>Cavity(p),
+                        _=>p.ModelId is int id ? customer(id)??"Unassigned" : "Unassigned" };
+                }
+                var prod=cavity?casting:counts;
+                bool unmapped=dimension=="Machine" && code is Stages.PostOps or Stages.PreTreatment or Stages.Final;
+                var dimensionalCounts = dimension is "Machine" or "Stage" ? prod : prod.Where(f => !IdleRow(f));
+                var entries=rejects.Concat(unmapped ? [] : dimensionalCounts).Concat(mc && !cavity ? setup : []);
+                // Names need not be unique. A display label must never join two cavity or machine ids.
+                var grouped=entries.GroupBy(f=>(Label:Key(f), Id:dimension switch {
+                    "Machine"=>f.Payload.MachineId, "Model" or "Cavity"=>f.Payload.ModelId, _=>null },
+                    Die: cavity?f.Payload.DieId:null));
+                foreach(var g in grouped.OrderBy(g=>g.Key.Label))
+                {
+                    var made=g.Where(f=>f.Kind==RegisterKinds.Production).ToList();
+                    var lost=Qty(g.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category!=RejectCategory.Setting));
+                    var picked=g.Where(f=>f.Payload.Category==RejectCategory.Setting);
+                    var d=ProductionRules.Net(made,mc && !cavity ? picked : []);
+                    // Resolve by identifier. A real catalogue name can include a placeholder word.
+                    bool known = g.All(f => dimension switch {
+                        "Model" => f.Payload.ModelId is int id && names.ContainsKey(id),
+                        "Cavity" => f.Payload.ModelId is int id && names.ContainsKey(id) &&
+                            f.Payload.DieId is int die && dies.ContainsKey((id,die)),
+                        "Machine" => f.Payload.MachineId is int id && machines.ContainsKey(id),
+                        "Customer" => f.Payload.ModelId is int id && !string.IsNullOrWhiteSpace(customer(id)),
+                        _ => true
+                    });
+                    var rate=unmapped || (!cavity && downstream) || !known ? null : Rate(lost,d);
+                    var check = unmapped ? "Mapping pending" : !cavity && downstream ? "Basis pending" :
+                        !known ? "Mapping pending" : code == Stages.Gdc ? CastingCoverage(g,cavity,idleGdc) :
+                        mc && !cavity ? Coverage(g,idleMc) : d == null ? "Missing production" :
+                        d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
+                        lost > d ? "Check deductions" : cavity ? "Period comparison" : "Recorded";
+                    var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
+                    if (made.Any(f=>conflicts.Contains(f.SubmissionId)))
+                        check = WithConflict(check);
+                    if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:null,rate,check]);
+                    else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Machine link pending":mc?InputBasis(made):basis,check]);
+                }
+            }
+        }
+        // A read-only queue of exceptions from the selected approved facts.
+        // Never infer a downstream machine link, move a posting or allocate it twice.
+        var pending = (Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail).Detail("Output exceptions",
+            "Day","Shift","Stage","Machine","Model / cavity","Category","Quantity","Check","Booking");
+        foreach (var code in new[]{Stages.Gdc,Stages.Machining})
+        {
+            bool gdc = code == Stages.Gdc;
+            var output = gdc ? casting : machining;
+            var idle = gdc ? idleGdc : idleMc;
+            var counts = output.ToLookup(Bucket);
+            var setting = setup.ToLookup(Bucket);
+            (DateOnly,string,int?,int?,string?,int?) Bucket(PostedFact f) =>
+                (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId,
+                    gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
+            foreach (var f in facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
+                (gdc ? RejectCategory.CountsAsRejection(f.Payload.Category) : f.Payload.Category is RejectCategory.MR or RejectCategory.Setting or RejectCategory.CRAM))
+                .OrderBy(f=>f.ProductionDate).ThenBy(f=>f.ShiftCode).ThenBy(f=>f.SubmissionId))
+            {
+                var k = Bucket(f);
+                var made = counts[k];
+                var positive = made.Any(x=>x.Payload.Produced>0);
+                if (positive && (gdc || f.Payload.Category==RejectCategory.Setting || ProductionRules.Net(made,setting[k]) != 0)) continue;
+                var reason = positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
+                pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Machine(f.Payload),
+                    Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,reason,f.SubmissionId.ToString()]);
+            }
+        }
+        definitions.Rows.Add(["Output exceptions","GDC and MC only","Selected shifts","Review only. No allocation."]);
+        definitions.Rows.Add(["Downstream machines","PO uses casting","PT and FI use machining","Machine link pending"]);
+        var trace = facts.Where(f => f.Kind == RegisterKinds.Rework && f.Payload.CastingDate != null).ToList();
+        if (trace.Count > 0)
+        {
+            var table = Section("Recorded rework decisions").Detail("Approved rework by casting",
+                "Point","Operation","Phenomenon","Cell","Machine","Model / cavity","Cast on","Shift","Operations");
+            foreach (var g in trace.GroupBy(f => (f.Payload.BookingPoint, f.Payload.ReworkOperation, f.Payload.Defect,
+                f.Payload.CastingCell, f.Payload.MachineId, f.Payload.ModelId, f.Payload.DieId, f.Payload.CastingDate, f.Payload.CastingShift)))
+            {
+                var p = g.First().Payload;
+                table.Rows.Add([p.BookingPoint,p.ReworkOperation,p.Defect,p.CastingCell,p.MachineId == null ? null : Machine(p),
+                    Cavity(p),p.CastingDate?.ToString("yyyy-MM-dd"),p.CastingShift,g.Sum(f => (long)(f.Payload.Operations ?? 0))]);
+            }
+        }
+
+        definitions.Rows.Add(["PT and FI","Stage rejects","MC count shown","Gross/net pending"]);
+        definitions.Rows.Add(["Cavity rate","Stage rejects","Casting for same model and cavity","Selected period, no cohort matching"]);
+        definitions.Rows.Add(["No production","Count on detection day","No daily rate","No automatic carry-forward"]);
+        var bridge=Section("Plant Head review");
+        bridge.Detail("Reporting baseline","Status","Comparison").Rows.Add(["Provisional","Production-day start. Awaiting confirmation."]);
+    }
+}

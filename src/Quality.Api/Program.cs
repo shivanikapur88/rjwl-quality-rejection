@@ -89,7 +89,31 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     builder.Configuration.GetSection("Register:WeldingOperations").GetChildren().Select(c => c.Value?.Trim() ?? "").Where(c => c.Length > 0).ToList(),
     // R75 (Astra R74 H2): the selected-review rows: SQL page, bookings shown per row and page, most bookings one screen counts
     new Quality.Core.Register.ReviewPaging(builder.Configuration.GetValue<int?>("Register:ReviewRows:ReadPage") ?? 2000,
-        builder.Configuration.GetValue<int?>("Register:ReviewRows:RowPage") ?? 100, builder.Configuration.GetValue<int?>("Register:ReviewRows:Max") ?? 20000));
+        builder.Configuration.GetValue<int?>("Register:ReviewRows:RowPage") ?? 100, builder.Configuration.GetValue<int?>("Register:ReviewRows:Max") ?? 20000),
+    // R83 (plant, 14 Dec): no machine list at Start for Quality makers, the casting date on Machine Shop MR/CRAM (both follow the plant
+    // workflow unless set here) and the last day the HOD corrects a closed month (2 = until the 2nd; no end when not set)
+    MachinesAtStartSetting: builder.Configuration.GetValue<bool?>("Register:MachinesAtStart"),
+    CastingDateAtMachiningSetting: builder.Configuration.GetValue<bool?>("Register:CastingDateAtMachining"),
+    MonthEndHodDays: builder.Configuration.GetValue<int?>("Register:MonthEndHodDays"),
+    // R83 follow-up (Fable L10): the oldest casting date accepted, in days before the reject was found (366 with the plant workflow)
+    CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"),
+    // R84 (Astra R83 follow-up M3): the casting shifts of a casting date before Register:ShiftCutover (comma-separated; the historical
+    // schedule, Register:HistoricalShifts, when not set). The plant states its old stock was cast on S1/S2: confirm before installation.
+    ConfirmedRules: builder.Configuration.GetValue<bool>("Register:ConfirmedRules"),
+    SupervisedTrial: builder.Configuration.GetValue<bool>("Register:SupervisedTrial"),
+    TrialCustomer: id => builder.Configuration[$"Register:ModelCustomers:{id}"],
+    RequireDailyAssignments: builder.Configuration.GetValue<bool>("Register:RequireDailyAssignments"),
+    ApprovedMaker: Quality.Core.Register.MakerFlow.LoadReference(builder.Configuration["Register:ApprovedMakerFlowPath"]),
+    Maker: Quality.Core.Register.MakerFlow.Load(builder.Configuration["Register:MakerFlowPath"]),
+    CastingCells: builder.Configuration["Register:CastingCells"]?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+    HistoricalFixture: builder.Configuration.GetValue<bool>("Register:HistoricalFixture"),
+    HoldBookingDays: builder.Configuration.GetValue<int?>("Register:HoldBookingDays"),
+    StageTraceabilitySetting: builder.Configuration.GetValue<bool?>("Register:StageTraceability"),
+    CastingShiftsBeforeCutover: builder.Configuration["Register:CastingShiftsBeforeCutover"] is { Length: > 0 } csb
+        ? csb.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null);
+// R83 follow-up (Astra R83 M4, Fable L6): one rule for both month-end settings (lock days 0 or more; HOD days need lock days and
+// are at least as many), so a negative lock (which turned the lock off) cannot pass beside an HOD limit
+if (registerOptions.MonthEndProblem() is { } monthEnd) throw new InvalidOperationException(monthEnd);
 if (registerOptions.Paging is { ReadPage: < 1 } or { RowPage: < 1 } or { Max: < 1 })
     throw new InvalidOperationException("Register:ReviewRows: ReadPage, RowPage and Max must be at least 1.");
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)

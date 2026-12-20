@@ -1,0 +1,45 @@
+// Exercise the offline review calculations independently of connected bookings.
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const src=fs.readFileSync(__dirname+'/adapter.js','utf8');
+const run=new vm.Script(src.slice(src.indexOf('function percentage'),src.indexOf('// Compare both'))+src.slice(src.indexOf('const idleKey='),src.indexOf('function calc()'))+
+ 'outputExceptions(idleCounts());stageRates(idleCounts())');
+for(const hi of [false,true]) for(const stage of ['MC','GDC']){
+ const data={stations:['MC','GDC','PT'].map(code=>({stage:code,code,machines:[{id:1,code:'SYN-M'}]})),
+   models:[{id:1,modelName:'SYN-A',dies:[{id:2,cavityNo:'X'}],customer:'SYN'}]};
+ function fact(n,code=stage,shift='S1',date='2036-09-01',category=stage==='MC'?'MR':'Casting'){
+   return {submission:{submissionId:'SYN-'+category,stationCode:code,shiftCode:shift,productionDate:date,
+     kind:n===null?'Rejection':'Production',versions:[{payload:{modelId:1,machineId:1,
+       castingCell:code==='GDC'?'A':null,dieId:code==='GDC'||n===null?2:null,quantity:1,produced:n,category}}]}};
+ }
+ function check(rows,expected){
+   const controls={shiftView:{value:'S1+S2'},exceptionTitle:{},exceptionNote:{},outputExceptions:{}};
+   const result={};
+   run.runInNewContext({data,list:[fact(null),...rows],msg:(e,h)=>hi?h:e,$:k=>controls[k],
+     find:(a,id)=>a.find(m=>m.id===id),render:(id,h,r)=>{result[id]=r;}});
+   assert.equal(result.outputRows.length,expected?1:0);
+   assert.equal(controls.outputExceptions.hidden,!expected);
+   if(expected){
+     assert.equal(result.outputRows[0][8],expected);
+     assert.equal(result.outputRows[0][0],'2036-09-01');
+   }
+   return result.rates;
+ }
+ const missing=hi?'उत्पादन दर्ज नहीं है':'Missing production';
+ const zero=hi?'शून्य उत्पादन पर रिजेक्ट':'Rejects at zero';
+ check([],missing);
+ check([fact(0)],zero);
+ check([fact(100)],null);
+ check([fact(100,stage,'S2')],missing);
+ check([fact(100,stage,'S1','2036-09-02')],missing);
+ const other=stage==='MC'?'GDC':'MC';
+ const separate=check([fact(100),fact(0,other)],null);
+ assert(!separate.some(row=>row.at(-1)?.includes(hi?'गिनती में अंतर':'Conflicting counts')));
+ if(stage==='MC'){
+   const pt=check([fact(100),fact(0),fact(null,'PT','S1','2036-09-01','CRAM')],null);
+   const status=pt.find(row=>row[0]==='PT' && row[1]==='Model').at(-1);
+   assert.equal(status,hi?'गिनती में अंतर है · गणना का आधार तय होना बाकी है':'Conflicting counts · Basis pending');
+ }
+ if(stage==='MC')check([fact(1),fact(null,'MC','S1','2036-09-01','Setting')],zero);
+}
+console.log('PASS exception list and totals by shift, stage and date in both languages');

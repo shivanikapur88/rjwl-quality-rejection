@@ -1,0 +1,65 @@
+// Run on the synthetic practice HTML only. Exercise both retired choices.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  const file=path.resolve(process.argv[2]);
+  const url='http://127.0.0.1:5198/';
+  try { for(const retired of ['model','die']) {
+    const errors=[];
+    const context=await browser.newContext({viewport:{width:390,height:844}});
+    await context.setOffline(true);
+    await context.route('**/*',r=>r.request().url()===url?r.fulfill({path:file,contentType:'text/html'}):(errors.push('external'),r.abort()));
+    let page;
+    const btn=name=>page.getByRole('button',{name,exact:true}).first().click();
+    const pick=(key,v)=>page.locator('[name='+key+']'+(v?'[value="'+v+'"]':'')).first().check();
+    const save=()=>page.locator('#app form button[type=submit]').click();
+    const open=async(shift='S1')=>{
+      page=await context.newPage();
+      page.on('pageerror',()=>errors.push('runtime'));
+      page.on('dialog',d=>d.accept());
+      page.setDefaultTimeout(20000);
+      await page.goto(url);
+      await pick('station','MC-LINE'); await pick('shift',shift);await save();
+      await page.waitForSelector('.shiftWork');
+      assert(await page.locator('.shiftHealth').innerText().then(v=>v.includes('Offline practice')));
+    };
+    await open();
+    await btn('Reject');await pick('category','MR');await pick('machineId');
+    await page.selectOption('[name=modelId]',{index:1});await pick('dieId');
+    await page.fill('.defectFind input','O/S   BORE');
+    assert.equal(await page.locator('.defects label:visible').count(),1);
+    await btn('Clear search');await pick('defect');
+    await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');
+    await page.fill('[name=remarks]','Synthetic recovery');
+    const model=Number(await page.inputValue('[name=modelId]')), die=Number(await page.locator('[name=dieId]:checked').inputValue());
+    await btn('Keep draft');await page.close();
+    const html=require('node:fs').readFileSync(file,'utf8');
+    const a=html.indexOf('const data=')+'const data='.length,b=html.indexOf(', columns=',a);
+    const data=JSON.parse(html.slice(a,b));
+    assert(data.context.synthetic);
+    const m=data.models.find(x=>x.id===model);
+    if(retired==='model')m.isActive=false;
+    else m.dies.find(x=>x.id===die).isActive=false;
+    await context.route(url,r=>r.fulfill({body:html.slice(0,a)+JSON.stringify(data)+html.slice(b),contentType:'text/html'}));
+    await open();await btn('Resume draft');
+    await page.waitForSelector('[name=modelId]');
+    await page.getByText(/Some draft choices/).waitFor();
+    assert.equal(await page.locator('[name=dieId]:checked').count(),0);
+    assert.equal(await page.inputValue('[name=modelId]'),retired==='model'?'':String(model));
+    assert.equal(await page.inputValue('[name=remarks]'),'Synthetic recovery');
+    await save();
+    await page.waitForSelector('#entryError:visible');
+    assert.equal(await page.locator('.savedSummary').count(),0);
+    assert.equal(await page.locator('#ledger tr').count(),1);
+    if(retired==='model') await page.selectOption('[name=modelId]',{index:1});
+    await pick('dieId');
+    await save();
+    await page.waitForSelector('.savedSummary');
+    await page.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===2);
+    assert.deepEqual(errors,[]);
+    console.log('PASS retired',retired,'cleared, Save blocked, replacement saved once');
+    await context.close();
+  }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

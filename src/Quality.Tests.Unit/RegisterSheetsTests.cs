@@ -112,6 +112,18 @@ public sealed class RegisterSheetsTests
         }
     }
 
+    [Fact]
+    public void R103_Wide_production_roundtrips_through_DPR()
+    {
+        const long units = 21476L * 99999;
+        var month = Month();
+        var wide = month with { Days = month.Days.Select(d => d with { GdcProduction = units, MachiningProduction = units }).ToList(),
+            Rows = month.Rows.Select(r => r.Processed != null ? r with { Processed = units } : r).ToList() };
+        var parsed = ReadBack(DprWorkbook.Write(wide, Layout, "Synthetic wide totals").File);
+        Assert.Contains(parsed.Days, d => d.GdcProduction == units && d.MachiningProduction == units);
+        Assert.Contains(parsed.Rows, r => r.Processed == units);
+    }
+
     private static DprMonth ReadBack(byte[] file) => DprWorkbook.Read(Xlsx.Read(new MemoryStream(file)), Layout);
 
     [Fact]

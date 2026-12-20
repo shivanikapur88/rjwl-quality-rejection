@@ -89,7 +89,7 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
     return r.body.submission.submissionId;
   };
   const mr = [];
-  for (let i = 0; i < 52; i++) mr.push(await book('Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: model.id, dieId: S1, bookingPoint: '3A' }));
+  for (let i = 0; i < 52; i++) mr.push(await book('Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: model.id, dieId: S1, castingDate: addDays(day, -2), bookingPoint: '3A' }));
   const rework = await book('Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'MACHINING', defect: 'Machining fault 1', operations: 1, modelId: model.id });
   check('booked: 52 MR CHATTERING wheels (one punch each) and 1 rework at 3B, on the R77 model', mr.length === 52 && !!rework);
 
@@ -111,8 +111,10 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
       await signIn(page, 'qm77.a'); await toReview(page);
       await page.getByLabel('Review group').selectOption('MR+CRAM'); await settle(page);
       const row = page.locator('table.summary.rows > tbody > tr', { hasText: R77M }).filter({ hasText: 'CHATTERING' }).first();
+      await row.getByRole('button', { name: /Open the bookings of/ }).waitFor({ state: 'visible', timeout: 30000 });
+      const headers = (await page.locator('table.summary.rows > thead th').allTextContents()).map(x => x.trim());
       const cells = (await row.locator('td').allInnerTexts()).map(x => x.trim());
-      check('the R77 CHATTERING row counts 52 bookings, all pending', cells.includes('52'), cells.join(' | '));
+      check('the R77 CHATTERING row counts 52 bookings, all pending', cells[headers.indexOf('Total entries')] === '52' && cells[headers.indexOf('Pending')] === '52', cells.join(' | '));
       await row.getByRole('button', { name: /Open the bookings of/ }).click();
       await page.locator('#selStatus').waitFor({ timeout: 10000 });
       const cards = page.locator('#rowDrill li.entry');
@@ -184,7 +186,7 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
       // the reply is lost: the POST is cut before it reaches the server
       await page.route('**/api/register/submissions/*/decision', route => { posts++; return route.abort('failed'); });
       await signIn(page, 'qm77.a'); await toReview(page);
-      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
       await sec.waitFor({ timeout: 10000 });
       const item = sec.locator('li.entry', { hasText: 'Machining fault 1' }).first();
       await item.getByRole('button', { name: 'Rework PASS', exact: true }).click();

@@ -408,7 +408,7 @@ const hodFixed = (n, { createdBy = 7, versions } = {}) => {
     statusText: 'Corrected by the HOD after month-end, awaiting another HOD', awaiting: 'another_hod', changesFromPrevious: [] };
 };
 const hodQueue = list => u => u.searchParams.get('hodRoute') === 'true' && u.searchParams.get('status') === 'Submitted' ? list.slice(0, Number(u.searchParams.get('limit')) || list.length) : [];
-const hodSection = page => page.locator('section', { has: page.getByRole('heading', { name: /^Corrected after month-end, awaiting another HOD/ }) });
+const hodSection = page => page.locator('section', { has: page.getByRole('heading', { name: /^Corrected after month-end, awaiting another HOD/i }) });
 
 /** M7: the HODs' return of an HOD's month-end correction, and its label in the Returned list. */
 async function m7_hod_return_label_and_reason(browser, base) {
@@ -419,7 +419,7 @@ async function m7_hod_return_label_and_reason(browser, base) {
       const sec = hodSection(page);
       await sec.getByRole('button', { name: 'Return to the HODs for correction', exact: true }).click();
       const dlg = page.locator('#dlg');
-      assert.equal(await page.locator('#dlgTitle').innerText(), 'Return to the HODs for correction');
+      assert.equal(await page.locator('#dlgTitle').innerText(), 'Return to the HODs for Correction');
       assert.equal(await page.locator('#dlgOk').innerText(), 'Return to the HODs for correction');
       await dlg.getByText('The month is closed, so the maker can no longer correct this booking. An HOD (not the maker) corrects it with the reason, and another HOD then signs it.').waitFor({ timeout: 2000 });
       assert.equal(await dlg.getByText(/Return to the maker|Note for the maker/).count(), 0, 'the maker is not offered');
@@ -497,7 +497,7 @@ async function l2_exactly_100(browser, base) {
     try {
       const sec = hodSection(page);
       await sec.waitFor({ timeout: 4000 });
-      assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Corrected after month-end, awaiting another HOD (100)');
+      assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Corrected After Month-End, Awaiting Another HOD (100)');
       assert.equal(await sec.locator('li.entry').count(), 100);
       assert.equal(await sec.getByText(/More are waiting/).count(), 0);
       assert.equal(await sec.getByRole('button', { name: 'Next' }).count(), 0);
@@ -518,9 +518,9 @@ async function l2_exactly_100(browser, base) {
       list: u => u.searchParams.get('awaitingOutcome') === 'true' ? all.slice(0, Number(u.searchParams.get('limit')) || 100) : [] });
     const { context, page } = await regPage(browser, base, st, { user: 42 });
     try {
-      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
       await sec.waitFor({ timeout: 4000 });
-      assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Rework awaiting PASS/FAIL (100)');
+      assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Rework Awaiting PASS/FAIL (100)');
       assert.equal(await sec.locator('li.entry').count(), 100);
       assert.equal(await sec.getByText(/More are waiting/).count(), 0);
       assert.equal(await sec.getByRole('button', { name: 'Next' }).count(), 0);

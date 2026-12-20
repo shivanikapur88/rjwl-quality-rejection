@@ -1,0 +1,102 @@
+namespace Quality.Core.Register;
+
+public sealed partial record ManagementReport
+{
+    // Only observed machine/model/shift combinations can be checked. Never infer
+    // that an absent machine was idle, or redistribute a reject to another day.
+    // A tablet zero has no model or cavity. Index it before filtering a
+    // breakdown, without allocating a count or a loss to another group.
+    internal static bool IdleRow(PostedFact f) => f.Kind == RegisterKinds.Production &&
+        f.Payload is { Produced: 0, ModelId: null, DieId: null, MachineId: > 0 };
+
+    internal static Func<PostedFact,bool> IdleLookup(IEnumerable<PostedFact> source, bool casting = false)
+    {
+        var zeros = source.Where(IdleRow).Select(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId,
+            Cell: casting ? f.Payload.CastingCell : null)).ToHashSet();
+        return f => zeros.Contains((f.ProductionDate, f.ShiftCode, f.Payload.MachineId,
+            casting ? f.Payload.CastingCell : null));
+    }
+
+    // A historical zero and a positive count on one machine and shift
+    // need reconciliation. Preserve both counts and never move a loss.
+    private static bool ConflictingCounts(IEnumerable<PostedFact> facts, Func<PostedFact,bool> idleAt)
+    {
+        var counts = facts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId > 0);
+        return counts.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId))
+            .Any(g => g.Any(f => f.Payload.Produced > 0) &&
+                (g.Any(f => f.Payload.Produced == 0) || g.Any(idleAt)));
+    }
+
+    internal static string Coverage(IEnumerable<PostedFact> source, Func<PostedFact,bool>? idleAt = null)
+    {
+        var facts = source.ToArray();
+        if (facts.Length == 0) return "No entries";
+        var basis = ProductionRules.Classify(facts.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload));
+        if (basis == ProductionRules.Basis.Mixed) return "Mixed basis";
+        idleAt ??= IdleLookup(facts);
+        var conflict = ConflictingCounts(facts, idleAt);
+        bool missing = false, excess = false, zeroLoss = false, idle = false;
+        foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId)))
+        {
+            long? actual = ProductionRules.Net(cell.Where(f => f.Kind == RegisterKinds.Production),cell);
+            long lost = cell.Where(f => f.Payload.Category == RejectCategory.MR).Sum(f => (long)(f.Payload.Quantity ?? 0));
+            bool setting = cell.Any(f => f.Payload.Category == RejectCategory.Setting && f.Payload.Quantity > 0);
+            // An idle marker cannot cancel a positive model count. Check
+            // deductions against recorded production even when counts conflict.
+            var counts = cell.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            bool positive = counts.Any(f => f.Payload.Produced > 0);
+            bool zero = counts.Any(f => f.Payload.Produced == 0) || idleAt(cell.First());
+            if (!positive && zero && (lost > 0 || setting)) zeroLoss = true;
+            else if (!counts.Any(f => f.Payload.Produced.HasValue)) missing = true;
+            else if (actual == null || lost > actual) excess = true;
+            else if (actual == 0 && !setting) idle = true;
+        }
+        if (conflict || missing || excess || zeroLoss) return Issues(conflict,missing,excess,zeroLoss);
+        return basis == ProductionRules.Basis.Idle ? "Zero production" : idle ? "Includes zero" : "Recorded";
+    }
+
+    // Check the observed casting combinations before aggregating. Do not
+    // apply this same-shift test to downstream losses against casting output.
+    private static string WithConflict(string status) => status switch
+    {
+        "Recorded" or "Includes zero" or "Zero production" or "Period comparison" => "Conflicting counts",
+        _ when status.Contains("Conflicting counts",StringComparison.Ordinal) => status,
+        _ => "Conflicting counts · " + status
+    };
+
+    private static string Issues(bool conflict, bool missing, bool excess, bool zeroLoss) =>
+        string.Join(" · ", new[] {
+            conflict ? "Conflicting counts" : null, missing ? "Missing production" : null,
+            excess ? "Check deductions" : null, zeroLoss ? "Rejects at zero" : null
+        }.Where(label => label != null));
+
+    private static string CastingCoverage(IEnumerable<PostedFact> rows, bool cavity, Func<PostedFact,bool> idleAt)
+    {
+        bool conflict = ConflictingCounts(rows, idleAt), missing = false;
+        bool excess = false, zeroLoss = false, idle = false, positive = false;
+        foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.CastingCell,
+                     f.Payload.MachineId, f.Payload.ModelId, f.Payload.DieId)))
+        {
+            var counts = cell.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            if (counts.Length == 0 && idleAt(cell.First())) { zeroLoss = true; continue; }
+            if (counts.Length == 0 || counts.Any(f => f.Payload.Produced == null)) { missing = true; continue; }
+            long output = counts.Sum(f => (long)(f.Payload.Produced ?? 0));
+            long losses = cell.Where(f => f.Kind == RegisterKinds.Rejection).Sum(f => (long)(f.Payload.Quantity ?? 0));
+            if (output == 0) { idle = true; zeroLoss |= losses > 0; }
+            else { positive = true; excess |= losses > output; }
+        }
+        if (conflict || missing || excess || zeroLoss) return Issues(conflict,missing,excess,zeroLoss);
+        return !positive ? "Zero production" :
+            idle ? "Includes zero" : cavity ? "Period comparison" : "Recorded";
+    }
+
+    private static string InputBasis(IEnumerable<PostedFact> rows) =>
+        ProductionRules.Classify(rows.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload)) switch
+        {
+            ProductionRules.Basis.Gross => "Gross input",
+            ProductionRules.Basis.Historical => "Historical net",
+            ProductionRules.Basis.Mixed => "Mixed basis",
+            ProductionRules.Basis.Idle => "Zero production",
+            _ => "Missing production"
+        };
+}

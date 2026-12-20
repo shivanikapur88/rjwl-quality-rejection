@@ -7,8 +7,12 @@
 # machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium), then restarts the API with two approval levels for
 # r59_screens.js (R59: booking points, rework matrix, rejection sheets), then on FRESH databases of its own (QRR77_*, seeded the
 # same way) with one booking per review-row page for r77_rehearsal.js (R77: the page-52 confirmation and the failed migration),
-# and stops the API. R78 (Astra R77 L2): the rehearsal no longer adds bookings to the R59 evidence day of QRREG_*.
+# then (R83) the plant-profile screens on QRR83_* (r83_plant.js), and stops the API. R78 (Astra R77 L2): the rehearsal no longer adds bookings to the R59 evidence day of QRREG_*.
 set -euo pipefail
+if [[ $(git -C "$(dirname "$0")" rev-parse --is-shallow-repository) == true ]]; then
+  echo "B9–B14 need historical builds. Run git fetch --unshallow before starting this suite." >&2
+  exit 1
+fi
 OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
 mkdir -p "$OUT"
 SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRREG ON > "$OUT/databases.log"
@@ -17,6 +21,7 @@ export ConnectionStrings__PreEntries="$QR_SQL;Database=QRREG_Master" ConnectionS
 export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
 # R55: the walkthrough exercises the earlier one-step review; the two-level workflow has its own checks (r55_workflow.js)
 export Register__ApprovalLevels=1
+export Register__HistoricalFixture=true
 export Register__SyntheticData=true Register__Enabled=true ASPNETCORE_URLS=http://127.0.0.1:5091 ASPNETCORE_ENVIRONMENT=Development
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api.log" 2>&1) & API=$!
 trap 'kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true' EXIT
@@ -40,6 +45,9 @@ fi
 # R59: the six booking points, the rework matrix and the revised rejection sheets through the two-level screens (the Section
 # Incharge verifies, the HOD approves): the API is restarted with Register:ApprovalLevels = 2 on the same synthetic databases.
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+# R83 (plant profile): the two-level screens run on the plant's shifts S1 and S2 (db/21 on the test master). The walkthrough's two
+# days above stay booked under A, B and C: they are the old-data regression checks.
+eval "$SQLCMD" -b -d QRREG_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "$OUT/db21_qrreg.log"
 export Register__ApprovalLevels=2
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r59.log" 2>&1) & API=$!
 for _ in $(seq 1 90); do
@@ -62,3 +70,52 @@ done
 node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r77.json"
 eval "$SQLCMD" -b -d QRR77_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
 node "$ROOT/tools/register/e2e/r77_rehearsal.js" http://127.0.0.1:5091 "$OUT"
+# R83 (plant profile): the screens the plant reviews, on FRESH databases of its own (QRR83_*): S1/S2 only (db/21 before the API
+# starts), two levels, one wheel per punch, cavity required with an unreadable cavity kept on HOLD, the casting date on Machine Shop
+unset Register__HistoricalFixture
+# MR and CRAM rejects, and no machine list at Start (r83_plant.js).
+kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+unset Register__ReviewRows__RowPage Register__ReviewRows__ReadPage R77_DATABASE
+for profile in legacy trace; do
+if [ "$profile" = trace ]; then
+  kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+  prefix=QRR90
+  export Register__StageTraceability=true
+  OUT="$OUT/trace"
+  mkdir -p "$OUT"
+else
+  prefix=QRR83
+  export Register__StageTraceability=false
+fi
+SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" ${prefix} ON > "$OUT/databases_r83.log"
+eval "$SQLCMD" -b -d ${prefix}_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "$OUT/db21_qrr83.log"
+export ConnectionStrings__Master="$QR_SQL;Database=${prefix}_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=${prefix}_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=${prefix}_Cnc"
+export ConnectionStrings__PreEntries="$QR_SQL;Database=${prefix}_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=${prefix}_Master"
+export Register__OneWheelPerPunch=true Register__CavityRequired=true Register__UnreadableCavityAllowed=false Register__CastingDateAtMachining=true Register__MachinesAtStart=false
+# R83 follow-up (Astra R83 L2): the documented section S settings too: the month closes on the 1st, the HOD corrects until the 2nd,
+# and the S1/S2 cutover (30 days back, so the run's own days are S1/S2 days and A/B/C are history); r83_plant.js asserts them
+export Register__MonthEndLockDays=0 Register__MonthEndHodDays=2 Register__ShiftCutover="$(date -u -d '-30 days' +%F)"
+(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r83.log" 2>&1) & API=$!
+for _ in $(seq 1 90); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
+done
+node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r83.json"
+eval "$SQLCMD" -b -d ${prefix}_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
+node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE" "--$profile"
+
+# Use the existing disposable legacy profile after the scored screens. These
+# checks change the synthetic operator's attendance. Leave trace mode isolated.
+if [ "$profile" = legacy ]; then
+  (
+    kit=$(mktemp -d "$(realpath "$OUT")/catalogue.XXXXXXXX")
+    cd "$ROOT"
+    node tools/register/practice/fixture.cjs http://127.0.0.1:5091 "$kit"
+    python3 tools/register/practice/build.py "$kit" --catalogue-test
+    node tools/register/practice/r97-catalogue.cjs "$kit/catalogue-test.html"
+    for check in r97-connected r98-connected r98-recovery r99-connected r106-history; do
+      node "tools/register/practice/$check.cjs" http://127.0.0.1:5091
+    done
+  )
+fi
+
+done

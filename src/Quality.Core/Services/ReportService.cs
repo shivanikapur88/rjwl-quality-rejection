@@ -244,7 +244,8 @@ public sealed class ReportService
                     movedOut.Sum(r => r.Row.Quantity), s.ShopCode == CastingShopCode ? setting.Sum(r => r.Row.Quantity) : 0);
             }).ToList();
         var settingInRate = setting.Where(r => countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
-        var settingTransfer = setting.Count == 0 && !settingSourcesHidden && settingSourcesUnavailable.Count == 0 ? null
+        // R82 (Fable check M4): a period entirely on or after the usage rule date has no transfer, so no 30 Nov note either
+        var settingTransfer = from >= _options.SettingNotRejectionFrom || (setting.Count == 0 && !settingSourcesHidden && settingSourcesUnavailable.Count == 0) ? null
             : new SettingTransferDto(setting.Sum(r => r.Row.Quantity), setting.Sum(r => r.Row.Entries),
                 setting.Select(r => r.Shop.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList(), CastingShopCode, castingInView,
                 settingInRate, setting.Sum(r => r.Row.Quantity) - settingInRate, settingSourcesHidden, settingSourcesUnavailable);

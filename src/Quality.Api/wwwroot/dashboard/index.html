@@ -41,6 +41,7 @@
     <a href="../register/#view=handover" data-reg="handover" hidden>Handover &amp; close<span class="sr-only"> (shop-floor register)</span></a>
     <a href="../register/#view=morning" data-reg="morning" hidden>Morning<span class="sr-only"> (shop-floor register)</span></a>
     <a href="../register/#view=period" data-reg="period" hidden>Period<span class="sr-only"> (shop-floor register)</span></a>
+    <a href="../register/#view=rejsheets" data-reg="rejsheets" hidden>Booking points<span class="sr-only"> (shop-floor register)</span></a>
     <a href="../register/#view=sheets" data-reg="sheets" hidden>Sheets<span class="sr-only"> (shop-floor register)</span></a>
   </nav>
 
@@ -125,6 +126,15 @@
           <p id="entriesMode" class="small" hidden><button type="button" id="usageBack" class="link-dark">Back to the rejections</button></p>
           <div id="entries"></div>
         </section>
+
+        <form id="managementExport" class="card wide" hidden>
+          <h2>Machining management report</h2>
+          <p class="muted small">Requires the shop-floor register. Check the production basis before using the percentages.</p>
+          <label>Month <input name="month" type="month" required></label>
+          <label>Shifts <select name="shift"><option>S1+S2</option><option>S1</option><option>S2</option></select></label>
+          <button class="btn" id="exportManagement" type="submit">Download Excel report</button>
+          <p id="managementStatus" role="status"></p>
+        </form>
 
         <section id="prodCard" class="card wide" hidden>
           <h2>Production counts (for the rejection rate)</h2>

@@ -1,5 +1,6 @@
 // R54: Astra R53 regressions (H1, H2, H3, M1, M2, M3, L1) on the real register UI and IndexedDB, with synthetic loopback API answers.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2031-06-02', yesterday = '2031-06-01';
@@ -102,7 +103,7 @@ async function h1Close(browser, base) {
   const { context, page } = await operatorPage(browser, base, st);
   try {
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
-    await page.getByRole('button', { name: 'Close my shift', exact: true }).click();
+    await page.getByRole('button', { name: 'Close my shift', exact: true }).click(); await page.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await until(page, () => st.closes.length === 1, 'the Close request');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     const qty = await openWipForm(page, '17');
@@ -168,7 +169,7 @@ async function h2Saving(browser, base) {
   const { context, page } = await operatorPage(browser, base, st);
   try {
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
-    await page.getByRole('button', { name: 'Close my shift', exact: true }).click();
+    await page.getByRole('button', { name: 'Close my shift', exact: true }).click(); await page.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await page.getByText(/No answer from the server: your shift may or may not be closed/).first().waitFor();
     await offlineReload(page, st);
     const qty = await openWipForm(page, '41');
@@ -197,7 +198,7 @@ async function h3(browser, base) {
   const { context, page } = await operatorPage(browser, base, st);
   try {
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
-    await page.getByRole('button', { name: 'Close my shift', exact: true }).click();
+    await page.getByRole('button', { name: 'Close my shift', exact: true }).click(); await page.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await until(page, () => st.closes.length === 1, 'the Close request');
     await page.waitForTimeout(800);
     st.contextGate = null; st.contextGateAfterClose = null;
@@ -355,7 +356,7 @@ async function l1(browser, base) {
   const { context, page } = await operatorPage(browser, base, st);
   try {
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
-    await page.getByRole('button', { name: 'Close my shift', exact: true }).click();
+    await page.getByRole('button', { name: 'Close my shift', exact: true }).click(); await page.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await until(page, () => st.closes.length === 1, 'the Close request');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     const note = page.locator('#closeNote');
@@ -363,7 +364,7 @@ async function l1(browser, base) {
     assert.match(await note.innerText(), /No answer from the server/);
     // the shift screen is drawn again (a form opened and cancelled): the note is still there, without announcing it again
     await page.getByRole('button', { name: 'WIP count', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     await note.waitFor();
     assert.equal(await note.getAttribute('role'), null, 'not announced again');
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
@@ -372,7 +373,7 @@ async function l1(browser, base) {
     await page.locator('#closeNoteOk').click();
     assert.equal(await note.count(), 0);
     await page.getByRole('button', { name: 'WIP count', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     await page.getByRole('button', { name: 'WIP count', exact: true }).waitFor();
     assert.equal(await note.count(), 0, 'acknowledged: not shown again');
   } finally { await context.close(); }

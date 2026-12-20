@@ -194,7 +194,43 @@ const Outbox = (() => {
   }
   /** B9 (Astra H3): saves a NEW entry, in one transaction with the check that its shift is not being handed over in another tab. */
   //  B11 (Astra H1): the entry carries the version that saved it (origin), so a later upgrade can tell it from an inherited one.
-  const save = (item, pastMark) => tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item, pastMark, true).then(() => req(s.put(Object.assign(item, { origin: ORIGIN })))));
+  // The draft receipt and outbox entry commit together. Keep the receipt after
+  // sync so that another tab with a copy of sessionStorage cannot replay it.
+  const draftKey = (owner, id) => owner + '|draft|' + id;
+  const draftState = (owner,id) => tx(CTX,'readonly', c => req(c.get(draftKey(owner,id))));
+  const holdRows = async (c,owner) => {
+    const prefix = draftKey(owner,'');
+    const rows = await req(c.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff')));
+    return rows.filter(row=>row.hold).map(row=>({...row,id:row.owner.slice(prefix.length)}));
+  };
+  const pendingHolds = owner => tx(CTX,'readonly',c=>holdRows(c,owner));
+  const holdDraft = (owner,id,body,revision) => tx([CTX,CLOSING],'readwrite',async (c,closing) => {
+    if (await req(closing.get(owner))) throw Error('closing');
+    const key = draftKey(owner,id), prior = await req(c.get(key));
+    if (prior) return prior;
+    const state = {owner:key,hold:body,revision};
+    await req(c.add(state));
+    return state;
+  });
+  // Only release a definite refusal of this exact request. A lost
+  // receipt must keep its identity for idempotent retry in either tab.
+  const releaseRefusedHold = (owner,id,requestId) => tx(CTX,'readwrite',async c => {
+    const key = draftKey(owner,id), state = await req(c.get(key));
+    if (state?.hold?.id === requestId) await req(c.delete(key));
+  });
+  const finishDraft = (owner,id) => tx(CTX,'readwrite',async c=>{
+    const key=draftKey(owner,id), row=await req(c.get(key));
+    return req(c.put({owner:key,done:true,revision:row?.revision}));
+  });
+  const save = (item, pastMark) => tx([STORE, CLOSING, CTX], 'readwrite', async (s, c, k) => {
+    await closingCheck(c, item, pastMark, true);
+    if (item.draftId) {
+      const key = draftKey(item.owner, item.draftId);
+      if (await req(k.get(key))) throw Object.assign(new Error('Draft consumed'), { consumed:true });
+      await req(k.add({owner:key,done:true,revision:item.draftRevision}));
+    }
+    return req(s.add(Object.assign(item, {origin:ORIGIN})));
+  });
   /** B9 (Astra H3): the start of "Close my shift", in ONE transaction: count this person's entries of the shift on the tablet; when
    *  there are none, mark the shift as being closed (saves of it in any tab are then refused until endClose). Resolves {left} (the
    *  count; no mark when it is not zero) and the mark's token. Rejects when the tablet cannot read its queue.
@@ -204,7 +240,8 @@ const Outbox = (() => {
   //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
   //  B13 (Astra M1): the mark also keeps the shop, so the Close's receipt is checked against all it asked for.
   function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId, shopLabel, stations) {
-    return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
+    return tx([STORE, CLOSING, CTX], 'readwrite', (s, c, drafts) => req(c.get(owner)).then(async m => {
+      if ((await holdRows(drafts,owner)).length) return {pendingHold:true};
       if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
       if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
       return req(s.index('owner').getAll(owner)).then(all => {
@@ -236,6 +273,18 @@ const Outbox = (() => {
   /** R54 (Astra H1, H3): the stints this tablet handed over for this person (the newest last). */
   const closedVisits = owner => tx(CLOSING, 'readonly', c => req(c.get(CLOSED_KEY(owner)))).then(x => (x && x.visits) || []);
   /** B10 (Astra H2): this person's Close mark, if any (for the handover screen and a save that found it). */
+  // Serialize local draft edits with beginClose and endClose. The callback
+  // runs synchronously while this owner’s durable Close record is locked.
+  const guardDraft = (owner, change, id, visit) => tx([CLOSING,CTX], 'readwrite', async (c,k) => {
+    const m=await req(c.get(owner));
+    const state=id ? await req(k.get(draftKey(owner,id))) : null;
+    // Read the durable end marker in the same transaction as the pending
+    // marker. A failed localStorage write must never reopen an attendance.
+    const history=visit ? await req(c.get(CLOSED_KEY(owner))) : undefined;
+    if (history !== undefined && (!Array.isArray(history?.visits) ||
+        history.visits.some(x=>typeof x!=='string' || !x))) throw new Error('Unreadable attendance history');
+    return change(m ? markOf(m) : null,state,!!history?.visits.includes(visit));
+  });
   const closeMark = owner => tx(CLOSING, 'readonly', c => req(c.get(owner))).then(m => m ? markOf(m) : null);
   /** B9 (Astra H2): discards a refused entry only if it is still the refused revision the person was shown (same owner, same
    *  revision, still refused), in one transaction. Resolves true when it was removed, false when it changed (corrected, sent again).
@@ -404,5 +453,5 @@ const Outbox = (() => {
   const isBlocked = () => blockedNow;
   /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
   const isOutdated = () => outdated;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, pendingHolds, holdDraft, releaseRefusedHold, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, guardDraft, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
 })();

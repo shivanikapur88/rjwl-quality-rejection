@@ -1,0 +1,49 @@
+R88  |  Synthetic review  |  base 8c4759447339368ef4be7edae352a924ce139176
+
+Bundle 5932aac4e7eb53b1, 14 files. The release worker matches the assets.
+Basic suite only. No mutation testing. No production systems or plant data.
+
+Local results
+  .NET unit tests                         668/668
+  SQL Server integration, first build     279/279
+  SQL Server integration, final build     279/279
+  Focused final management and HOLD tests   2/2
+  Restricted-login original issue checks  17/17
+  Readiness 200, then 503 without SELECT, then 200 after restore
+  Legacy unfinished tags, error 50280 and rollback verified
+  Management harness                       26 passes, no failures
+  Recovery and mocked workflows            227 PASS lines, including 55 R82
+  Walkthrough                              286/286, 91 screenshots, axe on 15
+  Two-level review                         123/123
+  R77 cutover rehearsal                     33/33
+  Plant-profile simulation                  66/66
+  Hindi coverage                           1193 screen sentences and 190 refusals
+  Worked example                            59/59, 63 rollups, 7 shift figures
+  Edited-workbook scenarios                 22/22 expected outcomes
+  Packaged workbook extra checks            13/13
+  Operator ZIP                              31 files, 24 images and bookmarks
+  Management PDF                            5 pages, 9 sections
+
+The original review scripts were available. The external second-round archive
+was not available locally. The original management harness used the local
+assembly and treated the UTC-midnight expectation as informational. The
+integration test checks the configured IST boundary one second before, at
+and one second after the boundary. The 22-case recalculation run started
+during workbook development. The final package was checked separately,
+including the DENT aliases, wrong model/cavity, missing fields, future date,
+wildcard, duplicate number, machine-level shortfall and appended row.
+
+The HTML was loaded in managed Chromium using an isolated loopback route
+with external requests blocked. Direct file navigation was denied by browser
+policy. Verify opening a local file on the recipient's browser. The three
+embedded downloads matched the standalone Excel files byte for byte.
+Reset cleared recent defects. English and Hindi grids, keyboard focus, touch
+targets, overflow and contrast checks passed. The admin Excel download was
+exercised on the seeded API. Screen 24 used a mocked HOLD candidate. The
+API matching and stale revision checks ran separately with SQL Server.
+
+The real-API walkthrough used a synthetic dashboard only. It completed before
+the last report-only rebuild for the spreadsheet header alignment and shared
+exception summary helper. No approval for live data, rollout or a merge.
+After that rebuild the restricted-login Admin download, report access,
+picker, operator isolation, resolution and readiness tests passed again.

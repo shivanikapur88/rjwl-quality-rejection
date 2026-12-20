@@ -147,7 +147,9 @@ async function q2_range_31_days(browser, base) {
     const set = async (i, v) => { await dates.nth(i).fill(v); await page.waitForTimeout(300); };   // fill fires the change
     // From 40 days before the day shown: To moves to From + 30
     await set(0, '2032-01-22');
-    await page.getByText('A range can be up to 31 days, so the other date was moved.', { exact: true }).waitFor({ timeout: 4000 });
+    // R81 (Astra R80): the note now names the date that moved ("The maximum range is 31 days. To date changed to …"); R80's wording
+    // is accepted too, so this check still runs on the R80 tablet
+    await page.getByText(/^(A range can be up to 31 days, so the other date was moved\.|The maximum range is 31 days\. To date changed to .+\.)$/).waitFor({ timeout: 4000 });
     await until(page, async () => asked().some(([f]) => f === '2032-01-22'), 'the moved range read');
     let last = asked().pop();
     console.log(`  r80 2 From 2032-01-22: asked ${last.join(' – ')} (${days(last)} days)`);

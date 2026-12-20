@@ -65,6 +65,13 @@ public static class RegisterModelConfig
 public sealed class EfRegisterStore : IRegisterStore
 {
     private readonly MasterDbContext _db;
+    public Task<RegisterHold?> FindHoldAsync(int shop, string tag, Guid? root) =>
+        _db.RegisterIssues.AsNoTracking().Where(i => i.ShopId == shop && i.Issue == 8 && i.Ref != null &&
+            i.Ref.ToUpper() == tag && (i.FinishedAt == null || (root != null && i.BookingId == root)))
+            .OrderByDescending(i => i.BookingId != null)
+            .Select(i => new RegisterHold(i.Id, i.Ref!, i.Station, i.Date, i.Shift, i.Machine, i.ModelId,
+                i.Cavity, i.Created, i.Resolved, i.BookingId)).FirstOrDefaultAsync();
+
     public EfRegisterStore(MasterDbContext db) => _db = db;
     private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
 
@@ -697,6 +704,22 @@ public sealed class EfRegisterStore : IRegisterStore
         return s;
     }
 
+    public Task<List<ReportHold>> ReportHoldsAsync(List<int> shops, DateOnly first, DateOnly end, string shift) =>
+        _db.RegisterIssues.AsNoTracking().Where(x => x.Issue == 8 && x.Date >= first && x.Date < end &&
+            shops.Contains(x.ShopId) && (shift == "S1+S2" ? x.Shift == "S1" || x.Shift == "S2" : x.Shift == shift))
+            .OrderBy(x => x.Created).ThenBy(x => x.Id)
+            .Select(x => new ReportHold(x.Date, x.Shift, x.Station, x.Created, x.Resolved, x.FinishedAt,
+                x.BookingId, x.EffectiveId, x.EffectiveVersion)).ToListAsync();
+
+    public async Task<(int Open, int Confirmed)> HoldCountsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
+    {
+        var flags = await _db.RegisterIssues.AsNoTracking().Where(x => x.Issue == 8 && x.FinishedAt == null &&
+            x.Date >= first && x.Date < end && shops.Contains(x.ShopId) &&
+            (shift == "S1+S2" ? x.Shift == "S1" || x.Shift == "S2" : x.Shift == shift))
+            .Select(x => x.Resolved.HasValue).ToListAsync();
+        return (flags.Count(x => !x), flags.Count(x => x));
+    }
+
     public async Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q)
     {
         var s = await FilterAsync(q);
@@ -873,14 +896,43 @@ public sealed class EfRegisterStore : IRegisterStore
         try { await _db.SaveChangesAsync(); } catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601) { } finally { _db.ChangeTracker.Clear(); }
     }
 
-    public async Task StartAttendanceAsync(ShiftAttendance a)
+    public async Task LockAttendanceAsync(int userId)
+    {
+        // Different targets take different shift locks. Serialise starts for this
+        // operator too, and hold the current row until the transaction commits.
+        var rc = (await _db.Database.SqlQueryRaw<int>(
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", $"qr-register-start:{userId}").ToListAsync()).Single();
+        if (rc < 0) throw new RegisterShiftBusyException();
+    }
+
+    public async Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today)
     {
         await using var tx = await BeginAsync();
+        await LockAttendanceAsync(a.UserId);
+        // Older clients omit the precondition. Empty means no open attendance
+        // in the calendar window shown to the operator.
+        if (expected.HasValue)
+        {
+            var current = await _db.Set<ShiftAttendanceRow>()
+                .FromSqlInterpolated($"SELECT * FROM qa.ShiftAttendance WITH (UPDLOCK) WHERE UserId = {a.UserId} AND EndedAt IS NULL")
+                .AsNoTracking().Where(x => x.HandoverAt == null).OrderByDescending(x => x.StartedAt).FirstOrDefaultAsync();
+            if (current != null && current.ShopId == a.ShopId && current.StationCode == a.StationCode &&
+                current.ProductionDate == a.ProductionDate && current.ShiftCode == a.ShiftCode &&
+                current.MachineIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Order().SequenceEqual(a.MachineIds.Order()))
+            {
+                await tx.CommitAsync();
+                return a with { Id = current.Id, StartedAt = Utc(current.StartedAt) };
+            }
+            if ((current?.Id ?? Guid.Empty) != expected &&
+                !(expected == Guid.Empty && current != null && current.ProductionDate < today.AddDays(-1)))
+                return null;
+        }
         await _db.Set<ShiftAttendanceRow>().Where(x => x.UserId == a.UserId && x.EndedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.EndedAt, a.StartedAt));
         _db.Set<ShiftAttendanceRow>().Add(new ShiftAttendanceRow { Id = a.Id, UserId = a.UserId, ShopId = a.ShopId, StationCode = a.StationCode, ProductionDate = a.ProductionDate, ShiftCode = a.ShiftCode,
             MachineIds = string.Join(',', a.MachineIds), StartedAt = a.StartedAt });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         await tx.CommitAsync();
+        return a;
     }
 
     public async Task<int> EndAttendanceByIdsAsync(IReadOnlyCollection<Guid> ids, DateTime at)

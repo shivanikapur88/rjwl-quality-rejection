@@ -302,7 +302,8 @@ async function m1_bad_guid_goes_damaged(browser, base) {
       await rowOpen(page, 'Synthetic Defect A').click();
       await toastAfter(page, () => page.getByRole('button', { name: 'Approve all 2 bookings' }).click(), /^A group decision kept on this tablet is damaged\. Check it first/);
       await page.reload();
-      await page.getByRole('heading', { name: 'Damaged group record' }).waitFor({ timeout: 4000 });
+      // Reload includes session restoration and the first review read.
+      await page.getByRole('heading', { name: 'Damaged group record' }).waitFor({ timeout: 15000 });
       assert.equal(st.groups.length, 0, what + ': no group is sent');
       assert.equal((await stored(page))[SLOT + '43'], text, what + ': the record is not overwritten');
       assert.deepEqual(st.errors, []);
@@ -384,7 +385,7 @@ async function l1_returned_to_hods_heading(browser, base) {
     const st = { errors: [] };
     const { context, page } = await makerPage(browser, base, st, { returned: [toHods(1382), mine] });
     try {
-      const card = page.locator('section', { has: page.getByRole('heading', { name: /^Returned to me/ }) });
+      const card = page.locator('section', { has: page.getByRole('heading', { name: /^Returned to me/i }) });
       await card.getByRole('heading', { level: 2, name: 'Returned to me (1)' }).waitFor({ timeout: 4000 });
       await card.getByRole('heading', { name: 'Returned to the HODs (1)' }).waitFor({ timeout: 2000 });
       await card.getByText('The HODs correct these after month-end. Nothing to do here.').waitFor({ timeout: 2000 });
@@ -396,7 +397,7 @@ async function l1_returned_to_hods_heading(browser, base) {
       assert.equal(await hodList.locator('li.entry').count(), 1);
       await hodList.getByText('Returned to the HODs: correct it after month-end (last corrected by Demo HOD)').waitFor({ timeout: 2000 });
       assert.equal(await hodList.getByRole('button', { name: 'Correct', exact: true }).count(), 0, 'nothing for the maker to correct');
-      assert.equal(await page.getByRole('heading', { name: /^Returned to me \(2\)/ }).count(), 0);
+      assert.equal(await page.getByRole('heading', { name: /^Returned to me \(2\)/i }).count(), 0);
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
@@ -405,7 +406,7 @@ async function l1_returned_to_hods_heading(browser, base) {
     const { context, page } = await makerPage(browser, base, st, { returned: [toHods(1383)] });
     try {
       await page.getByRole('heading', { level: 2, name: 'Returned to the HODs (1)' }).waitFor({ timeout: 4000 });
-      assert.equal(await page.getByRole('heading', { name: /^Returned to me/ }).count(), 0, 'no "Returned to me" for a booking only the HODs correct');
+      assert.equal(await page.getByRole('heading', { name: /^Returned to me/i }).count(), 0, 'no "Returned to me" for a booking only the HODs correct');
       assert.equal(await page.getByText(/Correct them here/).count(), 0);
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }

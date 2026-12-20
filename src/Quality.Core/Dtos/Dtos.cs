@@ -61,7 +61,7 @@ public sealed record ResetPasswordRequest(string NewPassword);
 
 // ---- Readiness ----
 /// <summary>Warnings do not make the API "unavailable" but need attention (e.g. entries without a production day: run db/12).</summary>
-public sealed record ReadinessDto(string Status, IReadOnlyDictionary<string, string> Components, IReadOnlyList<string>? Warnings = null);
+public sealed record ReadinessDto(string Status, IReadOnlyDictionary<string, string> Components, IReadOnlyList<string>? Warnings = null, string? RegisterProfile = null);
 
 // ---- Shifts (#2) ----
 public sealed record ShiftDto(string ShiftCode, string ShiftName, string StartTime);

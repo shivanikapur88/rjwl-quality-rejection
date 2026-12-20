@@ -53,7 +53,7 @@ public sealed class SqlFixture : IAsyncLifetime
         }
         await RunScripts(MasterCs, "01_master_schema", "02c_entries_schema_PRE_FINAL", "03_seed_reference", "04_seed_phenomena",
             "05_DEV_ONLY_placeholder_machines",   // test database only: the workflow needs machines
-            "08_upgrade_master_review_fixes", "09_upgrade_entries_indexes", "11_upgrade_master_shifts_corrections", "12_upgrade_entries_shift_reversal", "13_upgrade_master_production_counts", "16_upgrade_master_login_known_clients", "17_upgrade_master_phenomenon_report_class", "18_upgrade_master_analysis_datasets", "19_upgrade_master_shopfloor_register", "20_upgrade_master_register_verification", "22_upgrade_master_register_r59", "23_upgrade_master_register_r60", "24_upgrade_master_register_r61", "25_upgrade_master_register_r65", "26_upgrade_master_register_r66", "27_upgrade_master_register_r67",
+            "08_upgrade_master_review_fixes", "09_upgrade_entries_indexes", "11_upgrade_master_shifts_corrections", "12_upgrade_entries_shift_reversal", "13_upgrade_master_production_counts", "16_upgrade_master_login_known_clients", "17_upgrade_master_phenomenon_report_class", "18_upgrade_master_analysis_datasets", "19_upgrade_master_shopfloor_register", "20_upgrade_master_register_verification", "22_upgrade_master_register_r59", "23_upgrade_master_register_r60", "24_upgrade_master_register_r61", "25_upgrade_master_register_r65", "26_upgrade_master_register_r66", "27_upgrade_master_register_r67", "28_upgrade_master_register_r87",
             "seed/register_catalogue_synthetic");   // R59: the synthetic catalogue (invented labels)
         await RunScripts(GdcCs, "02a_entries_schema_GDC_AndonDB", "09_upgrade_entries_indexes", "12_upgrade_entries_shift_reversal");
         await RunScripts(CncCs, "02b_entries_schema_MachineShopDB", "09_upgrade_entries_indexes", "12_upgrade_entries_shift_reversal");
@@ -87,7 +87,10 @@ public sealed class SqlFixture : IAsyncLifetime
                 ["Jwt:Audience"] = "QualityRejectionApp", ["Jwt:ExpiryMinutes"] = "480",
                 ["LoginThrottle:RequestsPerMinutePerClient"] = "100000",   // the whole suite runs from one test client address
                 ["Bootstrap:AdminEmployeeCode"] = AdminEmp, ["Bootstrap:AdminUsername"] = AdminUser, ["Bootstrap:AdminPassword"] = AdminPassword,
+                ["Register:HistoricalFixture"] = "true", // pre-capture API fixtures only. R92 explicitly exercises capture.
                 ["Register:ApprovalLevels"] = "1",   // R55: the earlier one-step review; the two-level tests pass 2
+                // R83: the earlier rounds' two-level tests book Machine Shop MR without a casting date; the R83 tests switch it on
+                ["Register:CastingDateAtMachining"] = "false",
             };
             foreach (var (k, v) in overrides) settings[k] = v;
             foreach (var (k, v) in settings) b.UseSetting(k, v);   // UseSetting: visible to Program's top-level configuration reads

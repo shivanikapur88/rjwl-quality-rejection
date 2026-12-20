@@ -1,5 +1,56 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R102
+
+[Rework amendment checks, destination casting age, durable Close and casting-cell recovery](R102_REVIEW.md). Isolated review only.
+
+## Round R101
+
+[Maker workflow, daily combinations, test profile and open decisions](R101_REVIEW.md). Retain the R99 and R100 safeguards. Isolated review only.
+
+## Round R100
+
+[Confirmed recording rules, reporting calculations, limits and open decisions](R100_REVIEW.md). This section supersedes earlier gross or net questions.
+
+## Round R99
+
+[Unconfirmed Start, draft revisions and pending HOLD recovery](R99_REVIEW.md). Synthetic review only.
+
+## Round R98
+
+[Draft conflict handling and shift attendance checks](R98_REVIEW.md). Local review only.
+
+## Round R97
+
+[Handover, station changes, earlier drafts and retired options](R97_REVIEW.md). All plant restrictions remain in place.
+
+## Round R96
+
+[Operator recovery, shift checks, management reconciliation and review limits](R96_REVIEW.md). Private review materials stay outside Git.
+
+## Round R94
+
+[Management reporting, calculation definitions and review evidence](R94_REVIEW.md). Internal synthetic review only.
+
+## Round R93
+
+[Operator confirmations, HOLD filters, clock checks, reconciliation and verification](R93_REVIEW.md). Internal synthetic review only.
+
+## Round R92
+
+[Detection in both profiles, HOLD, reporting and test guidance](R92_REVIEW.md). This supersedes the R91 detection settings.
+
+## Round R91
+
+[Review the R91 corrections, trial settings and private sample instructions](R91_REVIEW.md). This supersedes earlier defaults and manual time entry.
+
+## Round R90
+
+See [R90 corrections and trial checks](R90_REVIEW.md) for HOLD ownership, casting chronology, count corrections, MR coverage, worked-shift validation, private staging and the separate connected profiles.
+
+
+See [R89 production, traceability and reporting](R89_REVIEW.md) for the current review profile and private master handling.
+
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
 - the register month as a DPR workbook for the morning dashboard, and as the app's analysis dataset;
@@ -102,7 +153,7 @@ The operator only chooses. Free text is never a defect. Each station offers exac
 - GDC-CAST: Warm-up, and the 25 casting defects of *GDC Stage* (F:AD).
 - MC-LINE:
   - the 19 MR defects of *Machine shop MR* (E:X);
-  - SETTING, booked once under CR;
+  - SETTING: machine setting usage, which adds 0 from 7 Dec (R59 revised; before that it was booked once under CR);
   - the 34 casting defects of *Machine shop CRAM* (E:AL).
 - PT-INSP and FI-INSP: the 34 casting defects of the *PT* and *FI* sheets.
 - REWORK: the operations of *Detailed Rework Data*, by stage:
@@ -501,7 +552,7 @@ The table is configuration (`BookingPoints`, sent with the context as `layout`).
 | Stage-specific CRAM defects | Air Leakage only at MC (3B); Porosity only at PT (4), retired from MC; Paint Peel Off and Over DFT only at FI (5). A retired option is refused by name ("was retired from the …") | `A5_stage_specific_CRAM_defects_…`, catalogue asserts in `RegisterTests`, `R59_B1_…`, r59_screens (Air Leakage at PT refused) | pass |
 | Rework matrix: group → operation → phenomenon, with local numbering | `qa.RegisterDefects` rows `ReworkOperation` and `ReworkCause` per group, `OptionNo` restarting in each group and each operation, a `StableKey`, `CatalogueVersion`. The server checks point → group → operation → phenomenon, the count of operations (1 or more) and the work location. The screen offers only the station's groups, then that group's numbered operations, then their phenomena | `A6_every_allowed_rework_pair_…` (67 pairs and a disallowed pair per group), `R59_B1_…` (six refusals), r59_screens (cause picker) | pass |
 | Rework counted in operations beside bookings | The rework report lists operations and bookings per point, operation and phenomenon, with its DPR column or "unmapped" | `A7_rework_counts_operations_…`, `R59_B2_…`, `R59_B4_…` | pass |
-| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total includes SETTING. *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
+| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total leaves SETTING out (usage that adds 0, R59 revised). *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
 | Cavity and shift kept apart; unreadable cavity explicit | `cavityUnreadable` is a state with no die, never inferred from the shift. A row "cavity cannot be read" on the sheet | `A3_…` (two tests), r59_screens (PO unreadable row) | pass |
 | Incomplete ranges named | A range with waiting bookings, a removed source or an unmapped operation is `incomplete`. Each item is named once, with the right plural ("4 bookings awaiting approval", "1 booking returned to its maker") | `A11_an_incomplete_range_…`, `R59_B2_…`, r59_screens | pass |
 | Bridge to the headline and the DPR | Separate lines for Warm-Up, GDC and PO casting defects, Setting, MR, CR, CRAM at MC/PT/FI, RCM and rework operations, each naming its DPR measure and whether it agrees | `R59_B2_…`, r59_screens | pass |
@@ -549,6 +600,7 @@ Acceptance test 8 (S1/S2 with the plant's times) is now covered by the shared re
    - `Register:ReciprocalCover:n:ShopA`, `:ShopB`, `:From`, `:To`
    - `Register:ShiftCutover`
    - `Register:HistoricalShifts` (R63; default `A,B,C`: the shifts of the schedule in force before the cutover)
+   - `Register:CastingShiftsBeforeCutover` (R84; the casting shifts offered for a casting date before the cutover; default: `Register:HistoricalShifts`). A plant decision: confirm the historical casting schedule before installation
    - `Register:ShiftMap:<old shift>` = `S1` or `S2`
    - `Register:OneWheelPerPunch`, `Register:CavityRequired`, `Register:UnreadableCavityAllowed`, `Register:LeakNoRetest`
 
@@ -1016,6 +1068,508 @@ The owner tested R79 (`de1fb99`) on synthetic data and a disposable SQL Server: 
 
 **Decision (Astra, R78 review), unchanged:** one supervised release-signed tablet on the isolated synthetic instance: **yes, for diagnosis**. Plant-server installation, parallel running and live capture: **on hold**. The plant sheets and the DPR stay in use.
 
+## Round R81 (Astra's review of R80)
+
+Astra's decision on R80: R80 resolves the owner's three R79 issues, and the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis only. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay **on hold**. R81 carries Astra's M1, L1 and L2 and the range-note suggestion.
+
+| Finding | R81 |
+|---|---|
+| M1. Invalid casting dates remained confirmable | `isoDay` now takes exactly `yyyy-mm-dd` and a real day: year 1 to 9999 (as the server's `DateOnly`), month 1 to 12, and a day that month has. R80 read the first ten characters through `Date.parse`, which rolls 2031-02-29 over to 1 March, takes year 0 and ignored trailing text. The calendar rule is one helper, `realDate`, now used by both the casting date and the server-time reader (`timeOf`), which had its own copy. On the operator form, a casting date that is not a real day is refused with "Enter the wheel's casting date.". Test `r81_workflow.js m1_casting_dates_in_confirmation`: 2032-02-29 is confirmable; 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk, 2032-02-29T00:00:00 and "soon" are not, and nothing is sent |
+| L1. Keep native validation enabled | The browser's own checks stay on. They are not turned off, and the `novalidate` property name is left as it is. Each control the browser finds wrong is given the tablet's sentence (`setCustomValidity` on the `invalid` event) before the browser shows it, so its message is in the tablet's words and language: "Enter a whole number.", "Enter a number of 99999 or less." (or 999999, or another highest number), "Enter a number of {0} or more.", "Choose a date on or before {0}." (the latest casting date), "Choose a date on or after {0}.", "Enter the complete date.", "Fill in this field.". The sentence is cleared on the next input, so the browser judges a changed value afresh. The tablet's own check (`check()`) now also refuses fractions ("Enter a whole number.") for parts made, rejected, reworked, moved and counted. Test `r81_workflow.js l1_form_messages`, in English and in Hindi: 1.5 and 100,000 are stopped by the browser with the tablet's sentence; 1.5 is refused by the tablet's own check with the browser's check off; a casting date after the production day is stopped with the latest date named; 2 is sent |
+| Range note (Astra's suggestion) | The note names the date that moved and its new value: "The maximum range is 31 days. To date changed to 21 February 2032." (or "From date changed to …"). A From chosen after To, or a To before From, now says so too: "To date changed to {0}, so it is not before the From date." / "From date changed to {0}, so it is not after the To date.". In R80 that case moved the date silently. All with Hindi. Test `r81_workflow.js l1_range_notes` |
+| L2. Timing-sensitive browser assertions | Walkthrough check 09 waits (bounded, 30 s) for either valid state of the handover view (the *Close shift* button, or the shift already Closed with who worked it), then for the closed state, instead of network idle plus 150 ms. The R59 weld-row step waits for the recorded line or either state of the row's button (*Open* or *Close*), opens the row only when it is closed, then waits for the recorded line. R80 waited only for *Open*, which a redrawn open row never shows. The business assertions are unchanged |
+| Isolation (Astra's recommendation) | `R61_H3_H4_a_month_end_HOD_correction…` reads exact handover totals of its shop and shift (1 awaiting another HOD, 1 awaiting verification). It shared 29 May 2034 with R60, R61_H6 and R62, and now has a month-end day of its own, 27 July 2034, with July closed on 5 August. The other shared days Astra listed assert specific booking identities or outcomes and are left as they are |
+
+**Older checks changed:** `r80_workflow.js q2_range_31_days` accepts the new note wording as well as R80's.
+
+**Upgrade:** no schema change and no script. The tablet bundle changes (R81 bundle in `sw.js`). Mixed builds are not affected: the server is unchanged.
+
+**Decision (Astra, R80 review):** the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed builds run separately. Physical tablet acceptance is still required. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
+
+## Round R82 (Astra's review of R81)
+
+Astra's decision on R81: the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay **on hold**. R82 carries Astra's M1, M2, L1 and L2, the shorter wording for a range turned round, and the two maintenance points on the browser's checks.
+
+| Finding | R82 |
+|---|---|
+| M1. Impossible rejection casting dates remained confirmable | The confirmation of chosen bookings (`payloadKnown`) now refuses, for every kind, a casting date that the booking carries and that is not a real day written exactly (`isoDay`). This covers both the payload's casting date and the booking's own. A casting date that is absent (no key, or null) keeps each kind's rule: optional on a rejection, required on a leak test. R81 checked only the leak test's. The date formatters (`fmtDate`, `fmtShort`, `fmtLongDate`) now format only a real day. Anything else is shown as written ("Cast on 2031-02-29"), never rolled over by `Date` to "Sat, Mar 1 2031". A missing day reads "–". An empty casting date is refused in the confirmation, because the form never sends one (it sends none). Test `r82_workflow.js m1_rejection_casting_date`: a CRAM rejection found at PT with 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk or "" in its payload, or 2031-02-29 on the booking, is not confirmable and nothing is sent. 2032-02-29, null and no casting date are confirmable |
+| M2. Booking timestamps bypassed the strict calendar | `memberKnown` reads the booking time with `timeOf`, the strict reader already used for every other server time (a real day, a time of day, a real offset), instead of `Date.parse`. Test `r82_workflow.js m2_booking_time`: 2031-02-29T07:02:00Z, 2032-02-30T07:02:00Z and 25 o'clock are not confirmable. A time without an offset and a time with seven decimal places are confirmable |
+| Answer 2. Maintenance of the browser's checks | The whole-number sentence is given to number inputs only (another control keeps the browser's message). The tablet now clears only a sentence it set itself (a `WeakSet` of the controls it gave one to). A custom error set by any other check stays, and is what the browser says, until that check clears it. Test `r82_workflow.js l1_validity_ownership` |
+| Answer 3. Range turned round | "To date changed to {0} to match the From date." / "From date changed to {0} to match the To date.". The Hindi is as Astra proposed: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख {0} है।" (and the From form). The 31-day notes are unchanged. Test `r82_workflow.js l1_range_order_wording`, in English and Hindi |
+| L1. Bounded waits could pass on an unrelated state | Walkthrough check 09 now waits (bounded, 30 s) until five things hold together: the filters show GDC, day 1, shift A; the server's answer for exactly that shift has arrived; the card's own chip reads "Shop-shift: Closed"; its row of who worked has the operator at GDC-CAST, handed over; and that answer says Closed, with that operator's handover. The R59 weld row captures the booking the dialog decided, from the decision the tablet sends (number and version). It then waits for that booking's card, by its reference, to carry "Rework PASS recorded by", opening the row again if a redraw closed it. It also reads that booking from the server: a PASS at that version, still Submitted. In both checks a timeout is a FAIL that says what was on screen, with a capture `FAILED_*.jpg` |
+| L2. Another handover assertion read too early | B3 H4 presses Close only once the card for GDC, day 2, shift B shows its Close button. It then waits (bounded) for the answer after the close and the card drawn from it: chip "Shop-shift: Shift ended — exceptions open", the exception "Handover not confirmed: Synthetic Operator GDC at GDC-CAST", the operator listed under *Handover not confirmed*, their row "Not handed over", and the server's answer listing their pending handover. Astra's failed run is kept in the evidence record (the R82 evidence section quotes it) |
+
+**Older checks changed:** `r81_workflow.js l1_range_notes` accepts R81's or R82's wording for a range turned round. `b14_recovery.js` runs `r82_workflow.js` after `r81_workflow.js`.
+
+**Upgrade:** no schema change and no script. The tablet bundle changes (R82 bundle in `sw.js`). The server is unchanged. An R81 tablet still confirms an impossible rejection casting date or booking time that a server answer carries; the server's typed fields keep such values out of normal answers.
+
+**Decision (Astra, R81 review):** the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
+
+### R82 review follow-up
+
+The tablet checks the production day, booking time, casting dates and payload before a positive decision. This applies to individual decisions as well as selected groups. If a booking and its payload both give a casting date, the days must agree. Reviewers can still return an unreadable booking for correction. A missing rejection casting date remains optional in the confirmation. A leak test still needs one.
+
+Cards and confirmations use the same timestamp reader as receipts. An explicit offset is applied once, and time ordering includes the fractional digits after milliseconds. If another validator replaces a tablet message, the tablet leaves the replacement alone.
+
+The synthetic checks in `r82_workflow.js` cover individual decisions, disagreement between dates, invalid production days, offsets across midnight and both orders of custom validation. Run `node tools/register/e2e/r82_workflow.js` with Playwright and Chromium available. The recovery suite includes these checks. The R64 and R65 synthetic machining fixtures use booking point 3A and group G3A for their named operations.
+
+For the real-API checks, run SQL integration separately from the register walkthrough. The handover checks match fresh answers to the shift and operator, including the final B3 close. The period and R77 checks wait for the report rows. R59 compares the selected weld and version with the decision request, visible receipt and stored result. The R77 storage fixture installs the old record and its simulated cap in one browser task.
+
+A submission card needs exactly one record for the current version. If it is missing or ambiguous, the tablet asks for a refresh and leaves other cards usable. A malformed submission time blocks approval. Return remains available for an unreadable booking only when its ID and version identify it unambiguously.
+
+Void as duplicate requires two readable bookings. The reviewer compares the references, versions, stations, times, makers and quantities, explicitly selects the original and gives a reason. The tablet excludes repeated IDs and candidates outside the shop, production day, shift or booking kind. The server still receives the original booking ID only. The `current_versions` and `duplicate_decisions` checks exercise these paths, bringing the R82 workflow to seven checks.
+
+This update changes the tablet bundle. No schema or server upgrade is required. The supervised physical tablet trial and plant holds remain unchanged.
+
+### R82 Fable check
+
+A Fable check of the follow-up found no High issue. It found two Medium issues and seven Low ones, all fixed on the tablet:
+
+- **Repeated booking ID (M1).** The same booking ID can appear twice in one list, in any letter case. Neither card can then be decided: Approve, Verify, Correct Entry, Return and Void are all held. This covers the review rows, the summary drill-down, the amendments list, the HOD queues and the operator's list. Other cards stay usable. As first delivered (`791c297`), this was checked within one row only; Astra's R82 review below widens it to the whole answer.
+- **Unreadable cards (M2, L4, L5, L7).** A reviewer's unreadable card now has a **Refresh** button beside the note. Each held decision button points to the note (`aria-describedby`), and a held Void is explained the same way. The note appears only where something is held. The operator, who decides nothing, sees "This booking could not be shown in full."
+- **Production day (L1, L2).** When the production day cannot be read, the screen says "The production day could not be read. Press Try again." After a retry, the focus returns to **Try again**.
+- **Void dialog (L3, L4).** The dialog labels both bookings: "Booking to void: …" and "Original: …". If no original is chosen, the list is marked invalid and takes the focus. The request to choose clears once an original is chosen.
+- **Validity message (L6).** A validity message the tablet set on a field is cleared once it no longer applies.
+
+The Fable check brought the R82 workflow to eight checks:
+
+- `repeated_ids` is new.
+- `current_versions` and `duplicate_decisions` now also check the Refresh button, the labels and the focus.
+
+The change touches the tablet bundle only. There is no schema or server change.
+
+### Astra's R82 reviews (M1, L1, M1 paging, M1 refresh)
+
+Astra kept PR #81 in draft for M1, then for its paging case, then for its refresh case (twice: a current server, then an older one). All of them are fixed on the tablet:
+
+- **M1. A repeated ID across rows.** Astra reproduced one booking ID under two defects of one summary answer. Approve, Return and the row's group approval stayed available, and the group was sent. The tablet now marks repeated IDs over the whole answer as soon as it arrives, before grouping or filtering:
+  - every entry of the summary answer;
+  - every row of the paged row answer, together with the further pages shown of the open row (each copy kept; see the paging case below).
+
+  In both views, a booking whose ID is repeated anywhere in that answer cannot be decided from any card. It is never a group member and cannot be selected for a group. Its card says it could not be shown in full. In the summary view, the row's group bar also says how many bookings were left out ("1 booking in this row could not be shown in full and is not included."). The other bookings of each row are decided as before. The marking stays within one answer: the HOD queue, the amendments list and the rework list are separate answers, and each is checked on its own.
+- **L1. A quantity changed without an input event.** A script or an assistive tool can set a field's value without an input event. Save then failed, for two reasons: the form's values were updated only on input, and the tablet's own sentence ("Enter a whole number.") stayed on the field. Now, at Save and at Save and book the next:
+  - every number field is read as it is on screen;
+  - the tablet's own sentences are taken off first, so the browser judges each value afresh and the sentence returns only where the value is still wrong.
+
+  A custom error set by another check is still kept. Text fields (wheel number, remarks, notes) are still read on input only.
+- **M1, paging. A repeated ID on a later page.** Astra's second review found the same gap across the pages of one row. Two bookings with the same ID and version but different quantities (1 and 9) came on successive pages. When the tablet joined a further page to the row, it dropped every booking whose ID an earlier page had shown. So the second copy never reached the repeated-ID check, and Verify was sent for the first. This joining had been in place since R75.
+  - A further page now keeps every booking it brings. Both copies are then marked as repeated, and neither can be decided.
+  - A booking ticked for the group before its repeat arrived keeps one box, so it can be taken out. Until then, Confirm is held and the bar says the chosen booking could not be shown in full. Once it is taken out, it has no box, and the other bookings can be confirmed.
+  - A booking ID never has more than one selection box, even when two cards show it.
+- **M1, refresh. A repeated ID shown last, then Refresh.** Astra's third review found the same gap after Refresh. A refresh reads the open row again as far as it was shown, and the tablet kept how far as the ID of the last booking shown. With the repeated copy shown last, page 1 already held that ID. So only page 1 was read again, the later copy was gone, nothing was marked, and Correct Entry sent Verify for the first copy. This stopping point dated from R76.
+  - How far is now the number of bookings shown, which a repeated ID cannot make ambiguous. The ID is still what the tablet asks the server for (`through`).
+  - Only a `through` answer longer than the first page shows that the server knows `through`. An answer as long as the first page is read on page by page. It may come from an older server that ignores `through`, or from one that stopped at an earlier copy on the first page. As first delivered (`bba52a9`), the tablet treated an answer that merely contained the ID as the whole re-read. Astra's fourth review found the result: with pages [A, B] and [A] on a server that ignores `through`, the second A was lost again and Verify was sent.
+  - A longer answer that ends at a booking with that ID, short of the number shown, stopped at an earlier copy. The tablet keeps it and reads on, page by page, within the same bound of 50 pages.
+  - A longer answer that ends elsewhere short of the number is the capped re-read (51 pages). As before, no page is read after it, and the screen says the row was shown further.
+
+New checks: `repeated_across_rows`, `l1_programmatic_value`, `repeated_across_pages` and `repeated_after_refresh`. The last runs two layouts, pages [A] [A] [B] and pages [A, B] [A], each on a server with `through` and on one that ignores it. The R82 workflow now has twelve checks. On `65991b8` only `repeated_across_pages` and `repeated_after_refresh` fail. On `7cb0375` and `bba52a9`, the commits Astra reviewed third and fourth, only `repeated_after_refresh` fails (11 of 12); on `bba52a9` only its [A, B] [A] case on a server that ignores `through` fails. The change touches the tablet bundle only, with no schema or server change.
+
+### R82 final Fable and Sonnet check (all pages: data and formulas, fonts and layout, Hindi)
+
+A complete Fable check and a complete Sonnet check read every page, the server's figures and the screenshots. No rate arithmetic was wrong (Σ rejects ÷ Σ production, rounded to two places, never an average of daily rates). The findings below were confirmed in the code before fixing; synthetic data only.
+
+**Figures (server).**
+- **Die rates (Fable H1).** The Period screen's die table counted every approved reject, while the rate tiles beside it leave out the rejects of a machine-shift with no production count. A die with a missing count kept those rejects with no wheels to divide them, so it could be ranked worst. Die rows are now read on the rate basis (`PeriodFacts.Kept`); the left-out rejects stay listed under "Left out of the rates".
+- **Top 3 defects (Fable H2, Sonnet M4).** The morning list could be headed by machine setting usage, which adds 0 to rejection (plant rule, 7 Dec). Setting is now left out (`RejectCategory.CountsAsRejection`), and categories are shown by their labels ("Warm-up", not `WarmUp`).
+- **Machine state (Fable H3).** A machine with only setting usage showed "Ran with rejects" and was never asked to confirm zero rejects. Setting is no longer counted as rejects, on the server (`MachineShiftRules.Classify`) and on the operator's machine board; such a machine needs its zero confirmed like any other.
+- **Old dashboard setting note (Fable M4).** A viewer who cannot see the machining shops was shown the 30 Nov sentence "Machine setting counts in CR" for a period entirely on or after 7 Dec. No transfer note is made for such a period now.
+
+**Booking points screen.**
+- **Hindi (Sonnet M1, Fable M2, M3).** The sheet rules, the bridge's cells and notes, the server's notes and the CR working line were in English in Hindi mode. They now have Hindi, including the composed sentences (patterns for values such as "Bridge "…": the sheet shows 4, the register 3."). The CR working key now matches the server's current sentence ("setting usage adds 0").
+- **Bridge column (Fable M1).** "Agrees" sat beside a DPR figure that differs by rule (setting 0, unmapped rework). The column is now "Sheet = register"; the notes say why the DPR figure differs.
+- **Phone layout (Sonnet M2).** On a phone the bridge reads as one card per measure: the measure, then each figure under its label.
+- A real 0 Total prints 0, not a dash (Fable L2).
+
+**Other pages.**
+- **Refresh and Try again (Sonnet M5, Fable L6).** Morning and Period have a Refresh button (the provisional note asks for one). A screen that cannot be read offers Try again.
+- **Dashboard links (Sonnet M3, Fable L5).** The Quality web dashboard offers Booking points to the roles the register offers it to. "To review" matches the register's own tab.
+- **Layout (Fable M5, M6, L8, L9, L11; Sonnet L1, L3, L4).** On a phone the header scrolls away instead of covering about 200 px. A focused heading or field is never left under the header (`scroll-padding-top`). Filters are wide enough to read their values (14 rem). Header buttons and `details` summaries are 48 px, and text links have a taller tap area. Hindi headings have room for vowel signs (line height 1.45). The morning rework table has column headings.
+- Stale comments and README lines that still described setting as counted in CR are corrected (Fable L4, Sonnet L5).
+
+**Not changed, with the reason.** "1 wheels" in the three-figures sentence (Fable L3) needs singular templates for three counts in one sentence; left for a wording round. Fable L7 (today taken as the UTC date in the DPR month build) depends on the plant's time zone, which is not configured; it is noted for the plant set-up. The register stays light while the dashboard follows dark mode (Fable L12): a design decision for the owner. The verifier's summary table on a phone (Fable M7) still scrolls sideways to its counts, with the scroll hint.
+
+Tests: unit `Setting_usage_alone_is_not_rejects_in_the_machine_state` and `Die_rates_leave_out_rejects_of_a_machine_shift_with_no_count`; integration: the R59 revised headline test also checks that the Top 3 leaves setting out, and the R60 setting-usage test checks a GDC-only viewer gets no transfer note after 7 Dec. The walkthrough expects Booking points among the dashboard's register tabs. There is no schema change.
+
+### R82 second check: a complete Sonnet check, then a complete Fable check
+
+After the fixes above, a second complete Sonnet check and then a second complete Fable check read every page, the server's figures, the DPR export and about 40 screenshots each. Each finding was confirmed in the code before fixing; synthetic data only.
+
+**Sonnet check.**
+- **Operator summary (A).** "My bookings: summary" added machine setting usage to "Rejected wheels" (CRAM 2 + MR 1 + setting 1 printed 4). Setting usage now has its own line, "Setting usage (adds 0)".
+- **Post Operations casting day (B).** Post Operations books no machine and no casting day (booking point 2), yet the server's sentence and the sheet flag said its casting day and shift are recorded. Only PT and FI record them now, on the server (`RegisterValidation`), on the sheet (`SheetView.CastingDayShift`) and in the tablet's payload.
+- **Hindi (M1, M2, C).** The period's "8 Dec S1 GDC: 2 machine counts missing, left out" line and 45 entry checks (`RegisterValidation`, `RegisterMasterRules`: warm-up at GDC only, retired model or die, the booking-point and matrix rules) had no Hindi. They have it now, as entries or patterns. A refusal made of several checks is translated sentence by sentence, and a known message of two sentences is found whole. `tools/register/i18n_check.js` now also reads `RegisterRules.cs`, so a new check without Hindi fails the check (187 server sentences, up from 142).
+- **Dashboard rounding.** The dashboard printed rates with `toFixed`, which works on the binary value (29 ÷ 20,000 printed 0.14%; the register prints 0.15%). Rates now round half away from zero, as the register does. The By-shop setting note says "from 7 Dec setting usage adds 0".
+- **Screens (L3–L9, G, J).** WIP headings sit right-aligned over their figures. Unnamed headings have a screen-reader name. A heading cell is a column heading unless it heads a row. Each rejection-sheet row has its model as the row heading. Tooltips are translated. "Left out" is said once under the morning tiles instead of on every tile. A cleared date box shows the date still in use. Close shift, Reopen and Record as not worked send one request per tap. Text links have a 48 px tap area.
+
+**Fable check.**
+- **Hindi labels in composed lines (1).** The stage, category, kind and rework-stage labels were chosen after translating, so "Reject · Warm-up × 2" and "Found at GDC (casting)" stayed English in Hindi. The chosen label is translated now.
+- **Page width (2).** A screen-reader-only heading inside a wide table could widen the whole page on a phone. Each scrolling table is now its own positioning box.
+- **Focus (3), dates (5).** After a cancelled dialog, focus returns to its button. Every date box (shop and day, booking points, review range) shows the date still in use when cleared.
+- **Confirmed zero (4).** The operator's machine board said "Ran, no rejects (confirmed)" when only one of two counts was ticked; the handover (server) asks for every count that ran. The board now follows the server.
+- **Hindi source line (6).** "Historical workbook period: …" has Hindi.
+- **Category codes (7).** The review tables showed `WarmUp` and `Setting` as the defect. They show the labels now, and setting reads "Machine setting usage".
+- **Period tiles (8).** The left-out count was the same on every tile; it is shown once, in the "Left out of the rates" card. The last empty heading (Earlier reconciliations) has a name (9). A die with no wheels cast says so instead of "Provisional".
+
+**Not changed, with the reason.** Dates inside the server's composed lines stay in the English short form ("8 Dec") in Hindi; they are written by the server and read the same on the plant sheets. At tablet portrait width the verifier summary and Earlier reconciliations tables scroll sideways to their Open button, as on phones (scroll hint). The dashboard keeps its brand line as the page title (no `h1` change). A UncountedRejects gap for a machine that is off the producing roster but has rejects and no count could not be built from the tablet (it offers only the station's machines in service); it stays noted.
+
+Tests: unit tests check the Post Operations rule and that only PT and FI sheets carry the casting day; the Hindi check covers every entry check; the mocked workflows r60–r82 and the full real-API run cover the screens.
+
+### Astra's fifth R82 review (queue boundary, capped Refresh, operator figures, text at Save)
+
+Astra's review of `e2817d4` kept PR #81 in draft and passed the basic checks. Four Medium findings, three Low items and one Hindi line were fixed together, each with a mocked regression check in `r82_workflow.js`. Each new check fails on the `e2817d4` tablet and passes now. Synthetic data only. The server and its figures are unchanged.
+
+- **M1, queue boundary.** The HOD queue and the rework queue ask for 101 bookings to learn whether more are waiting. The tablet cut the answer to 100 before looking for repeated IDs, so booking 101 repeating booking 1 left booking 1 decidable: Approve and Rework PASS were sent. The whole answer is checked for repeats first, then cut to the page. Check: `queue_boundary`.
+- **M2, capped Refresh.** In a row of 53 pages whose page 52 repeats page 1, a Refresh reads again only 51 pages (the bound is kept). The repeat it no longer saw was forgotten, and Correct Entry sent Verify for booking 1. An ID found repeated in a row is now remembered for that row and those filters, and stays held until a read covers the row again: the whole row (no further page) or a Refresh that read again everything shown before. A row read whole without the copy makes the booking decidable again. Check: `capped_refresh`, on a server with and without `through`.
+- **M3, operator screens.** (A booking counts as readable when its ID is listed once and it has exactly one current-version record with a payload; the reviewers' stricter field check is not applied to the operator's own list, which takes no decision.)
+  - "Show more returned bookings" now keeps every booking a page brings. If a page repeats an ID shown earlier, both copies are held and neither can be corrected.
+  - The operator's own bookings are judged before any figure is made from them. A booking listed twice, or without exactly one current-version record, is shown as "This booking could not be shown in full." It counts in no figure.
+  - The machine board and "My bookings: summary" say how many bookings are left out. With quantities 1 and 9 on two copies of one booking and a valid 2, the board shows 2, not 12.
+  - A booking with no current-version record no longer leaves the screen blank.
+  - Check: `operator_summaries`.
+- **M4, text at Save.** Save reads the wheel number, casting date, remarks, correction note and amendment reason from the form as they are on screen. A value set without an input event (a script, an assistive tool, autofill) was sent stale: SYN-W-0002 shown, SYN-W-0001 sent. Check: `m4_text_at_save`.
+- **Hindi.** The server's booking-point sentences now name the stage and category in the tablet's Hindi labels. Before: "PO पर 8 Dec को मिला Casting रिजेक्ट". After: "पोस्ट ऑपरेशंस पर 8 Dec को मिला कास्टिंग डिफ़ेक्ट रिजेक्ट". This covers the five composed patterns: the station's stage, the booking point, "not booked at", "no booking point" and "choose from the list". The date stays in the server's short form, as noted earlier. Check: `hindi_composed_labels`.
+- **Low items.**
+  - Earlier reconciliations show the day from the same local time as the clock time. Before, the day was taken from the first ten characters of the UTC stamp, so it could disagree with the time.
+  - Repeated cards of one ID get distinct element IDs (`card-<id>-2`, …), so focus after "Show more" lands on the right copy.
+  - The operator's start screen checks the production day before any calendar arithmetic. If the day cannot be read, it says so with Try again.
+
+**Answers recorded.** One checkbox stays. Return stays possible when the ID and version are unambiguous. Void needs two readable bookings. A repeated ID gets neither Return nor Void.
+
+**Limit (since closed).** At `00bc7af` a drop-down list changed by a script without a change event was not read again at Save. Astra's sixth review (below) closed it: Save reads every control.
+
+**Release.** Approved: the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets. All plant gates are unchanged.
+
+### Astra's sixth R82 review (form at Save, hidden repeats, duplicates before filtering, operator numbers)
+
+Astra's review of `00bc7af` kept PR #81 in draft. It confirmed the earlier fixes and the basic checks. It found four remaining areas, each now fixed and covered by a mocked check in `r82_workflow.js`. Each new check fails on the `00bc7af` tablet and passes now. Synthetic data only. The server and its figures are unchanged.
+
+- **M1, Save sends what the form shows.** Save now reads every control of the form as it is on screen, before anything is redrawn: numbers, text, dates, radio buttons, drop-down lists and tick boxes. That includes a value changed without its input or change event (a script, an assistive tool).
+  - Before: a leak-test result shown as Fail was sent as Pass (and the reverse), a transfer shown going to FI was sent to PT, and a count put to 0 redrew the form before the remarks were read, so the remarks of the last input event were sent.
+  - A choice that other choices depend on (what was rejected, the rework stage, operation or booking point, the model, the unreadable-cavity box) changed without its event is not sent. Its dependent choices are cleared, as its own event clears them, the form is drawn again with that choice, and the person is asked to check the form and press Save again.
+  - A radio group or drop-down list whose value was never one of its own options is left as it was (the field checks still apply).
+  - Check: `form_at_save`.
+- **M2, hidden repeats in a selection.** A booking ID found repeated in a row is remembered for that row and those filters (R82 follow-up). The remembered set now also applies to chosen bookings that are not on screen: after a Refresh capped at 51 pages, a booking chosen on page 52 whose copy was on page 53 stays held, with its reason ("listed more than once in this row") and its own Take out. Confirm checks the set again at the moment it is pressed, and sends nothing if a chosen booking is in it. The 51-page bound and the single checkbox are unchanged. Check: `hidden_repeat_member`, on a server with and without `through`.
+- **M3, repeats found before anything is filtered or removed.**
+  - The one-level review list marks the whole answer before filtering it by status. One ID answered as Submitted and as Returned is held in either list: no Ratify & approve. Check: `one_level_status`.
+  - A booking kept on the tablet is matched with the server's answer only when its ID is listed once there. Two server copies of the ID, agreeing or not, are ambiguous: the tablet copy is kept for reconciliation, whatever the order of the answer. One matching copy still removes it, as before. Check: `outbox_ambiguous`.
+- **M4, operator numbers.** The operator's readability rule (one ID, one current-version record with a payload) now also checks the fields the figures use, by kind and within the server's bounds: a count or quantity is a whole number (a production count 0 to 99999, a rejection, transfer or rework 1 to 99999, a WIP count 0 to 999999), and a machine is a whole number or none. A quantity sent as the text "9" beside a valid 2 is left out (the board shows 2, never 92 or 29). Check: `operator_numbers`.
+- **Wording (answer 4).** Records left out are counted as entries: "{0} entry could not be shown in full and is not counted." and "{0} entries could not be shown in full and are not counted.", with Hindi. Two copies of one booking are two entries, not two bookings.
+
+**Limit.** The form is read at Save. A value changed without its event is not seen before Save, so a dependent part of the form (for example the list of dies under a model) follows the last event until Save redraws it.
+
+**Release.** Unchanged: approved for the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets or the DPR.
+
+### Astra's seventh R82 review (shifted repeats, version-1 history, returned letter case, machine board)
+
+Astra's review of `1259cd9` kept PR #81 in draft. It confirmed the four earlier cases and the basic checks, and answered the six questions:
+- sending the visible leak result needs no extra confirmation;
+- the "entries" wording is accepted in English and Hindi;
+- a production count of 0 is valid;
+- a missing machine is valid only where the server allows it;
+- the tablet is fit for the supervised diagnostic run.
+
+It reproduced four more cases with synthetic fixtures. All four are inconsistent or malformed answers that the normal server is not known to produce. Each is now fixed and covered by a mocked check in `r82_workflow.js`, which fails on the `1259cd9` tablet and passes now. The server is unchanged.
+
+- **M1, a repeat moved to the next page.** A repeated ID remembered in a row is released only by a read of the **whole** row (no further page). A Refresh that read as many bookings as were shown is no longer taken as proof.
+  - Astra's case: the row `[A, B, C, A, E]` is shown to 4 bookings, so A is held. The row then becomes `[A, B, C, D, A, E]` with an unchanged digest, and Refresh reads `[A, B, C, D]`. R82 released A, although its copy was on the next page.
+  - A hold that comes only from the remembered set is taken off the card before each whole-row judgement, so a row read to its end with "Show the next bookings" is judged afresh. A copy in the answer itself is marked again.
+  - The 51-page bound is unchanged.
+  - Check: `shifted_repeat`, on a server with and without `through`.
+- **M2, two original records.** A tablet entry is removed only when the server's submission has exactly one version-1 record and it matches. Two version-1 records are an ambiguous history, so the entry is kept for reconciliation in either order. R82 compared the first listed: with quantities 3 and 8, the tablet entry of 3 was removed. Check: `outbox_history`.
+- **M3, returned bookings in any letter case.** Repeats are found in the whole returned answer, all pages, before the IDs shown in the list above are left out. IDs are compared in lower case.
+  - The copies of an ID repeated in the returned answer stay listed and held, even when the list above shows the ID. That copy in the list above is held too.
+  - Astra's case: one ID in lower and upper case, quantities 1 and 9. No Correct is offered on any copy.
+  - Check: `returned_case`.
+- **M4, the machine board.** The operator's figures follow the server's machine rules (`RegisterValidation`):
+  - a production count names its machine;
+  - a reject found at GDC or in machining names its machine, while PO, PT and FI book none;
+  - `noRejectsConfirmed` is `true`, `false` or absent, never text.
+  - A booking that breaks these rules is left out with the usual explanation. The board says "Ran, no rejects (confirmed)" only for a tick that is exactly `true`. Even then, while an entry of the shift is left out, it says "Ran; cannot be confirmed while an entry is not shown in full" (with Hindi).
+  - Astra's case: a count of 50 confirmed beside a machining reject of 3 with no machine. The board no longer confirms, and the reject is said to be left out. The text "false" is no confirmation.
+  - Check: `machine_board_confirm`.
+
+**Limit.** A row longer than the 51-page bound keeps a remembered repeat held until it is read to its end with "Show the next bookings". This holds rather than guesses.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's eighth R82 review (ambiguous history, row totals, incomplete board coverage, walkthrough waits)
+
+Astra's review of `d9d117d` kept PR #81 in draft and kept the supervised diagnostic approval. It confirmed the seventh-review cases and the basic checks. Its additional cases passed 1 of 7 on `d9d117d`. Each finding is now fixed and covered by a mocked check in `r82_workflow.js`. The five new checks fail on the `d9d117d` tablet and pass now. The server and the schema are unchanged.
+
+- **M1 and M2, one history assessment.** The tablet now judges the server's history of an entry in one place (`historyOf`). The send's receipt, the look-up, the settlement (retire) and the operator's refresh all use it. A history is clear only when it has:
+  - exactly one original record (version 1);
+  - exactly one record of the current version (`currentVersion`);
+  - a payload on each.
+
+  Anything else is an ambiguous history.
+  - **M1, an ambiguous receipt.** A receipt or look-up with an ambiguous history is no answer either way. The entry stays awaiting under its own number. It is checked again automatically, and the card says: "The server lists more than one original or current version of this entry, so it cannot be confirmed. It stays here under its own number and is checked again automatically; do not enter it again." (with Hindi). No "Correct and send again" and no Discard are offered.
+    - Astra's case: production 3, with a receipt and look-up that both list version-1 records 3 and 8. R82 recorded "a different entry" and offered Correct; pressing it booked the count again under a new number (2 POSTs, 2 IDs).
+    - A copy that an earlier build left refused as "a different entry" is looked up again. If its history is ambiguous, it goes back to awaiting under its own number.
+    - "Correct and send again" and Discard on such a copy look it up first. They act only while the server still holds a complete entry that differs.
+    - Check: `receipt_ambiguous`.
+  - **M2, the current version.** The tablet copy is removed only when the history is clear and the one original matches what the tablet sent.
+    - A legitimate amendment (one version 2 that differs) still removes the copy, because the tablet sent the original.
+    - Two version-2 records keep it. R82 compared only version 1 and removed it.
+    - Check: `amended_history`.
+- **M3, a contradictory last page.** A remembered repeat in a row is released only when two things hold:
+  - the last page has arrived;
+  - the bookings read are exactly the row's declared total (the server's `total`, which counts every booking of the row).
+
+  A last page short of that total keeps the hold. The row then says "This row counts {0} bookings, but {1} were read. Bookings found repeated earlier stay held until the row is read in full: press Refresh." (with Hindi).
+  - Astra's case: `[A, B, C, A, E]` shown to 4 bookings, then a row that counts 6 but sends `[A, B, C, D]` with no further page. R82 released A.
+  - Check: `row_total`, on a server with and without `through`. A Refresh where 4 of 4 bookings are read releases A.
+  - The 51-page bound is unchanged.
+- **M4, incomplete coverage on the machine board.** The rule stays shift-wide, as Astra asked. While an entry of the shift is not shown in full, or the shift list is cut at its limit (the latest 1,000 of 1,001), the board shows no affirmative confirmation:
+  - no "Ran, no rejects (confirmed)": it shows "Ran; cannot be confirmed while an entry is not shown in full" or "Ran; cannot be confirmed while not every entry of the shift is listed";
+  - no "Confirmed zero production": it shows "Count 0; cannot be confirmed while an entry is not shown in full" or "Count 0; cannot be confirmed while not every entry of the shift is listed".
+
+  The readable counts are still shown. A cut list adds the note "Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed." All of these have Hindi. Checks: `board_capped` (count 50 confirmed, and count 0) and `zero_unreadable` (a count of 0 beside an unreadable count of the same machine).
+- **Returned bookings, the hint (answer 3).** Every returned copy stays listed and held. When a copy cannot be shown in full, the hint now reads "Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.", with Astra's Hindi.
+- **Walkthrough waits (low).** Two checks that failed on Astra's first run now wait, with a time limit, for the state they check, as check 09 does:
+  - "the Quality Manager records being on the shift" waits for "You are on shift here since";
+  - "Machining shop day 1, shift A, closed" waits for the Close button, or for the shift already Closed. It closes the shift, then waits until the card's own chip and the server's answer for that shift both say Closed.
+
+  A timeout is a FAIL with what was on screen and a capture.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's ninth R82 review (one ambiguous entry, independent bookings, one visible card)
+
+Astra's review of `2a88bb0` kept PR #81 in draft and kept the supervised diagnostic approval. It accepted the eighth-review corrections (the history assessment, the row-total release rule and the board coverage rule) and confirmed the basic checks. Its eight additional cases passed 6 of 8. The two that failed are fixed below. Each is covered by a mocked check in `r82_workflow.js` that fails on the `2a88bb0` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, one ambiguous entry no longer holds up the others.** An ambiguous history belongs to one entry, not to the server or the network. When a send's receipt or look-up finds one:
+  - the entry stays awaiting under its own number;
+  - it is checked again later, with backoff;
+  - the entries after it in the queue are still sent.
+
+  A receipt that says nothing (`201 {}`), no answer, or a server error still stops the batch, as before. Handover and Close still wait while any entry is on the tablet.
+  - Astra's case: A (production 3) with a receipt listing version-1 records 3 and 8, and B (5) saved one second later. R82 at `2a88bb0` sent `[A, A]`, and B never left the tablet. Now A, then B; B is cleared and A is kept.
+  - Check: `later_booking`.
+- **M2, the ambiguous entry stays visible with its explanation.** The tablet marks such an entry (`ambiguous`) until the server answers it either way. It is shown once, as the tablet's own card, with:
+  - its entry number ("Show the whole number");
+  - the explanation, in Astra's wording: "This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager." (with Astra's Hindi).
+
+  Every server copy of that number is left out of the operator's list and the returned card, so it is never shown or counted twice. The entry is in no figure. The board and the summary say "1 entry awaits a check of its version history and is not counted." While it waits, no machine is shown as confirmed: "Ran; cannot be confirmed while an entry awaits a check of its version history" and "Count 0; cannot be confirmed while an entry awaits a check of its version history" (all with Hindi). The card offers only "Check now", with no Correct and no Discard.
+  - Astra's case: the ambiguous booking is in its receipt, its look-up and the shift list. R82 at `2a88bb0` hid the tablet card behind a generic "could not be shown in full" server card.
+  - Check: `visible_hold`.
+- **Returned bookings, the hint's opening (low).** When a returned copy is held, the hint opens "Bookings that a reviewer sent back to you." on every screen. It never says "not in the list above", because a held ID repeated in the returned answer is shown in both lists.
+- **Walkthrough, the final Close of GDC day 2 shift B (intermittent).** `approveAll` stops as soon as no "Ratify & approve" button is drawn, and a redraw can cause that too. Before the final Close, the walkthrough now approves until the server lists nothing of that shift awaiting a decision, redrawing the review list between rounds (bounded at 30 s). The strict Close assertion is unchanged; if bookings are still awaiting, its failure says how many.
+- **R70 `m3_group_first_under_one_lock` (intermittent, still open).** I could not reproduce it: 25 isolated runs under CPU load passed. A separate experiment (700 trials: a storage write in one tab, then a Web Lock released to another tab) never read stale storage. The tablet checks the group slot under the same signer lock as the reservation of a press. If the check fails again, it now says how many presses and groups were sent and whether this tab could see the other tab's group record. The cause is not established.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's tenth R82 review (no action on an ambiguous booking, one held card, neutral waiting wording)
+
+Astra's review of `443a062` kept PR #81 in draft and kept the supervised diagnostic approval. It accepted the ninth-review corrections, then found three presentation and action paths that still treated an ambiguous booking as an ordinary one, plus a gap in the walkthrough's final-Close guard. Each tablet path is covered by a mocked check in `r82_workflow.js` that fails on the `443a062` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, no correction or rebook of an ambiguous booking from any screen.** The tablet now works out the operator's ambiguous entry numbers from its own outbox (`ambiguousIds()`), whatever the screen. It no longer relies on the shift screen having drawn them.
+  - The returned card on the start screen ("Change station") leaves them out, as the shift screen already did.
+  - Before a correction form or a rebook opens, and again before either is sent, the tablet reads its outbox again (`ambiguousNow()`). If the entry has become ambiguous meanwhile, nothing is sent and the operator sees the ambiguous-history explanation.
+  - Checks: `change_station` (no Correct and no rebook on the shift and start screens; nothing sent) and `correct_recheck` (a correction opened before the entry was marked ambiguous is refused at Save; no `POST /versions`).
+- **M2, a booking returned twice is still one held card.** When the server's returned list carries the same number twice (for example in lower and upper case), the ambiguous exclusion now comes first. The one-card rule for repeated returned copies still applies to every other booking.
+  - Check: `returned_twice` (one tablet card; no "Returned to me (n)" and no missing-entry note, on the shift and start screens).
+- **M3, no "(confirmed)" while confirmation is pending.** The held card of a production entry no longer says "No rejects on this machine this shift (confirmed)". It says "No rejects was selected when this entry was saved. Confirmation is pending." (Astra's wording).
+  - Check: `held_confirmation`.
+- **Waiting chips (answer 2).** The machine chips use Astra's shorter labels: "Ran — confirmation pending" / "चली — पुष्टि बाकी है" and "Count 0 — confirmation pending" / "गिनती 0 — पुष्टि बाकी है". The count-present checks are unchanged.
+  - Check: `waiting_chips` (English and Hindi, a count of 50 and of 0, at 800×1280, with no sideways scroll).
+- **Hindi for review.** The Hindi of the M3 sentence is mine: "इस एंट्री को सेव करते समय 'कोई रिजेक्ट नहीं' चुना गया था। पुष्टि बाकी है।" It needs Astra's or the plant's check.
+- **L1, walkthrough final Close.** `approveQueue` now applies its 30 s deadline to every inner step (approval, list read and filter). A read that fails or times out counts as not done, and the result is `ok: false`. The final Close of GDC day 2 shift B runs only when the queue is `ok`; otherwise the check fails with the count still awaiting. The remaining immediate reads of the approval lists in the GDC correction sequence (seven to review, the returned note, the operator's change, the reviewer's version 2, the corrected and amended approvals, machining and day 2) are now bounded state checks.
+- **R70 `m3_group_first_under_one_lock` (diagnostic only).** As Astra asked, the check now records, at the locked decision point, what the second tab read of the group slot (relative to the first tab's write and release), and the order of the group and individual requests. The assertion stays strict. IndexedDB is not scheduled.
+- **Headings in Title Case (owner's request).** English headings on the register screens (h1 to h3, dialog titles) are now in Title Case, for example "My Entries This Shift", "Returned to Me (2)" and "Hand Over / Close My Shift". The change applies only when the headings are shown: the translation keys and the Hindi are unchanged. Short words (a, the, of, to, with, …) stay in lower case except at the start, codes and words with a capital or a digit are left alone, a phrasal particle after sign, log, hand, check, start, book or set is capitalised ("Sign In"), and data written into a heading as it was given (a workbook's file name, an address, a code such as `v1.2`) is kept exactly as written. Tests that compared heading text now expect Title Case or match it without regard to case.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's eleventh R82 review (a fresh check before every send, exact identifiers in headings)
+
+Astra's review of `e525311` kept PR #81 in draft and kept the supervised diagnostic approval. The tenth-review cases and the concurrent walkthrough passed on Astra's side (286 of 286). Astra found two remaining decision-safety gaps, two display gaps and one test-maintenance gap. Each is now covered by a check in `r82_workflow.js`: the five tablet checks fail on the `e525311` tablet and pass now; the helper check fails on the `e525311` walkthrough helpers. The server and the schema are unchanged.
+
+- **M1, a rebook that waited for another tab's lock.** Keeping a rebook request can wait for another tab's rebook lock. If the booking became ambiguous during that wait, the request was still sent. The tablet now checks its outbox again after the request is kept, immediately before `POST /rebook`. If the booking is now held (or the check fails, below), nothing is sent. The kept request stays on the tablet under "Pending rebooks" with its own new number and version, so a later send, once the booking is clear, is the same request. The earlier checks (before the form opens, and before the request is kept) stay.
+  - Check: `during_lock` (nothing sent while held; the form says why; once clear, Book again sends the same number).
+- **M2, a failed read no longer counts as "clear".** The fresh check now has three outcomes (`ambiguityNow`): `clear` only from a successful read, `ambiguous` (the Quality Manager explanation, as before), and `unknown` when the tablet could not read its saved entries. On `unknown` nothing is sent, the form and its values stay, and the tablet says Astra's sentence: "This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager." (Hindi: Astra's). A Correct or rebook pressed while reads fail opens nothing and says the same. The outbox read earlier is still used to show what was known; it is never taken as proof that a booking is still clear.
+  - Checks: `read_error_correct` and `read_error_rebook` (the booking becomes ambiguous and every fresh read fails after the form opened: no `POST /versions`, no `POST /rebook`).
+- **M3, identifiers keep their spelling in Title Case headings.** A heading now carries the values that identify something (`keep`): wheel numbers, machine codes, operation codes, booking references and person names in dialog titles. Each place such a value occurs in the heading is left exactly as supplied; only the surrounding interface words are put in Title Case. Any word that mixes letters and digits across a hyphen is also kept as written. A leak test now reads "Leak Test · Wheel syn-abc-007 · Fail". Defect, station and operation names from the catalogue are labels and stay in Title Case, as Astra's table allows. Explanatory text stays in sentence case; Hindi is unchanged.
+  - Check: `heading` (a hyphenated wheel number and a letters-only one, both shown as stored).
+- **Answer 3, the quoted option.** The held production card now says: '"No rejects" was selected when this entry was saved. Confirmation is pending.' The Hindi is unchanged (Astra accepted it).
+- **L1, the first Start screen after a fresh load.** With no open shift, the tablet reads the operator's saved entries before it draws the Start screen (as the shift screen already did), so its "Returned to me" card never offers Correct or rebook for an entry held as ambiguous. A failed read keeps what was read before; every action still checks again when pressed.
+  - Check: `fresh_start` (an ambiguous A and a clear B returned: Correct and rebook for B only).
+- **L2, walkthrough approval deadline.** `approveQueue` now passes its deadline into the steps themselves. `approveAll` and `dialogOk` check it immediately before each approval click, and a dialog reached after the deadline is cancelled, never approved. When the time is up, the helper waits for every step it started to stop before it returns, so no approval carries on into the next test step. The final-Close gate (`queueB.ok`) and the strict server-and-screen Close assertion are unchanged. The walkthrough now exports these helpers (its run starts only when it is run directly).
+  - Check: `approval_deadline` (a 1.5 s deadline and an approval dialog that opens after 2.5 s: the helper returns with the queue unproven, and no OK is clicked afterwards). On the `e525311` helpers the dialog's OK was clicked after the helper returned.
+- **R70 `m3_group_first_under_one_lock` (diagnostic only).** The diagnostic is now collected on every failure of the sequence: a timeout waiting for the lock, for the group or for the press; a missing group request; an unexpected individual press; and the checks after them. The assertion stays strict, and IndexedDB is not scheduled.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance (Astra asks that the rebook-during-lock, failed-read and identifier-display cases be part of it);
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's twelfth R82 review (Cancel during a wait, bounded approval clicks, the inserted identifier only)
+
+Astra's review of `17d87b4` kept PR #81 in draft and kept the supervised diagnostic approval. Astra ran the `e525311` regression package (52 of 52) and the basic suite against `17d87b4`, and found one Medium and three Low items. M1, L1 and L2 are now covered by checks in `r82_workflow.js`: the three tablet checks fail on the `17d87b4` tablet and pass now, and the helper check fails on the `17d87b4` walkthrough helpers. L3 is a change to the diagnostic in `r70_workflow.js`. A complete Fable check of the result followed; its findings are fixed below. The server and the schema are unchanged.
+
+- **M1, Cancel during a wait.** A correction or rebook could still be sent after Cancel:
+  - Book again waiting for another tab's rebook lock;
+  - a correction waiting for the tablet's read of its saved entries.
+
+  In both cases the form disappeared, and the request was sent once the wait ended. Cancel now ends the submission at once. The form's send is allowed only while the form is shown and Cancel has not been pressed, and this is checked after every wait. Nothing is awaited between the last check and the send.
+  - A rebook cancelled before its request was written keeps nothing new and sends nothing. The write itself asks, inside the rebook lock and immediately before it writes, whether the send was cancelled (Fable check). A Cancel while the request waits for another tab's lock therefore leaves nothing behind. A request kept by an earlier press stays exactly as it was.
+  - A rebook cancelled after its request was kept sends nothing. The request keeps its number and version under "Pending rebooks", and the tablet says: 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".' (Hindi: 'रद्द किया गया। कुछ भी नहीं भेजा गया। अनुरोध इस टैबलेट पर "लंबित दोबारा बुकिंग" में रखा गया है।').
+    Only the "Pending rebooks" card is drawn again (or put in before "Returned to me"); an open dialog and the choices on the Start screen stay (Fable check).
+  - A correction cancelled during its read sends nothing.
+  - An ordinary Save is saved once pressed (the entry is the tablet's record). If Cancel is pressed while it is being saved, the screen the person moved to stays: no next form is opened over it (Fable check). A failure after the person left the form is shown as a message where they are now.
+  - "Send the same request again" and "Check rebook" are unchanged: they are not form sends.
+  - Checks:
+    - `cancel_during_lock`, two parts:
+      - Cancel while waiting for the lock: nothing kept, nothing sent;
+      - Cancel after the request was kept, during the second check: no `POST /rebook`; the request keeps its number under "Pending rebooks".
+    - `cancel_during_read`: no `POST /versions`, after the held read has completed.
+- **L2, only the inserted identifier is kept.** R82 (eleventh) protected every occurrence of an identifier's text in a heading, so wheel number `wheel` left the label before it in lower case ("Leak Test · wheel wheel · Fail").
+  - Each identifying value (wheel number, known machine code, rework operation code, booking reference, the person in the handover dialog) is now marked where it is put into the heading text (`idText`). It becomes a text node of its own, which Title Case never changes. Nothing else is protected by its spelling, and the `keep` lists are gone.
+  - `describe()` returns `heading` (marked) and `title` (plain). Text that is not a heading never shows the marks. Data without marks is shown exactly as stored (Fable check).
+  - The text after an identifier is treated as the middle of the heading, so a joining word there stays lower case.
+  - The hyphen rule (letters and digits across a hyphen) stays as a second guard.
+  - Check: `heading_label` ("Leak Test · Wheel wheel · Fail" and "Leak Test · Wheel fail · Fail").
+- **L1, walkthrough approval clicks bounded by the deadline.** Playwright waits for a button to become usable before it clicks. R82 (eleventh) checked the deadline before that wait, so an OK enabled only after the deadline was still clicked. Now:
+  - the "Ratify & approve" click and the dialog's OK click are each given the time left as their timeout; a click that cannot be made in time is not made, and the dialog is cancelled;
+  - after an OK pressed in time, the waits for the server's answer and for the page to settle are bounded by the deadline as well. The field fill is bounded and cancelled the same way. A dialog that opens just after the deadline is waited for briefly and cancelled, never left open (Fable check);
+  - without a deadline (the walkthrough's own calls), a dialog that never opens or an OK that can never be pressed still fails the step, as before (Fable check);
+  - the server read in `approveQueue` is a fetch aborted at the deadline (`listBy`);
+  - every action and wait of the review filter (`qmFilter`) is bounded by the deadline.
+
+  The final Close gate is unchanged. The wait for running steps can outlast the deadline only by a step's clean-up (cancelling a dialog, at most about 2.5 s).
+  - Check: `approval_actionable`. The dialog opens at once with OK disabled for 1.8 s; the deadline is 1 s. The helper returns soon after the deadline (the check allows 1.5 s; about 40 ms here), the dialog is cancelled, and no OK is clicked. A read from a server that never answers stops at its 0.8 s deadline. The filter stops at its 0.7 s deadline.
+- **L3, R70 diagnostic.** The two waits that end `m3_group_first_under_one_lock` (the two-booking approval confirmation and the group slot clearing) are now inside the diagnostic block. The diagnostic also reports the message shown and the group slots left. The assertion stays strict, and IndexedDB is not scheduled.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra asks that both Cancel-during-wait cases be added, alongside the rebook-during-lock, failed-read and identifier-display cases;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's thirteenth R82 review (a failed Save after Cancel, stored codes and stored characters kept)
+
+Astra's review of `dd113c8` closed the twelfth review's M1, L1, L2 and L3, kept PR #81 in draft and kept the supervised diagnostic approval. Astra found one Medium and two Low items in independent testing. Each is covered by a new check in `r82_workflow.js` that fails on the `dd113c8` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, a failed ordinary Save after Cancel.** Save was pressed, then Cancel while the tablet stored the entry. When the store succeeded, the entry was kept and sent and the screen stayed, which was right. When the store failed, the tablet said "Your values are still here. Try Save again…", but the form had closed and the values were gone.
+  - While the form is open, the message is unchanged.
+  - Once the person has left the form, a failure that shows nothing was recorded gives a separate message:
+    - 'This entry was not saved or sent. Please enter it again. If the problem continues, write it on the paper slip and inform the Quality Manager.' (Hindi: 'यह एंट्री सेव नहीं हुई और न ही भेजी गई। कृपया इसे दोबारा दर्ज करें। यदि समस्या बनी रहती है, तो इसे कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को सूचित करें।', Astra's wording);
+    - a correction of an entry this tablet refused: the entry it corrects is still on the tablet, so it is to be corrected again;
+    - a refusal because the shift was being closed, was handed over or changed: enter it again only in the shift it belongs to;
+    - a page a newer version of the register has taken over: reload, then enter it again.
+  - These failures show that nothing was recorded: the tablet's store refused the entry (its transaction was not committed), or the save was refused before it was written. A correction already saved elsewhere (`stale`) is not such a failure, and nothing that reaches the server is changed: an uncertain receipt keeps its reconciliation.
+  - The message is shown on the screen the person is on, and a note "An entry was not saved" stays at the top of the shift and Start screens. It names the entry, for example "Production · SYN-M1: 47 · Save pressed at 10:42", and stays until the person presses "I have entered it again". The note is kept in the page's memory for that person and visit only; a reload or a sign-out clears it.
+  - Check: `save_failed_after_cancel`. A production entry of 47; Save; Cancel while the store waits. (a) The store succeeds: kept, sent once, the shift screen stays. (b) The store fails: the new message, the note on the shift screen (still there when the screen is drawn again, gone after "I have entered it again"), nothing sent or kept. At `dd113c8` (b) said "Your values are still here. Try Save again".
+- **L1, an operation code the catalogue no longer lists.** A grouped rework operation not in the current catalogue was shown by its code and then put in Title Case ("Rework · Bore × 1 Operation"). The code is now an identifier kept as stored ("Rework · bore × 1 Operation"); a name found in the catalogue is still a label in Title Case.
+  - Check: `operation_fallback` ("Rework · bore × 1 Operation" and "Rework · Grind and Polish × 2 Operations").
+- **L2, stored marker characters.** R82 (twelfth) marked an identifier with the private-use characters U+E000 and U+E001 inside the text. A wheel number or a remark holding those characters lost them. An identifier is now an object (`Ident`), never a character in the text. A sentence that holds one is a `Marked` text, made of the pieces of the translated sentence and the identifiers themselves (`T`), so no character of the data is ever read as a mark. Without an identifier, `T` returns the same string as before.
+  - Check: `marker_data` (wheel numbers and remarks with U+E000, U+E001 and both, shown exactly as stored).
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra asks that the failed ordinary-Save-after-Cancel case be added, alongside the Cancel-during-wait, rebook-during-lock, failed-read and identifier-display cases;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+### Astra's fourteenth R82 review (failed-entry warnings keep their shift, survive a reload and hold the handover)
+
+Astra's review of `0d13082` closed the thirteenth review's M1, L1 and L2, kept PR #81 in draft and kept the supervised diagnostic approval. Astra found two Medium and two Low items about the warning for an entry the tablet failed to save. Each is covered by a check in `r82_workflow.js` that fails on the `0d13082` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, the warning lost its shift and disappeared.**
+  - At `0d13082` the warning named only the entry ("Production · SYN-M1: 47"). After a change to shift S2 it still said "Please enter it again", without saying it belonged to S1. A language switch reloads the page, and the warning was gone. The handover screen did not show it, and "Close my shift" stayed on: the queue check could not see an entry that was never stored.
+  - Each warning is now a separate exception record. It holds:
+    - the entry's kind and values, shown by its heading, for example "Production · SYN-M1: 47";
+    - "New entry" or "Correction of an entry on this tablet";
+    - the station, production day and shift it was opened for, for example "Machining · Tue, Mar 2 2032 · shift S1", and its stint;
+    - "Save pressed at …".
+  - A new entry's instruction: 'This entry was not saved or sent. Enter it again only in the shift shown here. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager.' The shift and newer-version variants say the same about the shift.
+  - **Kept on the tablet (best effort).** The record is kept in the browser's local storage under `rjwl.register.ns1.<host>.<user>`: for this person on this server only.
+    - A language switch, a reload, or the same person signing in again shows it again.
+    - Another person signed in on the tablet never sees it.
+    - It never makes a booking, never enters the outbox and is never sent or retried.
+    - When the tablet cannot keep it (storage refused), the card says 'This tablet could not keep this note: it goes when the page is reloaded. Write the entry on the paper slip now.', and the warning is held in the page's memory only.
+  - **Two outcomes.** Each warning offers two buttons. Either one removes it, from the tablet too:
+    - "I have entered it again" (for a correction, "I have corrected it again"; for a changed entry, "I have checked my entries");
+    - "Recorded on paper and informed the Quality Manager".
+  - **Handover.** The handover screen shows the warnings above the Close card. When one belongs to the shift being closed (same production day, shift and shop), it says "1 entry of this shift was not saved on this tablet (shown above). Enter it again, or record it on the paper slip and inform the Quality Manager, before you close your shift.", and "Close my shift" stays off.
+    - The Close button checks again when pressed, and after a refused Close.
+    - Close is on again once every warning of that shift is resolved.
+  - Checks:
+    - `failed_entry_context`: shift S1, the store fails after Cancel. The card names Machining, the day and shift S1. The shift then changes to S2 and the language is switched English → Hindi → English (two reloads); the warning stays, naming S1, while the shift open is S2. Another person signed in sees no warning; the same person again does. At `0d13082` the card had no day or shift.
+    - `failed_entry_handover`: the warning on the handover screen, the note, and Close off. After "Recorded on paper and informed the Quality Manager", Close is on and nothing is kept. At `0d13082` the handover showed nothing.
+    - `failed_entry_not_kept`: storage refuses the record, and the card says so.
+- **M2, the instructions after a failed correction.** A refused entry of 40 on the tablet was corrected to 47. The tablet's replace was held, then Cancel was pressed.
+  - **The original was removed meanwhile (another tab).** The replace finds no refused entry of that revision and writes nothing. At `0d13082` the tablet said "This correction was already saved (in another tab or earlier)". That answer only says the entry is no longer that refused revision: it changed, went, or was already corrected.
+    - After the form was left, it now says (Astra's wording): 'This entry has changed or is no longer on this tablet. Your correction was not saved. Check your entries before trying again. If you are unsure, ask the Quality Manager.'
+    - With the form still open, the same in its own words, with "Press Cancel and check your entries".
+    - The entries on screen are read again, so the list shows what the tablet holds now.
+  - **A newer version of the register took over.** It now says 'This correction was not saved. Reload the register, find the original entry and correct it again. If you cannot find it, ask the Quality Manager.' (at `0d13082`: "Reload this page, then enter it again"). With the form open: "Note your values, reload the register, find the original entry and correct it again".
+  - **The shift was being closed or handed over.** It now says 'This correction was not saved or sent, because the shift of the entry was being closed or was handed over while it was saved. Find the original entry on this tablet and correct it again. If you cannot find it, write it on the paper slip and inform the Quality Manager.'
+  - **An ordinary storage failure** keeps its correction instruction (Astra: PASS).
+  - None of these tells the person to make a fresh entry.
+  - Check: `failed_correction_variants`. In all three cases nothing is sent, and the 40 is kept where it still exists. At `0d13082` the "removed" and "newer version" cases fail with the old sentences.
+- **L1, the time.** The time is taken when Save is pressed (`pressedAt`), before anything waits. In `failed_entry_context` the browser's clock moves on 10 minutes while the store waits; the card shows the press time. At `0d13082` it showed the failure time.
+- **L2, sign-out.** `resetPersonState()` now also clears `notSaved` and the set of warnings resolved on this page. A warning kept on the tablet stays there for its own person only.
+
+Hindi: 16 new sentences; four sentences of the thirteenth review were replaced (the three new-entry instructions now name the shift, and "{0} · Save pressed at {1}" became "Save pressed at {0}"). The i18n check counts 1,063 screen sentences (1,051 − 4 + 16) and 187 server sentences, all with Hindi.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra adds six cases:
+  - a failed Save followed by a shift change;
+  - a failed Save followed by an English/Hindi switch;
+  - a failed Save followed by handover;
+  - a failed correction after the original changed or disappeared;
+  - a failed correction during a register upgrade;
+  - actual low-storage behaviour and the paper-slip escalation;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+## Round R83 (the plant's answers of 14 Dec and the review of the R82 screens)
+
+The confirmed rules and what was built are in [DECISIONS_R59.md](DECISIONS_R59.md), section S. In short:
+
+- **Start without a machine list** (`Register:MachinesAtStart`, off with two levels): Quality names the machine on each entry.
+- **Machine Shop MR and CRAM need the casting date** (`Register:CastingDateAtMachining`, on with two levels); never after the detection day, no casting shift there. The form shows the detection day and shift; the time is taken at Save.
+- **Unreadable cavity → HOLD**: nothing is booked as "cavity unreadable"; the Section Incharge confirms the cavity first (`Register:UnreadableCavityAllowed` stays false).
+- **"Pending For Verification"** is the status text of a booking awaiting the verifier, and the handover lists "*n* pending for verification".
+- **Month-end**: `Register:MonthEndHodDays` (with `Register:MonthEndLockDays`) ends the HOD's correction days; after them the month is final (`month_final`). With 0 and 2, December is corrected by the HOD only on 1 and 2 January and is final from 3 January: no booking, correction, amendment or decision (verify, approve, return, single or group) changes it after that, so a booking still pending then stays pending. The API refuses to start if `MonthEndHodDays` is set without `MonthEndLockDays` or below it.
+- **Machining rejection formula** (plant, 14 Dec): final rejection % = (B − C) ÷ (A − C) × 100, with A the total production, B the total rejection (setting included) and C the setting rejection. The register's MR count already leaves setting out (B − C); it divides by machining production net of setting, which equals A − C only if the Machine Shop count excludes the setting wheels. That question is with the plant; the calculation is unchanged until it answers.
+- **Plant profile** for the walkthrough screenshots: `tools/register/e2e/r83_plant.js`, run by `run.sh` on its own databases (QRR83_*) with db/21 (S1/S2) and the settings above. The two-level R59 screens now also run on S1/S2. The one-level walkthrough keeps A/B/C and quantities above 1 as the old-data regression checks.
+
+## Round R83 follow-up (Astra's review of R83 and the Fable check)
+
+Details in [DECISIONS_R59.md](DECISIONS_R59.md), section S.1. In short:
+
+- **HOLD holds on older records too**: a correction, rebook or amendment cannot newly declare a cavity unreadable; only a record already booked that way keeps it.
+- **Start takes the shift's roster from the server** when no machines are asked at Start; the tablet sends none, so an older list never blocks the start.
+- **Detection time** is the server's receipt time, and the form says so (question to the plant: is the time found needed?).
+- **A final month** is refused for rebook (both days), reopen and not-worked as well (`403 month_final`); Close stays allowed. A negative `MonthEndLockDays` stops the API at start-up.
+- **The casting shift** at PT/FI must be in force on the casting date (`casting_shift_not_in_force`); a casting date over 366 days old is refused (`casting_too_old`, `Register:CastingDateMaxAgeDays`).
+- **Open plant decisions**: approval of an HOD amendment on the 3rd, late offline punches of the month's last shift, and decisions during the HOD's days.
+
+## Round R84 (Astra's review of the R83 follow-up, and the worked shift)
+
+Details in [DECISIONS_R59.md](DECISIONS_R59.md), section S.2. In short:
+
+- **A stale amendment cannot be approved.** At approval the amendment is checked again, under the chain lock, against the booking in force at that moment. Approval is refused `409 approval_rules` if the amendment would now restore an unreadable cavity or a missing casting date, or break another punch or casting rule. A correction of a pending amendment is judged against the booking in force too.
+- **An empty roster means no machine.** With `Register:MachinesAtStart` off, the shift board and the reject form offer no machine and say why. Save of an entry that needs a machine is stopped. The handover reads "All machines in service at this station for the shift".
+- **The casting shift follows the casting date** on the server and the tablet:
+  - before `Register:ShiftCutover`, the shifts worked then (new `Register:CastingShiftsBeforeCutover`, else `Register:HistoricalShifts`);
+  - from the cutover, S1/S2.
+  
+  The tablet refreshes the choices when the date changes and clears a choice that no longer applies. **Confirm the historical casting schedule with the plant before installation.** The plant has said its earlier records are under S1/S2, so the setting would be `S1,S2`.
+- **Reopen and Mark Not Worked** check `month_final` at the instant they write, after every read. Reopen holds the shift lock.
+- **A rebook** checks both days for `month_final` before either for `month_closed`, outside and inside the transaction.
+- **Worked shift for the plant:** [WORKED_SHIFT.md](WORKED_SHIFT.md) has one synthetic S1 shift, with the Machine Shop MR sheet in the plant's layout and the machining formula A to E. The workbook is written by `tools/register/worked_shift/worked_shift.py`, which checks it against the register's own figures (`RegisterWorkedShiftTests`).
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -1031,7 +1585,7 @@ The owner tested R79 (`de1fb99`) on synthetic data and a disposable SQL Server: 
 | GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification). R57: `shift` filters in SQL; `afterAt`/`afterId` read the page after that entry; a capped page returns `truncated`, `nextAt`, `nextId`, `total` and `before` (bookings before this page). R58: the answer carries `readAt`; a later page with `since` (the first page's `readAt`) also answers `arrivedBehind`, the bookings that entered before its cursor since then. R59: the answer carries `watermark`, taken before the read; a later page with `fromWatermark` answers `arrivedBehind` and `behind` (number and version), decided by commit, not by the clock (`since` still works. R66: each entry with a rework result carries `outcomeBinding`, `outcomeBoundId`, `outcomeBoundVersion`) |
 | GET | `review/rows?shopId=&from=&to=&shift=&reviewGroup=` (R74): the summary rows with each row's bookings of every status (Submitted, Verified, Approved, Returned; voided duplicates and, with two levels, amendments left out), counted in bookings: `total`, `pendingVerification`, `verified` (= `approved` + `awaitingApproval`), `approved`, `awaitingApproval`, `returned`, `otherRoute`, `approvedUnverified`, `quantity` (wheels or operations, context only) and `entries`. R75 (Astra R74 H2): voided bookings are left out in the query itself, every booking of the range is read (keyset pages of `Register:ReviewRows:ReadPage`, default 2,000), so the counts are always the whole range's and `partial` is always false; a range of more than `Register:ReviewRows:Max` bookings (default 20,000) is refused `400 range_too_large` (args: the count and the limit). Each row sends at most `Register:ReviewRows:RowPage` entries (default 100) with `more` and `nextAfter`; `&rowKey=<key>&after=<nextAfter>` reads that row's next page (a stable cursor of creation time and id; `400 cursor_invalid`). R75 (Astra R74 M2): `approvedDirectHod` counts the bookings approved by a second HOD after an HOD's month-end correction (no Section Incharge verification); they are in neither `verified` nor `approved`, and each entry carries its `approvalRoute` (`verified`, `hod_direct`, `one_level`). Verifiers and approvers only (`403 not_reviewer`); `400 range_invalid`, `400 review_group_invalid`. R76 (Astra R75 H2): the range is read between two stamps and read again (at most 3 times) when it changed meanwhile; still changing: `503 rows_changing`. Each row carries `digest` (SHA-256 of every booking's number, version and status, 32 hex characters), the same on each page of an unchanged row. R77 (Astra R76 M2, M3): `digest` covers every field of each booking's card (result and binding included); the range is read between two scoped change stamps (the scope's bookings, decisions, versions, amendments and the signer's cover) with the scope worked out again afterwards, so changes in other shops no longer cause a read again |
 | POST | `review/rows/resolve` (R76, Astra R75 M3): `{shopId, from, to, shift, reviewGroup, selected:[id…]}` answers `entries` (each `{rowKey, entry}` as the range holds it now; a booking voided, out of the range or filtered out is absent) and `readAt`. 1 to 400 numbers, no empty number (`400 selected_invalid`, args the limit); verifiers and approvers only |
-| POST | `submissions/{id}/rebook` (R56): `{submissionId, expectedVersion, stationCode, productionDate, shiftCode, payload, note}`. The maker's own returned entry is booked again as a new entry at another station, day or shift; the original is closed by the maker's `Void` naming it. Refusals: `not_owner`, `not_rebookable`, `stale_version`, `rebook_same_place`, `station_not_assigned`, `action_not_at_station`, `shift_unknown`, `future_date`, `shift_closed`, `submission_id_reused`. R57: the same request again returns the stored entry; a changed request under that number is `409 rebook_differs`, a second rebook under another number `409 already_rebooked` (both with `args` [station, day, shift, entry]); `note_too_long` (over 500). R58: the replay compares the normalized note too, also after a lost race |
+| POST | `submissions/{id}/rebook` (R56): `{submissionId, expectedVersion, stationCode, productionDate, shiftCode, payload, note}`. The maker's own returned entry is booked again as a new entry at another station, day or shift; the original is closed by the maker's `Void` naming it. Refusals: `not_owner`, `not_rebookable`, `stale_version`, `month_closed` and (R83 follow-up) `month_final` for either day, `rebook_same_place`, `station_not_assigned`, `action_not_at_station`, `shift_unknown`, `future_date`, `shift_closed`, `submission_id_reused`. R57: the same request again returns the stored entry; a changed request under that number is `409 rebook_differs`, a second rebook under another number `409 already_rebooked` (both with `args` [station, day, shift, entry]); `note_too_long` (over 500). R58: the replay compares the normalized note too, also after a lost race |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note; R59 revised: `ReworkPass` / `ReworkFail` on a rework entry, by its Section Incharge, one per version, with no change of status or figures. R64: a rework result carries `effectiveId`, the amendment in force it was shown (null: none); another in force is `409 outcome_booking_changed`; a Verify/Approve note in the group form is `400 note_group_form`. R65: a rework result also carries `effectiveVersion` with `effectiveId` (`400 outcome_effective_version`); the result keeps that binding and a repeat replays only with the same signer, result and booking (`409 outcome_recorded`, args result, number, version; `outcome_booking_changed` args shown and in-force number and version); `403 outcome_amender` for an author of the amendment in force; approving a production amendment whose count would double one recorded since is `409 approval_production_clash`; a machine booking without a current shift calendar is `503 shift_calendar_unavailable` (retry). R66: `effectiveId` and `effectiveVersion` both or neither, never the empty number (`400 outcome_effective_version`); a result recorded before bindings were kept, or with a binding outside the booking's own history, is never a replay: `409 outcome_binding_unknown` (args result, version) when its booking cannot be established, `outcome_recorded` "against the booking as booked" when it can; the answer to a recorded result carries `outcome`) R67: the binding is the work in force when the result was recorded (recorded order, cross-checked against the times); `outcome_binding_unknown` args are `[result, version, reason]`, the reason empty when not known. R70: a result already stored for the version pressed answers a request for that earlier version before `outcome_closed` and `stale_version` (a replay for the same signer, result, booking and note; otherwise `409 outcome_recorded`), so a delayed resend after a correction to a new version is never read as "not recorded"; `not_reviewer`, `not_found` and the role check still come first. The replay compares the note as stored (trimmed, empty = none): the same press with another note is `409 outcome_recorded` ("… with a different note …"); `note_too_long` is checked before the stored result. Each `outcomes` entry carries `note`. R71: the stored result of the version pressed answers whatever the booking's version **or status** now (a returned booking still at that version included), and again under the chain's lock; the note is trimmed of the characters listed in `RegisterService.NoteSpace` (the tablet trims the same).. R73: each refusal of a decision names the request it refused, `request: {action: "decision", submissionId, version, decision}` (and a refusal of `GET submissions/{id}` names `{action: "read", submissionId}`); the tablet settles a press only on that echo |
 | POST | `decisions/group` (R59 revised): `{groupId, decision, items:[{submissionId, version}], note}`. Verify or Approve several entries as shown on the summary; each is checked again at its version, all or none, and each keeps its own decision record naming the group. The same group again is answered as done; a group number reused for other entries is `409 group_id_reused`. R61: the answer carries `groupId`, `decision`, `members` (the frozen membership, `id:version` sorted) and `outOfScope`; a number reserved by db/24 is `409 group_id_reused`. R62: every refusal ends its `args` with `group:<number>` and closes that number for good; a group with an amendment is `400 group_amendment`. R63: exactly the group recorded before db/23 under that number, sent again by its signer, is answered as recorded (`replayed: true`). R64: `historical` and `basis` on such a replay; any other request under a number that carries the signer's own decisions is `409 group_reconcile` (nothing decided; marked with the group) R67: every receipt carries `decidedBy` and `digest` (SHA-256 of group id, decision, members, written note and signer). |
 | POST | `decisions/group/{groupId}/settle` (R62): what became of a group whose answer was lost. `settled: recorded` with the receipt (`decision`, `members`, `entries`, `outOfScope`, `replayed`), or `settled: not_recorded`, after which the number is closed and can never record. A number recorded by another signer is `409 group_id_reused`. R63: a number used before db/23 answers `recorded` with `historical: true` (the receipt rebuilt from its decisions) or `settled: reconcile` (decisions exist but do not establish one group of this signer; nothing is decided again), never `not_recorded`. R64: one group needs one complete note and one decision time on every decision; historical answers carry `basis: decision_notes` R67: the receipt carries `decidedBy` and `digest`, out of scope too. |
@@ -1097,3 +1651,77 @@ The integration tests cover:
 | Parallel run beside the sheets (Astra, B10 and B11 reviews: hold) | **On hold** | Even after the device tests pass: until the duplicate-punch and handover findings are closed and the plant QM has reviewed the counted headings and recorded each discrepancy in the first supervised reconciliation. Demonstrate both ambiguous-heading refusals with synthetic sheets. The sheets stay in use |
 | Merge, deployment, live plant connection | **Not done** | Each needs separate authorization |
 
+
+## Round R85 · operator review
+
+This review branch builds on R84 at `635c0b9`. It has no schema migration. The [screen guide](R85_REVIEW.md) separates the operator simulator from the register. Existing sheets and the DPR remain in use.
+
+* Rejection approvals, including reversals, acquire the same chain lock before reading the decision clock. A competing child can no longer retain a legacy unreadable cavity after an approved reversal. The concurrent regression pauses the first database update, starts the child and then releases the reversal.
+* A station with no machines in service for the whole day now warns on the board and form. Empty rebook targets also block a new machine-dependent booking. Existing corrections keep the existing exception. A PT or FI casting date changed without an input event requires choosing a casting shift again before submission.
+* The two-level operator is labelled Quality maker. My Bookings shows defect names and quantities under the existing subtotal. Rework operations and setting usage stay separate. The MR table displays DENT MR and both totals. Management and the plant Quality Manager can select the monthly comparison in Sheets.
+* The management screen test now waits for the fixture model and all eight tables. It checks the selected dates and reads the displayed shift rows together, retaining the independent expectation of 11 wheels, four operations and 16 bookings.
+
+### R85 calculation and presentation review
+
+The monthly comparison and practice calculator check production for each model, production day and shift before adding counts. For example, S1 production of 50 cannot cover a lone S2 rejection. The rejection remains visible, but the affected model, customer subtotal and overall percentage stay blank until S2 production is present. Each basis is checked independently. A count too small to include setting can still be valid as a net count. Both calculators round 3 out of 4,000 to 0.08%.
+
+The worked example uses 200 gross and 196 net for the same shift. The browser keeps the entered number fixed when the basis changes. The simulator assumes S1 and S2 before and after 14 November 2026. Confirm the actual historical schedule before installation.
+
+The operator kit includes twelve numbered screens and a bookmarked PDF. The practice tables can be reached by keyboard and scrolled horizontally. The Quality maker and lost-answer checks verify the defect subtotal separately from the single booking card and the server record.
+
+## Round R86 · operator navigation and problem reports
+
+The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. Sam can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
+
+The report flow demonstrates a handoff on the same tablet. A local report does not contact a manager, change any figure, settle an outbox entry or release a hold. Operators must still show problems to the Quality Manager. No release or plant trial is authorised.
+
+## Round R87 · operator controls, shared alerts and management reporting
+
+See the [operator, Quality and management guide](R87_REVIEW.md) for scope, calculations and remaining trial checks.
+This round adds a new master database script, `db/28_upgrade_master_register_r87.sql`, for shared problem reports and HOLD tracking. It is required before running the updated API. Detection time is optional. Existing approvals, closure rules and DPR calculations remain in force. Only the synthetic rehearsal is authorised.
+
+### R87 independent review corrections
+
+For a disposable installation, run the updated master migration 28 before the final grants in 15. Use the restricted API identity for readiness and issue checks. A HOLD stays open after cavity confirmation until Quality records its disposition. An open tag is unique within its shop. The API does not allow release without a linked approved rejection outside synthetic practice.
+
+The [review guide](R87_REVIEW.md) describes the two production bases, production-day comparison, draft recovery and trial limits. The [browser kit instructions](../../tools/register/practice/README.md) include offline and connected checks. The management export now includes prior-month comparisons, production gaps, the daily calendar, machine rates, casting feedback, a defect matrix and open shifts with bookings. No target or change to the signed DPR is implied.
+
+## R88 review corrections
+
+See [R88 register corrections](R88_REVIEW.md) for draft ownership, tagged HOLD closure, exception reporting, rework history, workbook validation and provisional plant decisions. Repeat db/28 and db/15 on the disposable test environment before testing the new build.
+
+## R103 reporting and private sample
+
+See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handling, large production totals, and the private cell roster regression. All release holds remain.
+
+## R104
+
+[Reporting checks, HOLD review and open decisions](R104_REVIEW.md).
+
+## R105
+
+[Production coverage, trial rosters, report labels and review checks](R105_REVIEW.md).
+
+## R106
+
+[Idle production, historical corrections, approved rework and regression checks](R106_REVIEW.md).
+
+## R107
+
+[Production coverage, trial checks, daily assignments, the adjustment review and offline practice](R107_REVIEW.md).
+
+## R108
+
+[Daily assignment diagnostics, private master comparisons and open decisions](R108_REVIEW.md).
+
+## R109
+
+[Approval reconciliation, configuration checks, master file validation and pending plant questions](R109_REVIEW.md).
+
+## R110
+
+[Combined production warnings, two-tab delivery, workbook checks and open plant decisions](R110_REVIEW.md).
+
+## R111
+
+[Read the supervised trial, production exceptions and handover review guide](R111_REVIEW.md).

@@ -29,7 +29,8 @@
   const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
   const longDay = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const shortDay = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const pct = (x, digits = 1) => (x * 100).toFixed(digits) + '%';
+  // R82 (Sonnet check): half away from zero, as the register rounds (toFixed works on the binary value: 0.00145 gave 0.14%)
+  const pct = (x, digits = 1) => (Math.sign(x) * Math.round(Math.abs(x) * 10 ** (digits + 2) + 1e-7) / 10 ** digits).toFixed(digits) + '%';
   /** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and 2026-13-45, which the date pattern alone accepts). */
   const validDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d + 'T00:00:00Z')) && isoDay(new Date(d + 'T00:00:00Z')) === d;
 
@@ -124,6 +125,28 @@
     retry.focus();
   }
 
+  function wireManagementExport() {
+    const form = el('managementExport'), button = el('exportManagement'), note = el('managementStatus');
+    form.hidden = false;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const month = form.elements.month.value, shift = form.elements.shift.value;
+      const params = new URLSearchParams({ month, shift, excel:'true' });
+      button.disabled = true;
+      text(note, 'Preparing the report…');
+      try {
+        const file = await api('/api/register/reports/management?' + params, {}, true);
+        const link = make('a');
+        link.href = URL.createObjectURL(file);
+        link.download = 'Machining-' + month + '-' + shift + '.xlsx';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        text(note, 'Download requested.');
+      } catch (error) { text(note, error.message); }
+      finally { button.disabled = false; }
+    };
+  }
+
   async function start() {
     el('error').hidden = true;
     try {
@@ -144,7 +167,7 @@
 
   wireLogin(async s => {
     el('dash').hidden = false;
-    if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); }
+    if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); wireManagementExport(); }
     // Astra seventh recheck: every request for a new view (Show, a quick range, a link) is numbered when it is made; a quick
     // range waiting for the calendar changes nothing if a newer request was made meanwhile.
     window.addEventListener('hashchange', () => { if (QR.isAnalysisHash && QR.isAnalysisHash()) return; if (cal && location.hash !== lastHash && location.hash.length > 1) { ++viewSeq; applyHash(); load(); } });
@@ -502,7 +525,7 @@
         onClick: () => { el('shop').value = String(s.shopId); load(true); },
       })), 'No shops.', 1, 4, { phoneHide: [2], stack: true });   // phones: one card per shop (no clipped Rate column)
     const st = r.settingTransfer;
-    if (st) el('shops').append(make('p', 'muted small', (st.quantity ? `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).` : 'Machine setting counts in CR (plant rule, 30 Nov).')
+    if (st) el('shops').append(make('p', 'muted small', (st.quantity ? `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov; from 7 Dec setting usage adds 0).` : 'Machine setting counts in CR (plant rule, 30 Nov; from 7 Dec setting usage adds 0).')
       + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`)
       + (st.awaitingCount ? ` ${fmt(st.awaitingCount)} of them are on machine-shifts with no production count yet, so they are outside the rate until counted.` : '')
       + (st.sourcesNotVisible ? ' Machining shops you cannot view may hold more setting rejections that belong in CR.' : '')
