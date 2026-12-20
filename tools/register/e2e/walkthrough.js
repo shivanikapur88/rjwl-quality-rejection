@@ -32,6 +32,9 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDa
 // ------------------------------------------------------------------------------------------------------------ browser actors
 async function actor(browser, user, view, { sw = false } = {}) {
   const ctx = await browser.newContext({ viewport: VIEW[view], locale: 'en-IN', timezoneId: 'Asia/Kolkata', serviceWorkers: sw ? 'allow' : 'block' });
+  // R53 (Fable UI/UX F29): "About this tablet" keeps its technical rows under "Details for IT"; the walkthrough reads them, so it opens
+  // that section whenever the panel is drawn (the screenshots show it open below the operator rows)
+  await ctx.addInitScript(() => { const go = () => { try { new MutationObserver(() => { const d = document.getElementById('aboutTech'); if (d && !d.open && !d.dataset.seen) { d.dataset.seen = '1'; d.open = true; } }).observe(document, { childList: true, subtree: true }); } catch { } }; go(); });
   const a = { ctx, user, errors: [] };
   a.page = await newPage(a);
   return a;
@@ -84,7 +87,8 @@ async function shot(page, name, view, desc, opts = {}) {
   const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
   if (change) { await page.setViewportSize(VIEW[view]); await page.waitForTimeout(200); }
   const file = `${name}_${view}.jpg`;
-  await page.evaluate(keep => { const t = document.getElementById('toast'); if (t && !keep) t.hidden = true; window.scrollTo(0, 0); }, !!opts.keepToast);
+  // R53 (Fable UI/UX F19): the synthetic evidence pack carries no company mark: the dashboard's header logo is hidden in captures
+  await page.evaluate(keep => { const t = document.getElementById('toast'); if (t && !keep) t.hidden = true; document.querySelectorAll('.brand-logo').forEach(i => { i.style.visibility = 'hidden'; }); window.scrollTo(0, 0); }, !!opts.keepToast);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
   shots.push({ file, view: VIEW_NAME[view], desc });
   const stray = await page.evaluate(() => document.body.innerText.split('\n').map(s => s.trim()).filter(s => /^(null|undefined|NaN|\[object Object\])$/.test(s)));
@@ -226,7 +230,8 @@ async function main() {
   const M = fx.machineIds, GDC = fx.shops.GDC.id, CNC = fx.shops.CNC.id;
   console.log(`synthetic walkthrough: D1=${D1} D2=${D2} (production days of the test server)`);
   const tok = { qm: await login('qm.a'), pqm: await login('pqm'), mgmt: await login('mgmt') };
-  const browser = await chromium.launch();
+  // R53 (Fable UI/UX F18): the browser runs in the plant's locale, so native date fields read day/month/year (en-IN), as on the tablets
+  const browser = await chromium.launch({ env: Object.assign({}, process.env, { LANG: 'en_IN.UTF-8', LANGUAGE: 'en_IN:en', LC_ALL: 'en_IN.UTF-8' }) });
   const actors = [];
   try {
     // ======================================================== Day 1, GDC casting cell: Synthetic Operator GDC on a tablet (landscape)
@@ -239,6 +244,8 @@ async function main() {
     check('sign-in: after signing in, "Sign out" and the synthetic-data badge are shown', await gp.locator('#signout').isVisible() && await gp.locator('#source').isVisible());
     check('operator: the start screen asks for station, shift, production day and machines', await onStart(gp));
     check('operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2', (await gp.locator('input[name=machine]').count()) === 2 && /SYN-G1[\s\S]*SYN-G2/.test(await text(gp)));
+    // R53 (Fable UI/UX F21): the capture shows what its caption says: both GDC machines ticked
+    for (const c of await gp.locator('input[name=machine]').all()) await c.check();
     await shot(gp, '02_operator_start', 'tablet', 'Operator: start the shift at a station with the machines run (two GDC casting machines).');
     await shot(gp, '02_operator_start', 'phone', 'Operator: start screen on a phone.');
     await axe(gp, 'operator start');
@@ -256,7 +263,7 @@ async function main() {
     await transfer(gp, { dir: 'Transfer', from: 'GDC', to: 'HT', qty: 50 }); await sent(gp);
     await transfer(gp, { dir: 'Return', from: 'HT', to: 'GDC', qty: 2 }); await sent(gp);
     let t = await text(gp);
-    check('operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)', /SYN-G1\s+100\s+4\s+Ran with rejects/.test(t) && /SYN-G2\s+0\s+0\s+Did not run \(0 confirmed\)/.test(t), t.match(/SYN-G1[^\n]*\n?[^\n]*/)?.[0]);
+    check('operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)', /SYN-G1\s+100\s+4\s+Ran with rejects/.test(t) && /SYN-G2\s+0\s+0\s+Confirmed zero production/.test(t), t.match(/SYN-G1[^\n]*\n?[^\n]*/)?.[0]);
     check('operator: each saved entry reads "Submitted for approval" once the server confirms it', (await gp.locator('.chip.submitted').count()) === 6);
 
     // a second production count for the same machine-shift is refused by the server; the tablet shows it and lets it be discarded
@@ -569,14 +576,14 @@ async function main() {
     await tp.route('**/api/register/submissions/**', route => { if (!isLookup(route.request())) return route.continue(); h6looks++; return route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) }); });
     await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B4-H6' });
     for (let i = 0; i < 50 && h6posts < 1; i++) await tp.waitForTimeout(100);
-    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     for (let i = 0; i < 100 && h6looks < 1; i++) await tp.waitForTimeout(100);
     await tp.waitForTimeout(400); await settle(tp);
     const h6card = await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).innerText().catch(() => '');
     check('B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays "Awaiting server confirmation", never refused', h6posts >= 2 && h6looks >= 1 && /Awaiting server confirmation/.test(h6card) && /Awaiting confirmation: the server may already have this entry/.test(h6card) && (await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).locator('.chip.refused').count()) === 0, `posts ${h6posts}, look-ups ${h6looks}: ${h6card.replace(/\s+/g, ' ').slice(0, 200)}`);
     await shot(tp, '29_b4_h6_awaiting_confirmation', 'tablet', 'B4 (Astra H6): the first send got no answer and the look-up cannot answer: the entry stays "Awaiting server confirmation" with its own id; no correction is offered, so no second copy can be made.');
     await tp.unroute('**/api/register/submissions'); await tp.unroute('**/api/register/submissions/**');
-    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     await sent(tp);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B4 H6: once the server answers, the entry is stored once under its own id', rem(bl, 'SYN-B4-H6').length === 1, `${rem(bl, 'SYN-B4-H6').length} stored`);
@@ -621,7 +628,7 @@ async function main() {
       closedPosted && b5refused >= 1 && b5looks >= 1 && /Awaiting server confirmation/.test(b5card) && await noCorrection(tp, 'SYN-B5-CLOSED') && rem(bl, 'SYN-B5-CLOSED').length === 1, `refused ${b5refused}, look-ups ${b5looks}: ${b5card.replace(/\s+/g, ' ').slice(0, 200)}`);
     await shot(tp, '33_b5_h1_closed_during_send', 'tablet', 'B5 (Astra H1): the app was closed while an entry was being sent and the server stored it. The resend is refused and the look-up cannot answer: the entry stays "Awaiting server confirmation" under its own id; no correction is offered.');
     await b5lookupUp(tp);
-    await tp.locator('li.entry', { hasText: 'SYN-B5-CLOSED' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await tp.locator('li.entry', { hasText: 'SYN-B5-CLOSED' }).getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     await sent(tp);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B5 H1: once the look-up answers, the tablet finds the stored entry: stored once, nothing left on the tablet', rem(bl, 'SYN-B5-CLOSED').length === 1, `${rem(bl, 'SYN-B5-CLOSED').length} stored`);
@@ -635,7 +642,7 @@ async function main() {
     await b5lookupDown(tp);
     await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B5-502' });
     for (let i = 0; i < 50 && p502 < 1; i++) await tp.waitForTimeout(100);
-    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     for (let i = 0; i < 100 && b5looks < 1; i++) await tp.waitForTimeout(100);
     await tp.waitForTimeout(400); await settle(tp);
     b5card = await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).innerText().catch(() => '');
@@ -643,7 +650,7 @@ async function main() {
     check('B5 H1: a 502 came back after the server stored the entry; the resend is refused and the look-up is down: "Awaiting server confirmation", no correction offered',
       p502 >= 2 && b5looks >= 1 && /Awaiting server confirmation/.test(b5card) && await noCorrection(tp, 'SYN-B5-502') && rem(bl, 'SYN-B5-502').length === 1, `posts ${p502}, look-ups ${b5looks}: ${b5card.replace(/\s+/g, ' ').slice(0, 200)}`);
     await b5lookupUp(tp);
-    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     await sent(tp);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B5 H1: after the 502, the entry is stored once under its own id', rem(bl, 'SYN-B5-502').length === 1, `${rem(bl, 'SYN-B5-502').length} stored`);
@@ -659,7 +666,7 @@ async function main() {
       await reject(pa, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks });
       for (let i = 0; i < 100 && aPosts < 1; i++) await pa.waitForTimeout(100);
       await pb.reload(); await pb.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(pb);
-      await pb.locator('li.entry', { hasText: remarks }).getByRole('button', { name: 'Send now' }).click({ timeout: 3000 }).catch(() => { });
+      await pb.locator('li.entry', { hasText: remarks }).getByRole('button', { name: /^(Send now|Check now)$/ }).click({ timeout: 3000 }).catch(() => { });
       await pb.waitForTimeout(1500); await settle(pb);
       const card = await pb.locator('li.entry', { hasText: remarks }).innerText().catch(() => '');
       const waited = aPosts === 1 && bPosts === 0 && await noCorrection(pb, remarks) && /Awaiting server confirmation/.test(card);
@@ -795,7 +802,7 @@ async function main() {
     await rejectOne(da, 'SYN-B7-LATE');
     for (let i = 0; i < 100 && !lateReq; i++) await da.waitForTimeout(100);
     await moveClock(da, 130000);
-    await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await card(da, 'SYN-B7-LATE').getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     for (let i = 0; i < 150 && b7retires < 1; i++) await da.waitForTimeout(100);
     await da.waitForTimeout(800); await settle(da);
     const lateCard = await card(da, 'SYN-B7-LATE').innerText().catch(() => '');
@@ -1215,7 +1222,7 @@ async function main() {
     // "Send again" of a card whose entry changed meanwhile writes nothing either (the tablet's own function, in the page)
     const requeueStale = await na.evaluate(id => Outbox.requeue(id, '2000-01-01T00:00:00.000Z', 'nobody'), sd);
     check('B9 H2 (T24): a Discard question left open does not remove a correction saved meanwhile in another tab (offline, same number); the correction is sent; a stale "Send again" writes nothing',
-      !!offlineCopy && offlineCopy.state !== 'refused' && offlineCopy.payload.quantity === 11 && !!kept && kept.payload.quantity === 11 && /not discarded/.test(staleToast)
+      !!offlineCopy && offlineCopy.state !== 'refused' && offlineCopy.payload.quantity === 11 && !!kept && kept.payload.quantity === 11 && /not discarded/i.test(staleToast)
         && staleStored.length === 1 && cur(staleStored[0].submission).quantity === 11 && requeueStale === false,
       `copy ${offlineCopy && offlineCopy.state}/${offlineCopy && offlineCopy.payload.quantity}, after Discard ${kept ? 'kept' : 'gone'}, toast "${staleToast}", stored ${staleStored.length} (${staleStored.map(v => v.submission.submissionId).join(',')})`);
     await reloadTo(nb); await sent(nb);   // the send may have been made by the other tab: this tab's list is drawn again
@@ -1373,7 +1380,7 @@ async function main() {
     check('B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over', /Handover not confirmed: Synthetic Operator GDC at GDC-CAST/.test(t) && !/^\s*Closed\s*$/m.test(t) && /exceptions open/i.test(t));
     await shot(q3p, '24_b3_qm_close_pending_handover', 'desktop', 'B3 trial: the Quality Manager closes while an operator still has an entry on the tablet: the shift stays "exceptions open" with "Handover not confirmed".');
     await tp.unroute('**/api/register/submissions');
-    await tp.getByRole('button', { name: 'Send now' }).click(); await settle(tp);
+    await tp.getByRole('button', { name: /^(Send now|Check now)$/ }).click(); await settle(tp);
     await tp.waitForFunction(() => !document.body.innerText.includes('still on this tablet'), null, { timeout: 30000 });
     await tp.getByRole('button', { name: 'Close my shift' }).click(); await tp.waitForSelector('select[name=date]'); await settle(tp);
     check('B3 H4: once the entry is sent, the operator hands over', await onStart(tp));
@@ -1704,7 +1711,7 @@ async function main() {
     const erStored = await storedWith('SYN-B10-EMPTYRECEIPT');
     await shot(na, '55_b10_h4_incomplete_receipt_stays_awaiting', 'tablet', 'B10 (Astra H4, trial T30): the server stored the entry, but its answer was "201 {}" with no receipt. The tablet keeps the entry as awaiting confirmation under its own number; it does not offer a correction under a new number.');
     await na.unroute(subsRe); await nb.unroute('**/api/register/submissions');
-    await na.evaluate(() => window.dispatchEvent(new Event('online'))); await na.getByRole('button', { name: 'Send now' }).first().click().catch(() => { });
+    await na.evaluate(() => window.dispatchEvent(new Event('online'))); await na.getByRole('button', { name: /^(Send now|Check now)$/ }).first().click().catch(() => { });
     await reloadTo(na); await sent(na);
     const erAfter = rem(await gdcC(), 'SYN-B10-EMPTYRECEIPT');
     check('B10 H4 (T30): a POST the server stored but answered "201 {}" leaves the entry awaiting under its own number (no correction offered); the next send is answered with the stored entry and the tablet copy goes; one row on the server',
@@ -1720,7 +1727,7 @@ async function main() {
     await na.click('#dlgOk'); await na.waitForTimeout(800);
     const m2Toast = await na.locator('#toast').innerText().catch(() => ''), m2Kept = (await queue(na)).find(x => x.id === m2);
     check('B10 M2: a Discard question opened on one revision does not remove a newer revision saved under the same number with the same clock time (the revision token decides, not savedAt)',
-      !!m2Kept && m2Kept.payload.quantity === 11 && m2Kept.rev === 'synthetic-rev-2' && /not discarded/.test(m2Toast), `kept ${m2Kept ? m2Kept.rev + ' qty ' + m2Kept.payload.quantity : 'none'}, toast "${m2Toast}"`);
+      !!m2Kept && m2Kept.payload.quantity === 11 && m2Kept.rev === 'synthetic-rev-2' && /not discarded/i.test(m2Toast), `kept ${m2Kept ? m2Kept.rev + ' qty ' + m2Kept.payload.quantity : 'none'}, toast "${m2Toast}"`);
     await na.evaluate(([id, o]) => Outbox.discard(id, 'synthetic-rev-2', o), [m2, own]);
 
     // ======================================================== B10 M1: a correction of a correction keeps the original number
@@ -1850,7 +1857,7 @@ async function main() {
       const correct = await card(n11, rk).getByRole('button', { name: 'Correct and send again' }).count(), txt = await card(n11, rk).innerText().catch(() => '');
       return { it, correct, txt };
     };
-    const sendAll = async () => { await n11.unroute(subsRe); await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11); };
+    const sendAll = async () => { await n11.unroute(subsRe); await n11.getByRole('button', { name: /^(Send now|Check now)$/ }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11); };
     const P1 = await partialRun('SYN-B11-PARTIAL', 9, () => ({}));
     await shot(n11, '59_b11_h2_partial_receipt_stays_awaiting', 'tablet', 'B11 (Astra H2, trial T30): the server stored a reject of 9, but its 201 answer carried an empty payload while the look-ups said "absent" (the resend shown here was then cut off, so its note says there is no answer yet). The entry stays "Awaiting server confirmation" under its own number; no correction is offered.');
     await sendAll();
@@ -2120,14 +2127,14 @@ async function main() {
     await reloadOn(n11);   // the B11 Close cases leave this tab on the start screen
     await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 9, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-NOREMARK' });
     for (let i = 0; i < 60 && nrPosts < 1; i++) await n11.waitForTimeout(250);
-    for (let i = 0; i < 6 && nrLooks < 1; i++) { await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await n11.waitForTimeout(2000); }
+    for (let i = 0; i < 6 && nrLooks < 1; i++) { await n11.getByRole('button', { name: /^(Send now|Check now)$/ }).first().click().catch(() => { }); await n11.waitForTimeout(2000); }
     await n11.waitForTimeout(800); await reloadTo(n11); await n11.waitForTimeout(1500);
     const nr = (await queue(n11)).find(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK');
     const nrCorrect = await card(n11, 'SYN-B12-NOREMARK').getByRole('button', { name: 'Correct and send again' }).count();
     const nrRows1 = rem(await gdcC(), 'SYN-B12-NOREMARK').length;
     await shot(n11, '65_b12_h2_receipt_without_remark_awaits', 'tablet', 'B12 (Astra H2, trial T30c): the server stored the reject with its remark, but its answer and the look-ups left the remark out. The tablet does not call it a different entry and offers no correction: it stays "Awaiting server confirmation" under its own number.');
     await n11.unroute(subsRe); await n11.unroute('**/api/register/submissions/*/retire');
-    await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11).catch(() => { });
+    await n11.getByRole('button', { name: /^(Send now|Check now)$/ }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11).catch(() => { });
     const nrRows = rem(await gdcC(), 'SYN-B12-NOREMARK');
     check('B12 H2 (T30c): a receipt and look-ups that leave out only the remark the tablet sent: the entry stays awaiting under its number (no "different entry", no Correct); once the answers are whole, it is confirmed: one row, same number, quantity 9',
       nrPosts >= 2 && nrLooks >= 1 && !!nr && nr.state === 'awaiting' && nr.code !== 'receipt_mismatch' && nrCorrect === 0 && nrRows1 === 1 && nrRows.length === 1 && nrRows[0].submission.submissionId === nr.id && cur(nrRows[0].submission).quantity === 9 && !(await queue(n11)).some(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK'),
@@ -2289,7 +2296,7 @@ async function main() {
     await breakWrites(n11);
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk'); await n11.waitForTimeout(1500);
     const m2Msg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
-    const m2Mark = await markOf(n11), m2Num = await n11.locator('#closePending code').innerText().catch(() => '');
+    const m2Mark = await markOf(n11), m2Num = await n11.locator('#closePending code').getAttribute('data-id').catch(() => '');
     const m2Server = m2Mark ? (await call(opTok, 'POST', `/api/register/shifts/close/${m2Mark.token}/settle`, { cancel: false })).body.outcome : null;
     await shot(n11, '73_b13_m2_cancelled_on_server_not_recorded', 'tablet', 'B13 (Astra M2, trial T28g): the server cancelled the Close, but the tablet could not record it. The screen says both: the shift stays open on the server, and nothing of it is saved here until the tablet records it. The Close keeps its number and "Check the Close".');
     await mendWrites(n11);
@@ -2497,6 +2504,9 @@ async function main() {
     await pb.goto(BASE + '/register/');
     const noteShown = await pb.waitForSelector('#dbBlocked', { timeout: 15000 }).then(() => true, () => false);
     const noteMs = Date.now() - tb0, noteText = await pb.locator('#dbBlocked').innerText().catch(() => '');
+    // R53 (Fable UI/UX F03): the note itself, readable, before "About this tablet" is opened over it
+    await pb.waitForFunction(() => /still waiting to open/.test((document.getElementById('dbBlocked') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => { });
+    await shot(pb, '77a_b14_m3_upgrade_held_note', 'tablet', 'R53 (Fable UI/UX F03): the note shown while another register window holds the saved entries: three numbered steps (close the other windows, reopen and try again, do not clear the site\'s data) and a Try again button.');
     const tp0 = Date.now(); await pb.click('#about'); const panelOk = await pb.waitForSelector('#inventory', { timeout: 15000 }).then(() => true, () => false);
     const panelMs = Date.now() - tp0, bPanel = await pb.locator('#dlg').innerText().catch(() => '');
     await shot(pb, '77_b14_m3_upgrade_held_by_another_window', 'tablet', 'B14 (Astra M3, trial T27h): another window of the register holds the tablet\'s queue at version 6 and does not let go. After a few seconds the register says so: close the other windows, reopen the register and try again, and do not clear the site\'s data. "About this tablet" answers at once: the entries are not open yet.');
@@ -2505,7 +2515,7 @@ async function main() {
     const noteGone = await pb.waitForSelector('#dbBlocked', { state: 'detached', timeout: 15000 }).then(() => true, () => false);
     const vAfter = await dbVersion(holdP), h6 = (await queue(holdP)).find(x => x.id === K6);
     check('B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site\'s data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes',
-      heldV === 6 && noteShown && noteMs < 12000 && /still waiting to open/.test(noteText) && /do not clear the browser's data/.test(noteText) && panelOk && panelMs < 10000 && /Waiting for the saved entries to open/.test(bPanel)
+      heldV === 6 && noteShown && noteMs < 12000 && /still waiting to open/.test(noteText) && /do not clear the browser's data/i.test(noteText) && panelOk && panelMs < 10000 && /Waiting for the saved entries to open/.test(bPanel)
         && /Tablet database\s*Waiting for the tablet database to open/.test(bPanel) && /once the saved entries open/.test(bPanel) && !/Could not read the held entries|Not reported by this browser\s*Opens/.test(bPanel)
         && noteGone && vAfter === CUR_DB && !!h6 && h6.held === 'inherited' && h6.inheritedFrom === 6,
       `held at ${heldV}; note after ${noteMs} ms ${noteShown}: "${noteText.replace(/\s+/g, ' ').slice(0, 80)}"; panel in ${panelMs} ms ${panelOk}, says not open yet ${/Not open yet/.test(bPanel)}, database row held ${/Tablet database\s*Not open yet/.test(bPanel)}, inventory waits ${/once the other window/.test(bPanel)}; after the window let go: note gone ${noteGone}, database ${vAfter}, entry held ${h6 && h6.held} from ${h6 && h6.inheritedFrom}`);

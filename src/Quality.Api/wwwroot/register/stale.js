@@ -25,7 +25,8 @@
     const box = document.createElement('section'); box.className = 'card'; box.id = 'stale'; box.setAttribute('role', 'alert');
     const h = document.createElement('h2'); h.textContent = say[0];
     const p1 = document.createElement('p'); p1.className = 'note bad'; p1.textContent = say[1];
-    const p2 = document.createElement('p'); p2.className = 'meta'; p2.lang = 'en'; p2.textContent = 'stale.js · an older page';
+    // R53 (Fable UI/UX F15): the file name is a small line for IT, not part of the message
+    const p2 = document.createElement('p'); p2.className = 'hint'; p2.lang = 'en'; p2.textContent = 'For IT: stale.js · an older page';
     const p3 = document.createElement('p'); p3.textContent = say[2];
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn primary'; b.textContent = say[3]; b.onclick = () => location.reload();
     box.append(h, p1, p2, p3, b);
