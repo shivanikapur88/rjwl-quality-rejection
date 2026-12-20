@@ -1,5 +1,27 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R71 check (10 Dec 2026): Astra's review of R70
+
+Astra found R70 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R71"; the corrected plant-answer table: [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section D. Before and after (the two server tests on R70's server code, the tablet checks on R70's tablet code, the older checks whose expectations changed): `r71_before_after.txt`. No upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `walkthrough_days.json`, the top-level screenshots) and `screenshots/r59/`, `screenshots/r60/` come from the full run on this branch; `screenshots/r71/` from `r71_workflow.js` (mocked server). Everything is synthetic.
+
+| Check | Result |
+|---|---|
+| Unit | **638 pass** |
+| Integration on SQL Server (full run) | **235 of 235**, with the new `R71_M1_…` (v1 PASS stored, booking returned while still at v1, identical resend: `outcome_closed` on R70, the stored v1 result on R71; a different result or note is still `outcome_recorded`) and `R71_L1_…` (a note edged with U+0085: kept as sent on R70, trimmed to the same text as the tablet on R71); both fail on R70's server code |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens; days 2026-12-09 and 2026-12-10 recorded |
+| `r59_screens.js`, real API, two levels | **102 of 102**, 15 screenshots; 0 entries on 2026-12-11 before the fixture write |
+| R59 reconciliation | GDC casting defects 2, MR 1, CR 7, CRAM at machining 1, Total rejection 11 (as R70); `bookingIds` lists the 14 |
+| `r71_workflow.js` (mocked server) | **6 of 6**; on R70's tablet code 0 of 6 |
+| `r70_workflow.js`, `r69_workflow.js`, `r67_workflow.js`, `r66_workflow.js` | 10 of 10, 16 of 16, 15 of 15, 10 of 10 (expectations changed for the new resend and hold marks: `r71_before_after.txt`) |
+| `b14_recovery.js` (staged release, r55–r67, r69–r71) | **111 PASS, 0 FAIL** |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
+| Rehearsal mock-up (`booking_preview.js`, name list from outside Git) | pass, name check run |
+| Hindi (`i18n_check.js`) | 876 screen sentences and 138 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **e0f2501c8157a8c7** |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed file since R70 | 0 hits |
+
 ## R70 check (10 Dec 2026): Astra's review of R69
 
 Astra found R69 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R70". Before and after (the two server tests on R69's server code, the tablet checks on R69's tablet code, the R59 script): `r70_before_after.txt`. No upgrade script.

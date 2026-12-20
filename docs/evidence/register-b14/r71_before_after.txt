@@ -1,0 +1,47 @@
+R71 before and after (Astra's review of R70 at 9609d45). Synthetic data only: loopback mocks for the tablet checks, generated
+SQL Server databases for the server tests. No plant data, names or figures.
+
+== Server (RegisterService.cs) ==
+Before: R70's RegisterService.cs (9609d45) put back in the working tree, the integration tests rebuilt, then
+  dotnet test --no-build --project src/Quality.Tests.Integration -- --filter-method "*R71_*"
+    failed R71_M1_a_resend_while_the_booking_is_returned_at_v1_is_answered_by_the_stored_result
+    failed R71_L1_the_note_is_trimmed_of_the_same_characters_as_on_the_tablet
+    total 2, failed 2
+After: R71's RegisterService.cs restored and rebuilt: the same filter, 2 of 2 pass; with R70_* , R59rev* and R60* : 25 of 25 pass.
+
+What the two tests hold:
+  R71_M1  v1 PASS stored (its reply lost), the booking returned and still at v1, the same press sent again: 200 with the stored v1
+          result (R70's early read required the version to differ from the current one, so a returned booking at v1 answered
+          outcome_closed). A different result, a different note (4th value "note") and another signer: outcome_recorded. A returned
+          booking with nothing stored is still outcome_closed. After the correction to v2, the v1 press still replays and v2 takes
+          its own result (2 results in all).
+  R71_L1  a note sent as U+0085 SYN U+0085 is stored as SYN; SYN, U+FEFF SYN, " SYN" + U+3000 and U+2028 SYN + tab all replay
+          (R70's .NET Trim() kept U+FEFF); "syn" and "S YN" are different notes (case and inner spaces kept); a note of only
+          those characters is no note.
+
+The locked re-read (a correction landing between the first read and the chain lock) now looks for the result of the version
+pressed too (StoredFor(now)); there is no hook to force that interleaving in the integration tests, so it is covered by reading
+the code, not by a test.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R70 wwwroot from 9609d45> node tools/register/e2e/r71_workflow.js   ->  0 of 6 pass
+  FAIL h1_late_first_404_after_resend      the late refusal of the first send was taken as the press's answer, the press cleared
+                                           in both tabs (Astra's H1 reproduction)
+  FAIL h1_late_first_confirm_after_resend  R70 has no "resent" mark (the confirmation itself cleared both tabs on R70 too)
+  FAIL m2_notes_disagree_not_confirmed     entry A; decision and outcome B: said "Rework PASS recorded." and cleared the press
+  FAIL m3_hold_survives_check_again        after Check again the "kept for the HOD" sentence is gone and "Send the same result
+                                           again" is offered again (Astra's M3 reproduction)
+  FAIL l1_note_trimmed_like_the_server     the honest reply (note SYN) was read as another note: no "Rework PASS recorded."
+  FAIL hi_new_messages                     the new sentence does not exist on R70
+After: node tools/register/e2e/r71_workflow.js   ->  6 of 6 pass
+
+Older checks changed on purpose:
+  r69_workflow h1_send_same_again_confirms   the kept press after "Send the same result again" is the same press (same pressId and
+                                             fields) marked resent: true (R70: byte-identical text)
+  r69_workflow h3_two_tabs_distinct_press    A's first send refused after A's press was settled in tab B (and B kept a press of its
+                                             own): A now shows the stored decision ("Nothing was recorded on version 1. The booking
+                                             was corrected since ...") instead of "Rework result not recorded"; B's press stays exactly
+  r70_workflow h1_retry_not_reviewer_kept    kept press = the press + resent: true + hold: "not_reviewer" (R70: unchanged)
+  r70_workflow h1_retry_not_found_kept       kept press = the press + resent: true (the check itself was refused, so no hold)
+  r70_workflow h1_first_send_refusal_settles not_participant on the second send: kept, marked resent
+r69_workflow 16 of 16, r70_workflow 10 of 10 after these changes.

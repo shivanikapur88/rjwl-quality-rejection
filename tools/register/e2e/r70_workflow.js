@@ -91,6 +91,8 @@ async function holdLocks(context, base, names) {
 const pendingLock = (page, name) => page.evaluate(n => navigator.locks.query().then(q => (q.pending || []).some(l => l.name === n)), name);
 /** a `outcomes` entry with its note, and its decision row with the note */
 const withNote = (o, note) => ({ ...o, note });
+/** R71 (Astra R70 H1, M3): the kept presses `o` as they read once the press records `marks` about itself (resent, hold) */
+const marked = (o, marks) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.stringify({ ...JSON.parse(v), ...marks })]));
 const rowNote = (o, note) => ({ ...rawOf(o), note });
 
 /** H1: the original v1 PASS is stored; the second send is refused stale_version: the check decides (recorded), never "not recorded". */
@@ -148,7 +150,9 @@ async function h1_retry_not_reviewer_kept(browser, base) {
     await A.dlg.getByText(NOT_REVIEWER).waitFor({ timeout: 2000 });
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
     assert.equal(await A.dlg.getByRole('button', { name: 'Send the same result again' }).count(), 0, 'not offered: it would be refused the same way');
-    assert.deepEqual(await kept(A.page), before, 'kept, unchanged');
+    // R71 (Astra R70 H1, M3): kept, marked resent (before the second send) and held for the HOD (after its refusal)
+    const held = marked(before, { resent: true, hold: 'not_reviewer' });
+    assert.deepEqual(await kept(A.page), held, 'kept, resent and held');
     await shot(A.page, 'h1_retry_not_reviewer_kept');
     // the check itself refused (403 not_reviewer, then 404): kept for the HOD
     await A.dlg.getByRole('button', { name: 'Check again' }).click();
@@ -156,12 +160,12 @@ async function h1_retry_not_reviewer_kept(browser, base) {
     await A.dlg.getByText(/^The stored decision could not be read: You do not review this shop and shift\./).waitFor({ timeout: 4000 });
     await A.dlg.getByText(NOT_REVIEWER).waitFor({ timeout: 2000 });
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
-    assert.deepEqual(await kept(A.page), before);
+    assert.deepEqual(await kept(A.page), held);
     await A.page.locator('#dlgOk').click();
     await A.banner.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
     await checkStored(A.page, A.dlg, A.banner);
     await A.dlg.getByText(GONE).waitFor({ timeout: 4000 });
-    assert.deepEqual(await kept(A.page), before);
+    assert.deepEqual(await kept(A.page), held);
     await A.page.locator('#dlgOk').click();
     // another tab of this browser: FAIL on that version is not reserved or sent
     const B = await siPage(browser, base, () => [plainRow()], () => ({ json: {} }), null, { context: A.context, st: A.st });
@@ -169,7 +173,7 @@ async function h1_retry_not_reviewer_kept(browser, base) {
     await B.dlg.getByRole('heading', { name: 'A result is already waiting' }).waitFor({ timeout: 4000 });
     await B.dlg.getByText(WAITING).waitFor({ timeout: 2000 });
     assert.equal(A.st.decided.length, 2, 'nothing sent from the other tab');
-    assert.deepEqual(await kept(B.page), before, 'the press stays, exactly');
+    assert.deepEqual(await kept(B.page), held, 'the press stays, exactly');
     assert.deepEqual(A.st.errors, []);
   } finally { await A.context.close(); }
 }
@@ -189,18 +193,20 @@ async function h1_retry_not_found_kept(browser, base) {
     await A.dlg.getByText(/^The stored decision could not be read: Synthetic: not found\./).waitFor({ timeout: 2000 });
     await A.dlg.getByText(GONE).waitFor({ timeout: 2000 });
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
-    assert.deepEqual(await kept(A.page), before, 'kept, unchanged');
+    // R71 (Astra R70 H1): kept, marked resent before the second send (the check was refused: no hold is recorded)
+    const resent = marked(before, { resent: true });
+    assert.deepEqual(await kept(A.page), resent, 'kept, resent');
     await shot(A.page, 'h1_retry_not_found_kept');
     await A.page.locator('#dlgOk').click();
     await checkStored(A.page, A.dlg, A.banner);
     await A.dlg.getByText(GONE).waitFor({ timeout: 4000 });
-    assert.deepEqual(await kept(A.page), before);
+    assert.deepEqual(await kept(A.page), resent);
     await A.page.locator('#dlgOk').click();
     const B = await siPage(browser, base, () => [plainRow()], () => ({ json: {} }), null, { context: A.context, st: A.st });
     await B.row(PLAIN).getByRole('button', { name: 'Rework FAIL' }).click();
     await B.dlg.getByRole('heading', { name: 'A result is already waiting' }).waitFor({ timeout: 4000 });
     assert.equal(A.st.decided.length, 2, 'nothing sent from the other tab');
-    assert.deepEqual(await kept(B.page), before);
+    assert.deepEqual(await kept(B.page), resent);
     assert.deepEqual(A.st.errors, []);
   } finally { await A.context.close(); }
 }
@@ -240,7 +246,7 @@ async function h1_first_send_refusal_settles(browser, base) {
     await dlg.getByText(NOT_VISIBLE).waitFor({ timeout: 4000 });
     await dlg.getByRole('button', { name: 'Send the same result again' }).click();
     await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    assert.deepEqual(await kept(page), k, 'not_participant on the second send: kept');
+    assert.deepEqual(await kept(page), marked(k, { resent: true }), 'not_participant on the second send: kept (R71: marked resent)');
     assert.equal(st.decided.length, 4);
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }

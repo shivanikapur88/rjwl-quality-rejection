@@ -227,7 +227,8 @@ async function h1_send_same_again_confirms(browser, base) {
     assert.equal(st.decided[1].id, st.decided[0].id);
     assert.deepEqual([st.decided[0].body.version, st.decided[0].body.decision, st.decided[0].body.effectiveId, st.decided[0].body.effectiveVersion, st.decided[0].body.note],
       [1, 'ReworkFail', amendId, 2, 'Synthetic note on the result']);
-    assert.deepEqual(await kept(page), k1, 'the same press (same text and pressId)');
+    // R71 (Astra R70 H1): the same press (same pressId and fields), marked resent before it was sent again
+    assert.deepEqual(Object.fromEntries(Object.entries(await kept(page)).map(([k, v]) => [k, JSON.parse(v)])), { [keyOf(42, 1951)]: { ...JSON.parse(k1[keyOf(42, 1951)]), resent: true } }, 'the same press, marked resent');
     await checkStored(page, dlg);
     await toastAfter(page, () => dlg.getByRole('button', { name: 'Send the same result again' }).click(), 'Rework FAIL recorded.', 'confirmed');
     assert.deepEqual(st.decided[2].body, st.decided[0].body);
@@ -285,7 +286,10 @@ async function h3_two_tabs_distinct_press(browser, base) {
     assert.notEqual(JSON.parse(pB[keyOf(42, 1952)]).pressId, JSON.parse(pA[keyOf(42, 1952)]).pressId, 'each press has its own identity');
     // A's late answer: the register refused A's request (the booking was at v2): A's own press only is cleared, and it is gone
     aReply.release({ status: 409, json: { code: 'stale_version', title: 'Synthetic stale version.', args: ['1', '2'] } });
-    await A.dlg.getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
+    // R71 (Astra R70 H1): A's own press is no longer in its slot (it was settled in B), so the refusal of A's first send is not
+    // taken as its answer: the stored decision of v1 decides (nothing recorded on it, corrected since), and B's press stays exactly
+    await A.dlg.getByRole('heading', { name: 'Stored rework result' }).waitFor({ timeout: 4000 });
+    await A.dlg.getByText('Nothing was recorded on version 1. The booking was corrected since: version 2 is awaiting a result.').waitFor({ timeout: 2000 });
     assert.deepEqual(await kept(A.page), pB, 'B\'s press stays, exactly');
     await shot(B.page, 'h3_two_tabs_b_kept');
     assert.deepEqual(A.st.errors, []);

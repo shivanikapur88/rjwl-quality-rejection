@@ -1371,8 +1371,18 @@ public sealed class RegisterService
     /// One result per version: the same press again is answered with the result already recorded; a different result needs a
     /// correction of the booking first (a new version).
     /// </summary>
-    /// <summary>R70: a decision note as stored and compared: trimmed, and null when empty.</summary>
-    private static string? NoteOf(string? note) => note?.Trim() is { Length: > 0 } n ? n : null;
+    /// <summary>R70: a decision note as stored and compared: trimmed, and null when empty.
+    /// R71 (Astra R70 L1): trimmed of exactly <see cref="NoteSpace"/>, the same characters the tablet trims (register.js OC_SPACE), so
+    /// an honest receipt never reads as another note (.NET's Trim() also trimmed U+0085, which JavaScript keeps, and kept U+FEFF).</summary>
+    private static string? NoteOf(string? note) => note?.Trim(NoteSpace) is { Length: > 0 } n ? n : null;
+    /// <summary>R71 (Astra R70 L1): the characters a rework note is trimmed of, on the server and on the tablet alike: U+0009–U+000D,
+    /// U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. Case and inner spaces are kept.</summary>
+    public static readonly char[] NoteSpace =
+    [
+        '\u0009', '\u000A', '\u000B', '\u000C', '\u000D', '\u0020', '\u0085', '\u00A0', '\u1680',
+        '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
+        '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF',
+    ];
 
     private async Task<ServiceResult<SubmissionView>> ReworkOutcomeAsync(CurrentUser u, Submission s, DecideRequest r)
     {
@@ -1400,7 +1410,11 @@ public sealed class RegisterService
         // one result per version and never changes it, so the stored result is the answer (a replay when it is this signer's own press:
         // same result, booking shown and note), never "stale version", which would read as "not recorded". Results are only added,
         // never removed, so this read needs no lock; scope (not_reviewer) and role were checked above
-        if (r.Version != s.CurrentVersion && s.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == r.Version) is { } earlier)
+        // R71 (Astra R70 M1): for the version PRESSED whatever the booking's version now: a PASS stored on v1, the booking returned
+        // and still at v1, and the same press sent again was answered outcome_closed. A stored result is an immutable receipt: a
+        // returned, rejected or closed booking (or a closed month) does not change it, so it answers first; a new write is still
+        // checked for eligibility below and again under the chain's lock
+        if (StoredFor(s) is { } earlier)
             return await RecordedAsync(s, earlier);
         if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Approved))
             return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_closed", $"This booking is {V(s).StatusText.ToLowerInvariant()}; no rework result is recorded on it.", V(s).StatusText);
@@ -1416,7 +1430,9 @@ public sealed class RegisterService
             await _store.HoldKeyAsync(ChainKey(s.SubmissionId));
             var now = await _store.GetAsync(s.SubmissionId) ?? s;
             var eff = await EffectiveOfAsync(now);
-            if (now.CurrentVersion == s.CurrentVersion && now.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == now.CurrentVersion) is { } done)
+            // R71 (Astra R70 M1): the result of the version pressed, read again under the lock whatever the version now (a correction
+            // between the first read and this one no longer hides a result stored on the version pressed)
+            if (StoredFor(now) is { } done)
                 return (Result: await RecordedAsync(now, done), Eff: eff);
             if (eff?.SubmissionId != r.EffectiveId || (eff is not null && eff.Version != r.EffectiveVersion))
                 return (Result: BookingChanged(eff), Eff: eff);
@@ -1428,6 +1444,9 @@ public sealed class RegisterService
         if (bound.Result is { } answered) return answered;
         var saved = (await _store.GetAsync(s.SubmissionId))!;
         return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(saved) with { Effective = bound.Eff }, saved));
+
+        // R71 (Astra R70 M1): the rework result stored for the version PRESSED (r.Version), whatever the booking's version and status now
+        SubmissionDecision? StoredFor(Submission b) => b.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == r.Version);
 
         // a stale tablet is told which booking it showed and which is in force now (empty: the rework booking as booked)
         ServiceResult<SubmissionView> BookingChanged(EffectiveBooking? eff) =>
@@ -1464,7 +1483,7 @@ public sealed class RegisterService
         async Task<ServiceResult<SubmissionView>> NotAddedAsync(OutcomeWrite write)
         {
             var now = (await _store.GetAsync(s.SubmissionId))!;
-            if (now.CurrentVersion == s.CurrentVersion && now.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == now.CurrentVersion) is { } done)
+            if (StoredFor(now) is { } done)   // R71 (Astra R70 M1): by the version pressed
                 return await RecordedAsync(now, done);
             // R61 (Astra R60 M1): same version, still awaiting or approved, but not eligible: an approved reversal removed the booking
             if (write == OutcomeWrite.Changed && now.CurrentVersion == s.CurrentVersion && now.Status == s.Status)
