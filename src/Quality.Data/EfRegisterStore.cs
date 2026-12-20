@@ -49,7 +49,7 @@ public static class RegisterModelConfig
         b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)");
             e.Property(x => x.RowVerNum).ValueGeneratedOnAddOrUpdate().Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore); });
         b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
-        b.Entity<RegisterDecisionRow>(e => { e.ToTable("RegisterDecisions", t => t.HasTrigger("TR_RegisterDecisions_AppendOnly")); e.HasKey(x => x.Id); e.Property(x => x.Signature).HasColumnType("char(64)"); });
+        b.Entity<RegisterDecisionRow>(e => { e.ToTable("RegisterDecisions", t => { t.HasTrigger("TR_RegisterDecisions_AppendOnly"); t.HasTrigger("TR_RegisterDecisions_EffectiveBinding"); }); e.HasKey(x => x.Id); e.Property(x => x.Signature).HasColumnType("char(64)"); });
         b.Entity<ShiftCloseRow>(e => { e.ToTable("ShiftCloses"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
         b.Entity<ShiftAttendanceRow>(e => { e.ToTable("ShiftAttendance"); e.HasKey(x => x.Id); e.Property(x => x.ProductionDate).HasColumnType("date"); });
         b.Entity<StationMachineHistoryRow>(e => { e.ToTable("RegisterStationMachineHistory"); e.HasKey(x => x.Id); });

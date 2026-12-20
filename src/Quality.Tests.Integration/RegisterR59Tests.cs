@@ -239,19 +239,39 @@ public sealed partial class RegisterTests
             const string oneOutcome = "qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)";
             const string route = "qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)";   // R61
             const string effective = "qa.RegisterDecisions EffectiveSubmissionId EffectiveVersion CK_RegisterDecisions_Effective (db/25)";   // R65
-            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
+            const string binding = "qa.TR_RegisterDecisions_EffectiveBinding (db/26)";   // R66
+            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, binding, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             // R60 (Astra R59-revised H1): readiness also names the one-outcome index until db/23 has run
-            Assert.Equal([route, effective, oneOutcome], await Missing());
+            Assert.Equal([route, effective, binding, oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "23_upgrade_master_register_r60")));
             // R61 (Astra R60 H4): and the recorded route until db/24 has run
-            Assert.Equal([route, effective], await Missing());
+            Assert.Equal([route, effective, binding], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));   // safe to run again
             // R65 (Astra R64 H4): and the rework result's binding until db/25 has run
-            Assert.Equal([effective], await Missing());
+            Assert.Equal([effective, binding], await Missing());
+            // R66 (Astra R65 M6): db/26 needs db/25 first (50260, nothing changed)
+            Assert.Equal(50260, (await Assert.ThrowsAsync<SqlException>(() => SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66"))).Number);
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));   // safe to run again
+            // R66 (Astra R65 M6): and the binding trigger until db/26 has run
+            Assert.Equal([binding], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));   // safe to run again
+            Assert.Empty(await Missing());
+            // a binding trigger switched off, or of another text, is reported until db/26 puts it back
+            await SqlFixture.Scalar<int>(cs, "DISABLE TRIGGER qa.TR_RegisterDecisions_EffectiveBinding ON qa.RegisterDecisions; SELECT 1");
+            Assert.Equal([binding], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
+            Assert.Empty(await Missing());
+            await using (var alter = new SqlConnection(cs))
+            {
+                await alter.OpenAsync();
+                await SqlFixture.Exec(alter, "ALTER TRIGGER qa.TR_RegisterDecisions_EffectiveBinding ON qa.RegisterDecisions AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON; END");
+            }
+            Assert.Equal([binding], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
             Assert.Empty(await Missing());
             // R65 (Astra R64): the route column by the shape db/24 checks (nvarchar(20) NULL): a wider column with the right rule is
             // reported (R64 readiness checked only that the column existed), and db/24 refuses to mark it done (50242)

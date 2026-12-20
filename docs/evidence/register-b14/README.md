@@ -1,5 +1,50 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R66 check (9 Dec 2026): Astra's review of R65
+
+Astra found R65 fit for an isolated synthetic rehearsal and one supervised synthetic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R66", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section K.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `screenshots/r66/` comes from `r66_workflow.js` with `R6X_SHOTS` set (mocked server): a rework result not confirmed by the reply, the stored decision checked, "Binding unknown" in English and Hindi, the binding on a review entry, a receipt with conflicting group notes kept pending, the matching receipt clearing it, a saved group naming two signers and one with an entry at two versions set apart as damaged, and two archives kept side by side. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit | **635 pass** |
+| Integration on SQL Server (adds `RegisterR66Tests`, 4; `R65_H1` ×2 now close the shop-shift and assert the exported 42; `R59_S1` and `R61_M5` updated for db/26) | **225 pass** (first full run) |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
+| Mocked screen checks `r55`–`r66_workflow` | 4, 7, 7, 9, 8, 4, 12, 10, 11, 7, 11 and **10** pass |
+| `b14_recovery.js` (now with `r66_workflow`) | pass, 64 lines |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --check`) | 14 files, bundle 6833a5b4a3443feb |
+| Hindi (`i18n_check.js`) | 857 screen sentences and 138 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1321) |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R65 | 0 hits: no password; plant terms 0; brand names none (the brand list's three matches are file paths); staff names none |
+
+### R65 findings: before and after (`r66_before_after.txt`)
+
+| Check | On R65 (`3c13695`) | On this branch |
+|---|---|---|
+| R66 server tests H1, M5, M6 | 3 of 3 fail | pass |
+| R66 M8 and the two R65_H1 export assertions (L9) | pass (R65 already exported 42; the calendar race cannot be forced from a test, the fix is structural) | pass |
+| R66 screen checks (H2 ×4, H3 ×2, H4 ×2, M7 ×2) on the R65 tablet code | 10 of 10 fail | 10 of 10 pass |
+
+### Found and fixed during verification
+
+- **L9 tests closing the shift:** closing the shop-shift needed every machine accounted for. The R65 tests' production count now confirms no rejects, and in the first approval order the reinstatement left pending is voided by the HOD as a duplicate of the count in force (it would otherwise hold the close).
+- **db/26 run before db/25:** the read-only count of rows that break the rule referred to db/25's columns and failed with SQL error 207 instead of the script's own 50260; it now runs through `sp_executesql` after the check.
+- **Earlier mocked checks:** a historical answer now carries `basis: decision_notes` (`r63`), the decision route answers a confirming reply with `outcome` (`r64`, `r65`), and R65's receipt with a note suffix the saved request never had is now kept pending (`r65`).
+- **One flaky run:** `R65_leak_correction_reads_the_wheel_in_force_under_the_chain_lock` answered `409 shift_busy` once in a targeted run; it passed on the rerun and in the full run.
+
+### Not covered here, or limits
+
+- The binding rule, `outcome_binding_unknown` and db/26 are checked through the API (integration); the tablet's handling of them is checked in the browser against a mocked server, not in a real-API browser run.
+- The calendar race (M8) cannot be forced from a test; the test checks the published states and the fix is that they are published together.
+- The H3 count on the damaged-record lookup uses the record's item count when its list was saved whole, else the receipt's own count (no complete saved request exists there).
+- `r59_screens.js` was run inside the full run only, not alone.
+- No axe check of the new tablet states (the mocked checks have none).
+
 ## R65 check (9 Dec 2026): Astra's review of R64
 
 Astra found R64 fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R65", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section J.

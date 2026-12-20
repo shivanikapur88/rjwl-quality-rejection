@@ -277,7 +277,14 @@ public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, strin
 /// (a month-end HOD resolution); null when nobody does (returned, approved, voided).</param>
 /// <param name="Effective">R64 (Astra R63 M4): on the rework awaiting PASS/FAIL list, the approved amendment now in force for this booking
 /// (its number, version and payload: operations and quantity as they stand), or null when the booking stands as booked.</param>
-public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText, string? Awaiting = null, EffectiveBooking? Effective = null);
+/// <param name="Outcome">R66 (Astra R65 H1, H2): on a rework booking read on its own (and on a rework result's answer), the result
+/// recorded for its current version and what it is established to have been recorded against; null when none is recorded.</param>
+public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText, string? Awaiting = null, EffectiveBooking? Effective = null,
+    ReworkResultView? Outcome = null);
+/// <summary>R66 (Astra R65 H1, H2): a recorded rework result: its version, PASS/FAIL, signer and time, and its binding: "booking" (the
+/// rework booking itself, <paramref name="BoundId"/> its number), "amendment" (an approved amendment of it) or "unknown" (it cannot be
+/// established: the HOD reconciles it against the review list; no number is given).</summary>
+public sealed record ReworkResultView(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string Binding, Guid? BoundId, int? BoundVersion);
 /// <summary>R64 (Astra R63 M4): the approved amendment in force for an original booking.</summary>
 /// <param name="Authors">R65 (Astra R64 M5): who made that amendment (its maker and everyone who submitted a version of it): none of
 /// them records the rework result against it.</param>
@@ -305,7 +312,8 @@ public sealed record MorningReport(DateOnly Date, string Source, bool Provisiona
 /// <summary>R55: one booking inside a review summary row.</summary>
 public sealed record ReviewEntry(Guid SubmissionId, int Version, string Status, string StatusText, DateTime CreatedAt, int CreatedBy, string MakerName, string StationCode, int? MachineId,
     int Quantity, DateOnly? CastingDate, int? VerifiedBy, string? VerifierName, string? ReturnReason, string? ReturnNote, int Versions, RegisterPayload Payload,
-    string? ReworkOutcome = null, string? OutcomeByName = null, DateTime? OutcomeAt = null, string? Awaiting = null);
+    string? ReworkOutcome = null, string? OutcomeByName = null, DateTime? OutcomeAt = null, string? Awaiting = null,
+    string? OutcomeBinding = null, Guid? OutcomeBoundId = null, int? OutcomeBoundVersion = null);
 /// <summary>R55: one review summary row: date, model and defect, kept apart by booking point, shift, action and status.</summary>
 public sealed record ReviewGroup(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
     string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries, string? BookingPoint = null);
@@ -638,14 +646,37 @@ public sealed class RegisterService
 
     private static IReadOnlyList<int> AuthorsOf(Submission x) => x.Versions.Select(v => v.SubmittedBy).Append(x.CreatedBy).Distinct().Order().ToList();
 
-    /// <summary>R65 (Astra R64 H4): the booking a stored rework result was recorded against, as the receipt shows it: null when it was
-    /// the rework booking itself (or the result was recorded before db/25 kept the binding).</summary>
-    private async Task<EffectiveBooking?> BindingOfAsync(Submission root, SubmissionDecision done)
+    /// <summary>R66 (Astra R65 H1, M6): what a stored rework result is established to have been recorded against. <c>Known</c> false:
+    /// it cannot be established (Binding unknown: the HOD reconciles it against the review list), and it is never presented as a
+    /// result for any booking. <c>Amendment</c>: the approved amendment it was recorded against (null: the rework booking itself).</summary>
+    private sealed record ResultBinding(bool Known, Guid? Id, int? Version, EffectiveBooking? Amendment, bool Stored)
     {
-        if (done.EffectiveId is not Guid eid || eid == root.SubmissionId || done.EffectiveVersion is not int ev) return null;
-        var a = await _store.GetAsync(eid);
-        var v = a?.Versions.FirstOrDefault(x => x.VersionNo == ev);
-        return a is null || v is null ? null : new EffectiveBooking(eid, ev, v.Payload, AuthorsOf(a));
+        public static readonly ResultBinding Unknown = new(false, null, null, null, false);
+        public string Kind => !Known ? "unknown" : Amendment is null ? "booking" : "amendment";
+    }
+
+    /// <summary>R65 (Astra R64 H4): the booking a stored rework result was recorded against, as the receipt shows it.
+    /// R66 (Astra R65 M6): a stored binding is trusted only when it is the rework booking itself at the result's own version, or an
+    /// approved amendment (not a reversal) in THIS booking's own amendment history at its approved version; anything else (another
+    /// booking's amendment, another version, a missing row) is Binding unknown. R66 (Astra R65 H1): a result recorded before db/25
+    /// kept the binding is the booking as booked only when no amendment or reversal of it had been approved by the time the result was
+    /// recorded (the screen could then show nothing else); otherwise Binding unknown, never the amendment in force now.</summary>
+    private async Task<ResultBinding> BindingOfAsync(Submission root, SubmissionDecision done)
+    {
+        var chain = await _store.ChainAsync(root.SubmissionId);
+        if (done.EffectiveId is Guid eid)
+        {
+            if (done.EffectiveVersion is not int ev) return ResultBinding.Unknown;
+            if (eid == root.SubmissionId) return ev == done.VersionNo ? new(true, eid, ev, null, true) : ResultBinding.Unknown;
+            var a = chain.FirstOrDefault(c => c.SubmissionId == eid);
+            var v = a?.Versions.FirstOrDefault(x => x.VersionNo == ev);
+            if (a is null || v is null || a.AmendsSubmissionId is null || a.IsReversal || a.Status != SubmissionStatus.Approved || ev != (a.ApprovedVersion ?? a.CurrentVersion))
+                return ResultBinding.Unknown;
+            return new(true, eid, ev, new EffectiveBooking(eid, ev, v.Payload, AuthorsOf(a)), true);
+        }
+        if (done.EffectiveVersion is not null) return ResultBinding.Unknown;
+        var amendedBefore = chain.Any(c => c.SubmissionId != root.SubmissionId && c.AmendsSubmissionId is not null && c.ApprovedAt is DateTime at && at <= done.DecidedAt);
+        return amendedBefore ? ResultBinding.Unknown : new(true, root.SubmissionId, done.VersionNo, null, false);
     }
 
     /// <summary>R64 (Astra R63 M4): the original booking at the top of an amendment chain.</summary>
@@ -918,7 +949,16 @@ public sealed class RegisterService
     {
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
-        return ServiceResult<SubmissionView>.Ok(V(s));
+        return ServiceResult<SubmissionView>.Ok(V(s) with { Outcome = await OutcomeViewAsync(s) });
+    }
+
+    /// <summary>R66 (Astra R65 H1, H2): the rework result of the booking's current version with its established binding.</summary>
+    private async Task<ReworkResultView?> OutcomeViewAsync(Submission s)
+    {
+        if (s.Kind != RegisterKinds.Rework || s.AmendsSubmissionId is not null
+            || s.Decisions.LastOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == s.CurrentVersion) is not { } done) return null;
+        var b = await BindingOfAsync(s, done);
+        return new ReworkResultView(done.VersionNo, done.Decision, done.DecidedBy, done.DecidedAt, b.Kind, b.Known ? b.Id : null, b.Known ? b.Version : null);
     }
 
     public static SubmissionView View(Submission s) => View(s, false);
@@ -1280,8 +1320,10 @@ public sealed class RegisterService
         var note = r.Note?.Trim() is { Length: > 0 } n ? n : null;
         if (note is { Length: > NoteMax }) return Fail<SubmissionView>(ErrorKind.Validation, "note_too_long", $"Keep the note to {NoteMax} characters.", NoteMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
         // R65 (Astra R64 H4): the shown booking is named exactly: an amendment with its version (the booking itself: no amendment)
-        if (r.EffectiveId is not null && r.EffectiveVersion is null)
-            return Fail<SubmissionView>(ErrorKind.Validation, "outcome_effective_version", "Refresh the list: the version of the amendment shown is missing, so the result cannot be bound to it. Nothing was recorded.");
+        // R66 (Astra R65 M5): both or neither: an amendment with its version, or neither for the rework booking as booked. A version
+        // without an amendment (or an amendment without its version) is refused, never read as some other booking or version
+        if ((r.EffectiveId is null) != (r.EffectiveVersion is null) || r.EffectiveId == Guid.Empty)
+            return Fail<SubmissionView>(ErrorKind.Validation, "outcome_effective_version", "Refresh the list: the booking shown is named incompletely (an amendment and its version go together, and neither is sent for the booking as booked), so the result cannot be bound to it. Nothing was recorded.");
         string Pf(string decision) => decision == Decisions.ReworkPass ? "PASS" : "FAIL";
         static string Id(Guid? g) => g?.ToString("D") ?? "";
         static string Ver(int? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
@@ -1300,7 +1342,7 @@ public sealed class RegisterService
             var now = await _store.GetAsync(s.SubmissionId) ?? s;
             var eff = await EffectiveOfAsync(now);
             if (now.CurrentVersion == s.CurrentVersion && now.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == now.CurrentVersion) is { } done)
-                return (Result: await RecordedAsync(now, done, eff), Eff: eff);
+                return (Result: await RecordedAsync(now, done), Eff: eff);
             if (eff?.SubmissionId != r.EffectiveId || (eff is not null && eff.Version != r.EffectiveVersion))
                 return (Result: BookingChanged(eff), Eff: eff);
             if (eff?.Authors is { } authors && authors.Contains(u.Id))
@@ -1309,7 +1351,8 @@ public sealed class RegisterService
             return (Result: write == OutcomeWrite.Added ? null : await NotAddedAsync(write), Eff: eff);
         });
         if (bound.Result is { } answered) return answered;
-        return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(s.SubmissionId))!) with { Effective = bound.Eff });
+        var saved = (await _store.GetAsync(s.SubmissionId))!;
+        return ServiceResult<SubmissionView>.Ok(V(saved) with { Effective = bound.Eff, Outcome = await OutcomeViewAsync(saved) });
 
         // a stale tablet is told which booking it showed and which is in force now (empty: the rework booking as booked)
         ServiceResult<SubmissionView> BookingChanged(EffectiveBooking? eff) =>
@@ -1317,17 +1360,20 @@ public sealed class RegisterService
                 Id(r.EffectiveId), r.EffectiveId is null ? "" : Ver(r.EffectiveVersion), Id(eff?.SubmissionId), Ver(eff?.Version));
 
         // one result per version (the plant's rule): the stored result is the answer. The same signer, result and booking is a replay
-        // and is given the result's own binding; anything else is told what was recorded and against which booking
-        async Task<ServiceResult<SubmissionView>> RecordedAsync(Submission now, SubmissionDecision done, EffectiveBooking? eff)
+        // and is given the result's own binding; anything else is told what was recorded and against which booking.
+        // R66 (Astra R65 H1, M6): the binding is established first (BindingOfAsync): one that cannot be is "Binding unknown" (never
+        // the amendment in force now), and only a binding stored with the result (db/25) answers a replay as recorded
+        async Task<ServiceResult<SubmissionView>> RecordedAsync(Submission now, SubmissionDecision done)
         {
-            var sameBooking = done.EffectiveId is Guid eid
-                ? eid == shownId && done.EffectiveVersion == shownVersion
-                : eff?.SubmissionId == r.EffectiveId && (eff is null || eff.Version == r.EffectiveVersion);   // recorded before db/25: as it stands
-            var binding = done.EffectiveId is null ? eff : await BindingOfAsync(now, done);
-            if (done.Decision == r.Decision && done.DecidedBy == u.Id && sameBooking) return ServiceResult<SubmissionView>.Ok(V(now) with { Effective = binding });
-            var boundId = done.EffectiveId is Guid b && b != now.SubmissionId ? b : (Guid?)null;
-            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {now.CurrentVersion} is already recorded: {Pf(done.Decision)}{(boundId is null ? "" : $", against amendment {boundId:D} version {done.EffectiveVersion}")}. A different result needs a correction of the booking first.",
-                Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(done.EffectiveVersion));
+            var b = await BindingOfAsync(now, done);
+            if (!b.Known)
+                return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_binding_unknown", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, but the booking it was recorded against cannot be established: it was recorded before the register kept that, after an amendment was in force. Binding unknown: the HOD reconciles it against the review list. Nothing was recorded now.",
+                    Pf(done.Decision), Ver(done.VersionNo));
+            if (b.Stored && b.Id == shownId && b.Version == shownVersion && done.Decision == r.Decision && done.DecidedBy == u.Id)
+                return ServiceResult<SubmissionView>.Ok(V(now) with { Effective = b.Amendment, Outcome = await OutcomeViewAsync(now) });
+            var boundId = b.Amendment?.SubmissionId;
+            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {now.CurrentVersion} is already recorded: {Pf(done.Decision)}{(boundId is null ? $", against the booking as booked (version {b.Version})" : $", against amendment {boundId:D} version {b.Version}")}. A different result needs a correction of the booking first.",
+                Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
         }
 
         // R60 (Astra R59 H1/H2): the result is appended under the booking row's lock, without updating the booking (an approved
@@ -1337,7 +1383,7 @@ public sealed class RegisterService
         {
             var now = (await _store.GetAsync(s.SubmissionId))!;
             if (now.CurrentVersion == s.CurrentVersion && now.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == now.CurrentVersion) is { } done)
-                return await RecordedAsync(now, done, await EffectiveOfAsync(now));
+                return await RecordedAsync(now, done);
             // R61 (Astra R60 M1): same version, still awaiting or approved, but not eligible: an approved reversal removed the booking
             if (write == OutcomeWrite.Changed && now.CurrentVersion == s.CurrentVersion && now.Status == s.Status)
                 return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_closed", "This rework booking was reversed; no rework result is recorded on it.", "Reversed");
@@ -1711,11 +1757,13 @@ public sealed class RegisterService
             var verifiedBy = x.Decisions.LastOrDefault(d => d.Decision == Decisions.Verify && d.VersionNo == x.CurrentVersion)?.DecidedBy;
             var returned = x.Status == SubmissionStatus.Returned ? x.Decisions.LastOrDefault(d => d.Decision == Decisions.Return) : null;
             var outcome = x.Decisions.LastOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == x.CurrentVersion);
+            // R66 (Astra R65 H1): what the result is established to have been recorded against ("unknown": the HOD reconciles it)
+            var bound = outcome is null ? null : await BindingOfAsync(x, outcome);
             var point = BookingPoints.Of(_options.Points, x.Kind, p)?.Code;
             var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), x.Status, point);
             members.Add((key, label, new ReviewEntry(x.SubmissionId, x.CurrentVersion, x.Status, v.StatusText, x.CreatedAt, x.CreatedBy, await Name(x.CreatedBy), x.StationCode, p.MachineId, qty, p.CastingDate,
                 verifiedBy, verifiedBy is int vb ? await Name(vb) : null, returned?.ReasonCode, returned?.Note, x.Versions.Count, p,
-                outcome?.Decision, outcome is null ? null : await Name(outcome.DecidedBy), outcome?.DecidedAt, v.Awaiting), x));
+                outcome?.Decision, outcome is null ? null : await Name(outcome.DecidedBy), outcome?.DecidedAt, v.Awaiting, bound?.Kind, bound?.Id, bound?.Version), x));
         }
         var groups = members.GroupBy(m => m.Key).Select(g =>
         {
