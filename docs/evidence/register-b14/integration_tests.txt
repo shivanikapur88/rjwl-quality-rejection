@@ -1,4 +1,4 @@
-  total: 250
+  total: 253
   failed: 0
-  succeeded: 250
-(full run, with RegisterR76Tests: 5 of 5)
+  succeeded: 253
+(full run, with RegisterR77Tests: 3 of 3)

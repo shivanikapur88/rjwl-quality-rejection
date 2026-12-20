@@ -481,6 +481,13 @@ async function rowsPage(browser, base, role, userId, rows, group, viewport) {
       userId, displayName: 'Synthetic ' + role, registerRole: role, synthetic: true, stations: [], openShift: null, shops: [{ id: 2, code: 'MC', name: 'Machine Shop (synthetic)' }], alternates: [], shopMachines: [],
       people: [{ id: 42, displayName: 'Demo SI' }, { id: 43, displayName: 'Demo HOD' }, { id: 7, displayName: 'Demo PE-1' }, { id: 8, displayName: 'Demo SI-2' }], approvalLevels: 2, selectedReview: true } } });
     if (p.endsWith('/models')) return route.fulfill({ json: [{ id: 1, modelName: 'SYN-MODEL-A', isActive: true, dies: [] }] });
+    // R77 (Astra R76 M1): the lookup of the chosen bookings (R76's endpoint) answers as the range holds them now; a lookup that
+    // cannot be read is "Press Refresh", never judged by the card still on screen
+    if (p.endsWith('/review/rows/resolve')) {
+      const want = new Set((JSON.parse(route.request().postData() || '{}').selected || []).map(x => String(x).toLowerCase()));
+      const entries = rows().flatMap(r => { const k = reviewRow(r).key; return r.filter(e => want.has(e.submissionId.toLowerCase())).map(e => ({ rowKey: k, entry: e })); });
+      return route.fulfill({ json: { entries, readAt: `${H.date}T08:00:00Z` } });
+    }
     if (p.endsWith('/review/rows')) { st.reads++; return route.fulfill({ json: { twoLevel: true, rows: rows().map(reviewRow), bookings: rows().flat().length, partial: false, inRange: rows().flat().length, readAt: `${H.date}T08:00:00Z`, watermark: '9000' } }); }
     if (p.endsWith('/decisions/group')) { const body = JSON.parse(route.request().postData() || '{}'); st.groups.push(body); const a = await group(body, st.groups.length); return route.fulfill({ status: a.status || 200, json: a.json ?? {} }); }
     return route.fulfill({ json: [] });

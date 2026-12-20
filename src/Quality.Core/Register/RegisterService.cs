@@ -145,6 +145,9 @@ public interface IRegisterStore
     /// <summary>B4 (Astra H9): a fingerprint of everything a period's figures and day eligibility are read from (entries, versions,
     /// decisions, shift closes, attendance, the station-machine map). Equal before and after a set of reads: nothing changed between them.</summary>
     Task<string> RegisterStampAsync(DateOnly from, DateOnly to);
+    /// <summary>R77 (Astra R76 M3): the change stamp of what one scoped review query sees (its bookings, their versions, decisions and
+    /// amendments, and the reader's shift covers).</summary>
+    Task<string> ScopeStampAsync(RegisterQuery q);
 }
 
 /// <summary>
@@ -2023,9 +2026,13 @@ public sealed class RegisterService
 
     /// <summary>R76 (Astra R75 H2): what a row holds, as one value: every booking's number, version and status in the row's order. A
     /// screen compares it page by page: a row that changed between two of its pages is read again from its first booking.</summary>
+    /// R77 (Astra R76 M2): and everything else a card of the row shows, as recorded: the result decision (PASS/FAIL, by whom, when),
+    /// what it is bound to (binding, bound booking and version, reason), the verifier, the return reason and note, the approval route,
+    /// who it awaits and the figures. R76 hashed number, version and status only, so a result recorded between two pages left a card
+    /// merged from the earlier page offering PASS/FAIL again.
     private static string RowDigest(IEnumerable<ReviewEntry> es)
     {
-        var text = string.Join(";", es.Select(e => $"{e.SubmissionId:N}:{e.Version}:{e.Status}"));
+        var text = string.Join(";", es.Select(e => System.Text.Json.JsonSerializer.Serialize(e)));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant();
     }
 
@@ -2043,38 +2050,53 @@ public sealed class RegisterService
             { StationCodes = stationCodes, ExcludeVoided = true };
         for (var attempt = 1; ; attempt++)
         {
-            var before = await _store.RegisterStampAsync(from, to);
-            var inScope = (await CountsAsync(u, query with { Limit = 0 })).Value?.Where(c => c.Status != SubmissionStatus.Voided).Sum(c => c.Count) ?? 0;
+            // R77 (Astra R76 M3): the reader's scope (shops, covered shifts, dated covers) is decided ONCE per attempt and used for the
+            // count, every page and the projection; the stamp is of that scope only (its bookings, their versions, decisions and
+            // amendments, and the reader's covers), taken before the count and again after the projection. R76 stamped the whole
+            // register of the days: a cover granted between two pages was missed, and a booking in an unrelated shop made the read
+            // start again
+            if (await ScopeAsync(u, query) is not { } scoped)
+                return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+            var before = await _store.ScopeStampAsync(scoped);
+            var inScope = (await _store.CountByShiftAsync(scoped with { Limit = 0 })).Where(c => (scoped.Status is null || c.Status == scoped.Status) && c.Status != SubmissionStatus.Voided).Sum(c => c.Count);
             if (inScope > ReviewRowsMax)
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Validation, "range_too_large", $"This range holds {inScope} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
                     inScope.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
             var all = new List<SubmissionView>();
             var pageNo = 0;
-            for (var q2 = query; ;)
+            for (var q2 = scoped; ;)
             {
-                var listed = await ListAsync(u, q2);
-                if (!listed.IsSuccess) return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Fail(listed.Error!);
-                var got = listed.Value!;
-                all.AddRange(got.Where(v => v.Submission.Status != SubmissionStatus.Voided));
+                var got = await _store.ListAsync(q2);
+                all.AddRange(got.Where(x => x.Status != SubmissionStatus.Voided).Select(V));
                 if (_hook?.RowsBetweenPages is { } between) await between(attempt, ++pageNo);
                 if (got.Count < page || all.Count > ReviewRowsMax) break;
-                var last = got[^1].Submission;
-                q2 = query with { AfterAt = last.CreatedAt, AfterId = last.SubmissionId };
+                var last = got[^1];
+                q2 = scoped with { AfterAt = last.CreatedAt, AfterId = last.SubmissionId };
             }
             // bookings that entered between the count and the reads are counted too (the screen shows what was read)
             if (all.Count > ReviewRowsMax)
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Validation, "range_too_large", $"This range holds {all.Count} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
                     all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            if (await _store.RegisterStampAsync(from, to) != before)
+            all = all.OrderBy(v => v.Submission.CreatedAt).ThenBy(v => new System.Data.SqlTypes.SqlGuid(v.Submission.SubmissionId)).ToList();
+            var members = await ReviewMembersAsync(all, withStatus: false);
+            // the scope (the reader's shops and covers) and everything it holds, unchanged from before the count to after the projection
+            var again = await ScopeAsync(u, query);
+            if (again is null || ScopeKey(again) != ScopeKey(scoped) || await _store.ScopeStampAsync(scoped) != before)
             {
                 if (attempt < 3) continue;
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Unavailable, "rows_changing", "Bookings of this range were being changed while it was read. Try again in a moment.");
             }
-            all = all.OrderBy(v => v.Submission.CreatedAt).ThenBy(v => new System.Data.SqlTypes.SqlGuid(v.Submission.SubmissionId)).ToList();
-            var members = await ReviewMembersAsync(all, withStatus: false);
             return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Ok((members, all));
         }
     }
+
+    /// <summary>R77 (Astra R76 M3): what a scoped query reads, as one value (its shops, covered shops and dated covers).</summary>
+    private static string ScopeKey(RegisterQuery q) => string.Join("|",
+        q.ShopIds is null ? "*" : string.Join(",", q.ShopIds.Order()),
+        q.CoverUserId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-",
+        q.CoverShopIds is null ? "-" : string.Join(",", q.CoverShopIds.Order()),
+        q.DatedShops is null ? "-" : string.Join(",", q.DatedShops.Select(d => $"{d.ShopId}:{d.From:yyyy-MM-dd}:{d.To:yyyy-MM-dd}").Order(StringComparer.Ordinal)),
+        q.Status ?? "-", q.CreatedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-");
 
     private static string RowCursor(ReviewEntry e) => e.CreatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + e.SubmissionId.ToString("N");
     private static (DateTime At, Guid Id)? ParseRowCursor(string? c)

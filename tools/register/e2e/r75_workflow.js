@@ -252,7 +252,7 @@ function rowOf(entries, extra = {}) {
     unit: 'wheels', quantity: entries.length, total: entries.length, pendingVerification: c('Submitted'), verified: c('Verified') + c('Approved'), approved: c('Approved'), awaitingApproval: c('Verified'),
     returned: c('Returned'), otherRoute: 0, approvedUnverified: 0, approvedDirectHod: 0, ...extra };
 }
-async function pagedRows(browser, base, role, userId, list, { per = 1000, extra = {}, viewport, lang, refuse } = {}) {
+async function pagedRows(browser, base, role, userId, list, { per = 1000, extra = {}, viewport, lang, refuse, resolve } = {}) {
   const st = { errors: [], groups: [], reads: [] };
   const context = await browser.newContext({ ...H.ctxOpts(), ...(viewport ? { viewport } : { viewport: { width: 800, height: 1280 } }), deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -267,7 +267,11 @@ async function pagedRows(browser, base, role, userId, list, { per = 1000, extra 
     if (p.endsWith('/review/rows/resolve')) {   // R76 (Astra R75 M3): the chosen bookings, by number, as the range holds them now
       const want = new Set((JSON.parse(route.request().postData() || '{}').selected || []).map(x => String(x).toLowerCase()));
       st.resolves = (st.resolves || 0) + 1;
-      return route.fulfill({ json: { entries: list().filter(e => want.has(e.submissionId.toLowerCase())).map(e => ({ rowKey: rowOf([]).key, entry: e })), readAt: `${H.date}T08:00:00Z` } });
+      // R77: `resolve(found, want)` may answer otherwise (a booking left out, a failure: { status, json })
+      const found = list().filter(e => want.has(e.submissionId.toLowerCase()));
+      const own = typeof resolve === 'function' ? resolve(found, want) : null;
+      if (own && own.status) return route.fulfill(own);
+      return route.fulfill({ json: { entries: (own || found).map(e => ({ rowKey: rowOf([]).key, entry: e })), readAt: `${H.date}T08:00:00Z` } });
     }
     if (p.endsWith('/review/rows')) {
       st.reads.push(url.search);
@@ -275,8 +279,8 @@ async function pagedRows(browser, base, role, userId, list, { per = 1000, extra 
       if (no) return route.fulfill({ status: 400, json: no });
       const all = list(), after = url.searchParams.get('after'), from = after ? Number(after.split(':')[1]) : 0;
       const shown = all.slice(from, from + per), more = from + per < all.length;
-      // R76 (Astra R75 H2): the row's digest, as the server sends it on every page (each booking's number, version and status)
-      const digest = all.map(e => `${e.submissionId}:${e.version}:${e.status}`).join(';');
+      // R76 (Astra R75 H2): the row's digest, as the server sends it on every page; R77 (Astra R76 M2): of everything each card shows
+      const digest = all.map(e => JSON.stringify(e)).join(';');
       const row = { ...rowOf(all, extra), entries: shown, more, nextAfter: more ? `c:${from + per}` : null, digest };
       return route.fulfill({ json: { twoLevel: true, rows: [row], bookings: all.length, partial: false, inRange: all.length, readAt: `${H.date}T08:00:00Z`, watermark: '9000' } });
     }

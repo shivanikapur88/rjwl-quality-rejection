@@ -1,5 +1,29 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R77 check (11 Dec 2026): Astra's review of R76
+
+Built on R76 (`88738e4`), isolated test instances only. Plant-server installation, parallel running and live capture stay on hold (Astra's decision on R76); the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R77". Before and after (the R76 findings and the new checks failing on `88738e4`, the older checks whose expectations changed): `r77_before_after.txt`. The rehearsal, what the signer saw beside what was stored: `r77_rehearsal.json` (synthetic ids only). No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `walkthrough_days.json`, `r77_rehearsal.json`; `register_export_expected.json` came out byte-identical) come from the full run on this branch; the top-level screenshots are left as R75's run made them, except the two new `r77_rehearsal_*.jpg` (real API); `screenshots/r77/` from `r77_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **253 of 253** (new `RegisterR77Tests`: 3). On `88738e4`'s server: 0 of 3 (M2: the digest unchanged by a rework result between pages; M3: cover granted between pages never read again; a booking in an unrelated shop refused the read `503 rows_changing`) |
+| R77 rehearsal (real API, `ApprovalLevels` = 2, `RowPage` = 1, `ReadPage` = 7) | **33 of 33**. Page 52: the signer saw "2 bookings, 2 wheels, each at the version shown." with both members; stored exactly 2 verifications, on those two bookings, at version 1, by that Section Incharge, one group number, one group POST. Failed migration, storage capped at the R75 record's length and 2 below: no *Send again* in 4 checks, lookup-only kept (format 5 with `lo`, or the original bytes), 1 POST attempted, 0 results stored |
+| `r77_workflow.js` (mocked server) | **6 of 6**; on R76's tablet code **1 of 6** (only the 75 s wait, which R76 already bounded). Lock wait measured at its real length: **75.3 s**, 0 GETs (R76: 75.2 s). No AbortController: stopped after 58 ms |
+| `r76_workflow.js` (mocked) | **7 of 7** (m3 now asserts the wheel total; on `88738e4` it fails with Astra's "1 bookings, 0 wheels") |
+| `r75_workflow.js`, `r74_workflow.js` (mocked) | 9 of 9, 8 of 8 (r75's mock digest now covers every card field; r74's mock now answers the R76 lookup, since a lookup that cannot be read is "Press Refresh") |
+| `b14_recovery.js` (staged release, r55–r67, r69–r77) | **154 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens; days 2026-12-10 and 2026-12-11 recorded |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-12 |
+| R59 reconciliation | as R76: Total rejection 11, rework 4 operations, 16 bookings |
+| Hindi (`i18n_check.js`) | 995 screen sentences and 139 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **e404919e4715ec2d** |
+| Password, plant-identifier, workbook, brand-name and name scans of every line added since `88738e4` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (mixed-build and storage-limit cases apart from the all-R77 run) | **NOT RUN here**: it needs the physical tablet; to record POST count, stored decision count, the reminder in each tab and the actual lock-wait duration |
+
 ## R76 check (11 Dec 2026): Astra's review of R75
 
 Built on R75 (`3bbc1a0`), isolated test instances only. Plant-server installation, parallel running and live capture stay on hold (Astra's decision on R75); the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R76". Before and after (the R75 findings and the new checks failing on `3bbc1a0`, the older checks whose expectations changed, and what an R73/R74 dialog open across the upgrade does): `r76_before_after.txt`. The rehearsal's export reading: `r76_two_weld_fi_scrap_export.json` (synthetic ids only). No schema change and no upgrade script.
