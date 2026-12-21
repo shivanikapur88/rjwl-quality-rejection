@@ -45,16 +45,21 @@ def inspect(path):
     book=load_workbook(path,read_only=True,data_only=False,keep_links=False)
     try:
         def values(name,head):
-            it=book[name].values
-            if tuple(next(it))!=head:
+            it=book[name].iter_rows()
+            if tuple(cell.value for cell in next(it,()))!=head:
                 raise ValueError('Check headings in '+name)
-            return it
+            def clean():
+                for n,row in enumerate(it,2):
+                    if any(getattr(cell,'data_type',None) in ('e','f') for cell in row):
+                        raise ValueError(f'{name} row {n} contains a formula or error')
+                    yield tuple(cell.value for cell in row)
+            return clean()
         roster={}
-        for stage,machine in values('Roster',('Stage','Machine')):
+        for i,(stage,machine) in enumerate(values('Roster',('Stage','Machine')),2):
             if stage is None and machine is None:
                 continue
             if stage not in (*SOURCE,'GDC','MC') or not isinstance(machine,str) or not machine.strip() or machine.strip()!=machine or machine.startswith('='):
-                raise ValueError('Check roster codes')
+                raise ValueError(f'Check roster codes on row {i}')
             roster.setdefault(stage,[]).append(machine)
         for stage,items in roster.items():
             if any(n>1 for n in Counter(x.casefold() for x in items).values()):

@@ -10,6 +10,17 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'No valid GDC assignment for this shift. Ask the Section Incharge for today’s list and refresh. Do not use yesterday’s list.':'इस शिफ्ट के लिए GDC आवंटन उपलब्ध नहीं है। सेक्शन इंचार्ज से आज की सूची माँगें और रिफ्रेश करें। कल की सूची का उपयोग न करें।',
+    'Review time is provisional. If overdue or delayed offline, ask Quality to check the tag and receipt. Do not release or book twice.':'समीक्षा का समय अस्थायी है। समय बीतने या ऑफ़लाइन देरी पर क्वालिटी से टैग और रसीद जँचवाएँ। पहिया न छोड़ें और दोबारा बुक न करें।',
+    'No later count in selection':'चुनी गई अवधि में बाद की गिनती नहीं है',
+    'Observation only':'केवल जानकारी के लिए',
+    'Follow-up':'आगे की जाँच',
+    'Setting in group':'समूह में सेटिंग',
+    'Casting date basis pending':'ढलाई की तारीख का आधार तय होना बाकी है',
+    'Cavity comparison':'कैविटी की तुलना',
+    'Later output':'बाद का उत्पादन',
+    'Loss stays on detection day':'रिजेक्ट पता चलने के दिन ही गिना जाता है',
+
     'Provisional HOLD review time':'होल्ड की समीक्षा का अस्थायी समय',
     'Downstream link review':'अगले चरण की मशीन का मिलान जाँचें',
     'Production source':'उत्पादन का स्रोत',

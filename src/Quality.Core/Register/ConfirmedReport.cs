@@ -116,23 +116,26 @@ public sealed partial record ManagementReport
         // A read-only queue of exceptions from the selected approved facts.
         // Never infer a downstream machine link, move a posting or allocate it twice.
         var reconciliation=Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail;
-        var mapping=reconciliation.Detail("Downstream link review","Stage","Machine","Production source","Quantity","Check");
+        var mapping=reconciliation.Detail("Downstream link review","Stage","Machine","Production source","Quantity","Bookings","Check");
         foreach (var g in facts.Where(f=>f.Kind==RegisterKinds.Rejection &&
             f.Payload.DetectionStage is Stages.PostOps or Stages.PreTreatment or Stages.Final &&
             RejectCategory.CountsAsRejection(f.Payload.Category))
             .GroupBy(f=>(f.Payload.DetectionStage,f.Payload.MachineId)).OrderBy(g=>g.Key.DetectionStage).ThenBy(g=>g.Key.MachineId))
             mapping.Rows.Add([g.Key.DetectionStage, Machine(g.First().Payload),g.Key.DetectionStage==Stages.PostOps?"GDC":"MC",
-                Qty(g),g.Key.MachineId is int id && machines.ContainsKey(id) ? "Mapping pending" : "Review required"]);
-        var follow=reconciliation.Detail("Later positive output in selection","Day","Shift","Stage","Machine","Model / cavity","Next day observed","Booking");
+                Qty(g),g.Count(),g.Key.MachineId is int id && machines.ContainsKey(id) ? "Mapping pending" : "Review required"]);
+        var follow=reconciliation.Detail("Later positive output in selection","Day","Shift","Stage","Machine","Model / cavity","Next day observed","Booking","Follow-up");
         var pending = reconciliation.Detail("Output exceptions",
-            "Day","Shift","Stage","Cell","Machine","Model / cavity","Category","Quantity","Check","Booking");
+            "Day","Shift","Stage","Cell","Machine","Model / cavity","Category","Quantity","Gross input","Setting in group","Check","Booking");
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {
             bool gdc = code == Stages.Gdc;
             var output = gdc ? casting : machining;
             var idle = gdc ? idleGdc : idleMc;
             var counts = output.ToLookup(Bucket);
-            var setting = setup.ToLookup(Bucket);
+            var setting = setup.GroupBy(Bucket).ToDictionary(g=>g.Key,g=>Qty(g));
+            var totals = output.GroupBy(Bucket).ToDictionary(g=>g.Key,g=>(
+                Gross:ProductionRules.Classify(g.Select(x=>x.Payload))==ProductionRules.Basis.Gross,
+                Input:g.Sum(x=>(long)(x.Payload.Produced??0))));
             (DateOnly,string,int?,int?,string?,int?) Bucket(PostedFact f) =>
                 (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId,
                     gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
@@ -149,16 +152,23 @@ public sealed partial record ManagementReport
                 var k = Bucket(f);
                 var made = counts[k];
                 var positive = made.Any(x=>x.Payload.Produced>0);
-                if (positive && (gdc || f.Payload.Category==RejectCategory.Setting || ProductionRules.Net(made,setting[k]) != 0)) continue;
-                var reason = positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
+                var total=totals.GetValueOrDefault(k);
+                var used=setting.GetValueOrDefault(k);
+                // A negative actual count is invalid. Keep the contributing punches visible.
+                var invalid=total.Gross && used>total.Input;
+                if (positive && !invalid && (!total.Gross || f.Payload.Category==RejectCategory.Setting || total.Input!=used)) continue;
+                var reason = invalid ? "Check deductions" : positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
                 var next=later.GetValueOrDefault(Link(f))?.FirstOrDefault(d=>d>f.ProductionDate);
                 follow.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Machine(f.Payload),Cavity(f.Payload),
-                    next.HasValue && next.Value!=default ? next.Value.ToString("yyyy-MM-dd") : null,f.SubmissionId.ToString()]);
+                    next.HasValue && next.Value!=default ? next.Value.ToString("yyyy-MM-dd") : null,f.SubmissionId.ToString(),
+                    invalid ? "Check deductions" : next.HasValue && next.Value!=default ? "Observation only" : "No later count in selection"]);
                 pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,gdc ? f.Payload.CastingCell : null,Machine(f.Payload),
-                    Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,reason,f.SubmissionId.ToString()]);
+                    Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,total.Gross ? total.Input : null,gdc ? null : used,reason,f.SubmissionId.ToString()]);
             }
         }
         definitions.Rows.Add(["Output exceptions","GDC and MC only","Selected shifts","Review only. No allocation."]);
+        definitions.Rows.Add(["Cavity comparison","Casting by model and cavity","Selected period","Casting date basis pending"]);
+        definitions.Rows.Add(["Later output","Selected shifts","Observation only","Loss stays on detection day"]);
         definitions.Rows.Add(["Downstream machines","PO uses casting","PT and FI use machining","Machine link pending"]);
         var trace = facts.Where(f => f.Kind == RegisterKinds.Rework && f.Payload.CastingDate != null).ToList();
         if (trace.Count > 0)

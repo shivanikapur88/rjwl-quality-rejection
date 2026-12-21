@@ -3,7 +3,7 @@ const fs=require('node:fs'), path=require('node:path'), assert=require('node:ass
 const root=process.argv[2] || path.resolve(__dirname,'../../../src/Quality.Api/wwwroot');
 const js=fs.readFileSync(path.join(root,'register/b14/register.js'),'utf8');
 const fn=js.match(/function previousAllocationExpired\(day, cell\) \{[^}]+\}/)[0];
-assert.equal(js.split('previousAllocationExpired(k.date,').length,3);
+assert.equal(js.split('previousAllocationExpired(k.date,').length,5);
 const check=Function('S','Date','performance','clockSamples',fn+';return previousAllocationExpired');
 const ctx={previousAllocationDay:'2036-09-02',previousAllocationUntilUtc:'2036-09-02T04:30:00Z',carriedCells:['A']};
 const at=Date.parse(ctx.previousAllocationUntilUtc);

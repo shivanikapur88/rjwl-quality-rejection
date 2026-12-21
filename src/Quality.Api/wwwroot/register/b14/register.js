@@ -1786,10 +1786,10 @@
     if (hold && held && session===S.session) guard.finish(held,ok);
     else if (ok) toast('Report recorded. Check Alerts for updates.');
   }
-  function ageLabel(at) {
+  function ageLabel(at, now=Date.now()) {
     const t = timeOf(at);
     if (!t) return '';
-    const n = Math.max(0, Math.floor((Date.now() - t.ms) / 60000));
+    const n = Math.max(0, Math.floor((now - t.ms) / 60000));
     return T('Waiting · {0} h {1} min', Math.floor(n / 60), n % 60);
   }
   function addAge(li, s) {
@@ -1862,7 +1862,7 @@
         r.modelId ? el('p',{},raw(modelLabel(r.modelId))) : null,
         held && r.resolved && !r.closurePending ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T(confirmedRules() ? 'Awaiting rejection booking or approval' : 'Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
-        (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: ageLabel(r.created) }) : null);
+        (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: ageLabel(r.created,r.holdCheckedAtUtc ? utcMs(r.holdCheckedAtUtc) : Date.now()) }) : null);
       if (held && r.resolved) box.append(el('p',{class:'meta'},T('Cavity confirmed at {0}',fmtShortAt(r.resolved)+' · '+fmtTime(r.resolved))));
       if (held && priorConfirmation(r,Date.now()))
         box.append(el('p',{class:'note warn',text:'Confirmed in an earlier shift. Check for an existing booking and ask the Quality Manager before proceeding.'}));
@@ -1870,6 +1870,8 @@
         const due = r.holdReviewAtUtc || new Date(utcMs(r.created)+86400000).toISOString();
         box.append(el('p',{class:'meta'},tr('Provisional HOLD review time'), ' · ', raw(fmtShortAt(due)+' '+fmtTime(due))));
       }
+      if (held && !r.finishedAt && confirmedRules() && (reviewAge(r) || !navigator.onLine))
+        box.append(el('p',{class:'note warn',text:'Review time is provisional. If overdue or delayed offline, ask Quality to check the tag and receipt. Do not release or book twice.'}));
       if (held && reviewAge(r))
         box.append(el('p',{class:'note bad',text:'Open over 24 hours. Check the booking and approval before escalation. Do not book twice.'}));
       if (held && r.finishedAt) box.append(el('p',{class:'meta'},T('Closed at {0}',fmtShortAt(r.finishedAt)+' · '+fmtTime(r.finishedAt))));
@@ -2761,6 +2763,7 @@
     } catch { return el('p',{class:'note warn',text:DRAFT_CHECK}); }
     return null;
   }
+  const NO_DAILY_GDC = 'No valid GDC assignment for this shift. Ask the Section Incharge for today’s list and refresh. Do not use yesterday’s list.';
   function renderShift() {
     // R53 (Astra M1, H2): a stint closed meanwhile (a Close answered while a form was open) is never drawn as open
     if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) { renderStart(); return; }
@@ -2820,6 +2823,9 @@
     const listed = (S.entries || []).length, capped = !unknown && listed >= LIST_LIMIT && S.totals !== listed;
     // R84 (Astra R83 follow-up M2): with no machine list at Start the shift's roster (resolved by the server) is the list, even when it
     // is empty: a shift can have no machine in service although the station had machines earlier in the day
+    if (makerFlow() && station.stage==='GDC' && S.ctx.dailyRequired &&
+        !(S.ctx.dailyCells||[]).some(a=>a.day===k.date && shiftMachines.some(m=>m.id===a.machineId) && !previousAllocationExpired(k.date,a.cell)))
+      left.append(el('p',{class:'note bad',id:'allocationMissing',role:'status',text:NO_DAILY_GDC}));
     const boardMachines = machinesAtStart() ? (shiftMachines.length ? shiftMachines : station.machines) : shiftMachines;
     if (!machinesAtStart() && !shiftMachines.length && (station.kinds.includes('Production') || station.kinds.includes('LeakTest') || (station.kinds.includes('Rejection') && !noMachineStage(station.stage)))) left.append(el('p', { class: 'note warn', role: 'status', id: 'noMachinesInService', text: NO_MACHINES_IN_SERVICE }));
     if (station.kinds.includes('Production')) left.append(machineBoard(boardMachines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting, confirmedRules() && station.stage === 'MC'));
@@ -3690,6 +3696,8 @@
       const active = document.activeElement;
       const restore = fields.contains(active) && active.name;
       fields.replaceChildren();
+      if (filtered && !assigned.some(a=>machines.some(m=>m.id===a.machineId) && !previousAllocationExpired(k.date,a.cell)))
+        fields.append(el('p',{class:'note bad',id:'formAllocationMissing',role:'status',text:NO_DAILY_GDC}));
       switch (kind) {
         case 'Production': {
           if (confirmedRules() && isGdc && (!before0 || before0.castingCell || before0.machineId!==v.machineId)) {
@@ -8616,14 +8624,14 @@
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison'].includes(label) ? tr(value) : value));
+            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up'].includes(label) ? tr(value) : value));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));
               button.onclick=()=>drill(button,value,row[1]);
               cell.replaceChildren(button);
             }
-            if (['Check','State','Coverage','Status','Basis','Link','Comparison','Source'].includes(label) &&
+            if (['Check','State','Coverage','Status','Basis','Link','Comparison','Source','Follow-up'].includes(label) &&
                 value.split(' · ').some(part => managementWarnings.has(part))) cell.className='mgWarning';
             if (typeof v==='number' && ((['Defect Pareto','Top five MR defects'].includes(t.name) && (i===2 || i===3)) ||
                 (['Period trends','Daily movement'].includes(t.name) && label.endsWith('%'))))

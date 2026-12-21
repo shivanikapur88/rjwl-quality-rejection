@@ -94,4 +94,20 @@ public class RegisterR111Tests
         Assert.Equal("Mapping pending",link[^1]);
         Assert.Equal("MC",link[2]);
     }
+
+    [Fact]
+    public void R117_excess_setting_exposes_each_booking_without_creating_a_rate()
+    {
+        var facts=new[]{Fact("MC",1,1),Fact("MC",1,null,category:"Setting"),
+            Fact("MC",1,null,category:"MR"),Fact("MC",1,null,category:"Setting")};
+        var report=Build("MC",facts);
+        var detail=report.Tables.SelectMany(t=>t.Breakdown);
+        var rows=detail.Single(t=>t.Name=="Output exceptions").Rows;
+        Assert.Equal(3,rows.Count);
+        Assert.All(rows,r=>{ Assert.Equal(1L,r[8]); Assert.Equal(2L,r[9]); Assert.Equal("Check deductions",r[^2]); });
+        foreach(var f in facts.Skip(1)) Assert.Single(rows.Where(r=>Equals(r[^1],f.SubmissionId.ToString())));
+        Assert.Null(detail.Single(t=>t.Name=="Machining balance").Rows.Single()[6]);
+        Assert.Equal(3,detail.Single(t=>t.Name=="Later positive output in selection").Rows.Count);
+        Assert.True(report.Workbook().Length>1000);
+    }
 }

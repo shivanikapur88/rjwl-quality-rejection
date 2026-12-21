@@ -10,7 +10,7 @@ R112 applies five plant answers to the R111 clarification list. The codes are th
 | D10 | The Plant Head comparison is taken at the start of the production day (06:00 plant time). |
 | B6 | A HOLD closes automatically when its rejection booking is approved. |
 | D11 | A rejection saved offline before its shift closed is still booked against the day and shift it was found, even if it reaches the server after the close. |
-| A3 | The Section Incharge updates the daily allocation between 09:00 and 10:00. Until then, the previous day's allocation is accepted. |
+| A3 | The Section Incharge updates the daily allocation between 09:00 and 10:00. Previous-day use was a rehearsal assumption. See the R117 policy. |
 
 ## C6: PT and FI percentages
 
@@ -61,7 +61,9 @@ Once accepted:
 * The month lock and rebooking into a closed shift are unchanged.
 * The management report lists these entries under **Open review → Received after shift close**, with columns Day, Shift, Shop, Station, Received IST, Status and Booking. The list covers every shop, so a late rejection at a GDC station is listed beside the Machine Shop's. Only shop-shifts whose close is final (Closed or Not worked) are listed. The **Unclosed shifts with entries** list above it stays the Machine Shop's.
 
-## A3: daily allocation deadline
+## A3: historical simulation only
+
+**Superseded by R117.** Only the update owner and window were confirmed. The behaviour below describes an earlier synthetic test. Do not enable carry on a plant server.
 
 * Before 10:00 plant time on a production day, GDC entries are checked against both that day's allocation and the previous day's. From 10:00, only that day's allocation applies.
 * The same window applies to the readiness check and to the allocation the tablet receives in its context.

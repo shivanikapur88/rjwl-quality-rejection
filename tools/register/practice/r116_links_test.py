@@ -9,4 +9,32 @@ class Review(unittest.TestCase):
                     ok+[('PO','002','GDC','001')],ok+[('PO',1,'GDC','001')],ok+[('PT','=1','MC','001')]]:
             self.assertTrue(check(bad,roster))
         self.assertTrue(check([],{}))
+    def test_workbook_codes(self):
+        from downstream_review import inspect,HEADERS
+        from openpyxl import Workbook
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as d:
+            f=Path(d)/'fixture.xlsx'
+            b=Workbook()
+            r=b.active
+            r.title='Roster'
+            r.append(['Stage','Machine'])
+            for stage in ['GDC','MC','PT','PO','FI']:
+                r.append([stage,'001'])
+            t=b.create_sheet('Machine links')
+            t.append(HEADERS)
+            for stage in ['PT','FI','PO']:
+                t.append([stage,'001','GDC' if stage=='PO' else 'MC','001'])
+            b.save(f)
+            self.assertFalse(inspect(f))
+            t['D3']='=1'
+            b.save(f)
+            with self.assertRaisesRegex(ValueError,'row 3'):
+                inspect(f)
+            t['D3']='001'
+            r['B3']='#REF!'
+            b.save(f)
+            with self.assertRaisesRegex(ValueError,'row 3'):
+                inspect(f)
 if __name__=='__main__': unittest.main()

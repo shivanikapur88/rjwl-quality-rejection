@@ -60,7 +60,7 @@ if(hindi){
  'समस्या दर्ज करें और अलर्ट व QM पूर्वावलोकन देखें। समस्या हल करें और स्थिति जाँचें। डेटा कहीं नहीं भेजा जाता। हैंडओवर का पूर्वावलोकन भी देखें।',
  'हाल का डिफ़ेक्ट चुनें या नाम से खोजें। ड्राफ़्ट सहेजकर दोबारा खोलें। कैविटी न पढ़ पाने पर होल्ड दर्ज करें। पुष्टि के बाद उसी टैग और कैविटी के साथ रिजेक्शन दर्ज करें।'];
  document.querySelectorAll('#help li').forEach((li,i)=>li.textContent=guide[i]);
- put('#help p','सामान्य एंट्री में सेव का समय और होल्ड पर कैविटी की पुष्टि का समय दर्ज होता है। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
+ put('#help p','अभ्यास में होल्ड और पुष्टि का समय S1 में 08:30 और 08:45, S2 में 20:30 और 20:45 है। सामान्य एंट्री में सेव का समय और होल्ड पर कैविटी की पुष्टि का समय दर्ज होता है। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
  put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीलोड या भाषा बदलने पर सेव की गई अभ्यास एंट्रियाँ मिट जाती हैं। उसी स्टेशन और शिफ्ट में ड्राफ़्ट दोबारा खोलें। रीसेट से ड्राफ़्ट भी मिट जाते हैं।');
  put('#overview','प्रबंधन रिपोर्ट (.xlsx)');put('#example','उदाहरण शिफ्ट (.xlsx)');put('#blank','खाली मशीन मास्टर (.xlsx)');
  put('#sheet summary','अभ्यास की एंट्रियाँ और मशीनिंग की गणना');
@@ -73,7 +73,7 @@ if(hindi){
 
  put('#sheet > h3+p','सेटिंग सहित कुल गिनती दर्ज करें। वास्तविक उत्पादन D = A − C। वास्तविक रिजेक्शन E = B − C। MR के बाद शेष = D − E। अंतिम प्रतिशत = E ÷ D × 100।');
  put('#stageView h3','चरण के अनुसार रिजेक्शन');
- put('#stageView p','मशीनिंग में केवल MR गिनें। PO में कास्टिंग का उत्पादन लें। PT और FI के लिए कुल मशीनिंग में से सेटिंग एक बार घटाएँ। कैविटी की दर के लिए इसी अवधि का मॉडल और कैविटी अनुसार कास्टिंग उत्पादन लें।');
+ put('#stageView p','अवधि की पुष्टि बाकी है। PO, PT और FI की मशीन दरों के लिए स्वीकृत मिलान चाहिए। मशीनिंग में केवल MR गिनें। PO में कास्टिंग का उत्पादन लें। PT और FI के लिए कुल मशीनिंग में से सेटिंग एक बार घटाएँ। कैविटी की दर के लिए इसी अवधि का मॉडल और कैविटी अनुसार कास्टिंग उत्पादन लें।');
  put('#stageView+h3','उदाहरण');put('#stageView+h3+p','200 में से 4 सेटिंग घटाने पर 196। 6 रिजेक्ट के बाद 190 शेष। दर 6 ÷ 196 = 3.06%।');
  document.querySelectorAll('.numbers label').forEach((n,i)=>n.firstChild.nodeValue=['कुल उत्पादन A ','कुल रिजेक्ट B ','सेटिंग C '][i]);
 }
@@ -227,17 +227,19 @@ function outputExceptions(idle){
  }
  const rows=[];
  for(const {s,stage,p,cell} of losses){
-   if(cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
+   const invalid=stage==='MC' && cell.gross>0 && cell.setup>cell.gross;
+   if(!invalid && cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
    rows.push([s.productionDate,s.shiftCode,stage,stage==='GDC'?p.castingCell:null,find(station.machines,p.machineId)?.code,
      m?.modelName,m?.dies.find(x=>x.id===p.dieId)?.cavityNo,p.category,p.quantity,
-     cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId,
-     [...(later.get(keyOf(s,p))||[])].sort().find(d=>d>s.productionDate)||null]);
+     invalid?msg('Check deductions','कटौती जाँचें'):cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId,
+     [...(later.get(keyOf(s,p))||[])].sort().find(d=>d>s.productionDate)||null,
+     stage==='MC'&&cell.seen?cell.gross:null,stage==='MC'?cell.setup:null]);
  }
  $('exceptionTitle').textContent=msg('Output exceptions · GDC and MC','उत्पादन की जाँच बाकी है · GDC और MC');
- $('exceptionNote').textContent=msg('Selected shifts only. These entries stay on their detection day. No allocation to a later day.', 'केवल चुनी हुई शिफ्टें। ये एंट्रियाँ पता चलने के दिन ही गिनी गई हैं। इन्हें अगले दिन नहीं जोड़ा गया है।');
+ $('exceptionNote').textContent=msg('Selected shifts only. Gross and setting totals repeat for each affected entry. Do not add them again. A later count does not move a loss.', 'केवल चुनी हुई शिफ्टें। कुल और सेटिंग की दोहराई हुई गिनती फिर से न जोड़ें। ये एंट्रियाँ पता चलने के दिन ही गिनी गई हैं। इन्हें अगले दिन नहीं जोड़ा गया है।');
  $('outputExceptions').hidden=!rows.length;
- render('outputRows',['Day','Shift','Stage',msg('Cell','सेल'),'Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग'),msg('Next day observed','अगला उत्पादन दिन')],rows);
+ render('outputRows',['Day','Shift','Stage',msg('Cell','सेल'),'Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग'),msg('Next day observed','अगला उत्पादन दिन'),msg('Gross input','कुल गिनती'),msg('Setting in group','समूह में सेटिंग')],rows);
 }
 function calc(){
  const idle=idleCounts();
@@ -303,6 +305,10 @@ function calc(){
  }));
 }
 $('shiftView').onchange=calc;calc();
+// Practice clock in IST. Keep the production date and overnight shift together.
+function practiceInstant(day,shift,minute=45){
+ return new Date(day+(shift==='S2'?'T20:':'T08:')+minute+':00+05:30').toISOString();
+}
 const issues=[];
 window.fetch=async (url,o={})=>{
  const u=new URL(url,'http://localhost'),p=u.pathname;
@@ -311,14 +317,15 @@ window.fetch=async (url,o={})=>{
    // Practice dates are fixed. Compare confirmation to the selected demo shift,
    // never to the calendar date of the computer opening the kit.
    const selected=c.openShift;
-   return ok(issues.map(r=>({...r,practiceEarlier:!!(r.resolved&&!r.finishedAt&&selected&&
+   return ok(issues.map(r=>({...r,holdCheckedAtUtc:r.issue===8?(selected?practiceInstant(selected.productionDate,selected.shiftCode):r.resolved||r.created):null,practiceEarlier:!!(r.resolved&&!r.finishedAt&&selected&&
      (r.date<selected.productionDate || r.date===selected.productionDate&&r.shift<selected.shiftCode))})));
  }
  if(o.method==='POST'){
  const b=JSON.parse(o.body||'{}');
  if(p.endsWith('/issues')) {
    if (b.issue===8 && issues.some(i=>i.issue===8 && !i.finishedAt && i.shop===b.shop && i.ref.toLowerCase()===b.ref.toLowerCase())) return ok({},409);
-   const r={...b,created:new Date().toISOString()};
+   const r={...b,created:b.issue===8?practiceInstant(b.date,b.shift,30):new Date().toISOString()};
+   if(b.issue===8)r.holdReviewAtUtc=new Date(Date.parse(r.created)+86400000).toISOString();
    issues.unshift(r);return ok(r);
  }
  if(p.endsWith('/confirmation')){
@@ -330,7 +337,10 @@ window.fetch=async (url,o={})=>{
    if(!r || r.resolved || (r.issue===8&&!b.cavity))return ok({},409);
    if (r.issue===8 && !find(data.models,b.modelId)?.dies.some(d=>d.isActive&&d.cavityNo===b.cavity))return ok({},400);
    r.modelId=b.modelId;
-   r.resolved=new Date(r.date+(r.shift==='S2'?'T20:45':'T08:45')+':00+05:30').toISOString();r.cavity=b.cavity;return ok(r);
+   const now=c.openShift;
+   const stamp=now?practiceInstant(now.productionDate,now.shiftCode):practiceInstant(r.date,r.shift);
+   if(r.issue===8 && stamp<r.created)return ok({code:'hold_mismatch'},409);
+   r.resolved=stamp;r.cavity=b.cavity;return ok(r);
  }
  if(p.endsWith('/finish'))return ok({code:'hold_mismatch',args:[]},409);
 
