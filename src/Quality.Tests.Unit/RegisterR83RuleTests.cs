@@ -2,7 +2,7 @@ using Quality.Core.Register;
 
 namespace Quality.Tests.Unit;
 
-/// <summary>R83 (Sam's review of 14 Dec and the plant's written answers), on SYNTHETIC cases: the Machine Shop's MR and CRAM need the
+/// <summary>R83 (the plant reviewer's review of 14 Dec and the plant's written answers), on SYNTHETIC cases: the Machine Shop's MR and CRAM need the
 /// casting date, an unreadable cavity is kept on HOLD, the Start screen asks Quality makers for no machines, and the HOD's correction
 /// days after month-end end on the 2nd.</summary>
 public sealed class RegisterR83RuleTests

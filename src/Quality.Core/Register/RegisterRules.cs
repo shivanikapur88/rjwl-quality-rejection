@@ -37,7 +37,7 @@ public static class RegisterValidation
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
                 // R82 (Sonnet check B): only PT and FI record the casting day and shift; Post Operations books no machine and no casting day
-                // R83 (plant, Sam's review 14 Dec): an MR or CRAM reject at the Machine Shop also records the casting date (no shift)
+                // R83 (plant, the plant reviewer's review 14 Dec): an MR or CRAM reject at the Machine Shop also records the casting date (no shift)
                 Need(trace || p.DetectionStage is Stages.PreTreatment or Stages.Final || (p.CastingShift is null && (p.CastingDate is null
                     || (p.DetectionStage == Stages.Machining && p.Category is RejectCategory.MR or RejectCategory.CRAM))),
                     "The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.");

@@ -35,6 +35,10 @@ public sealed class AllocationJournal : IDisposable
             {
                 var head = document.RootElement.Deserialize<Head>();
                 if (head is not { Format: 2, Version: >=0 }) throw new InvalidDataException("Invalid allocation head.");
+                // Never overwrite an uncommitted or restored revision without reconciliation.
+                foreach (var partPath in Directory.EnumerateFiles(path+".days","*.json"))
+                    if (int.TryParse(Path.GetFileNameWithoutExtension(partPath),out var index) && index>head.Version)
+                        throw new InvalidDataException($"Allocation revision {index} exceeds head {head.Version}. Reconcile the head and .days backup together.");
                 history = Enumerable.Range(0,checked(head.Version+1)).Select(i =>
                     JsonSerializer.Deserialize<AllocationRevision>(File.ReadAllBytes(Part(i))) ??
                     throw new InvalidDataException("Missing allocation revision.")).ToArray();
@@ -60,10 +64,17 @@ public sealed class AllocationJournal : IDisposable
                 if (r.Version!=i || r.Rows==null || (i>0 && (r.AtUtc<=history[i-1].AtUtc || r.Actor<=0 ||
                     r.Day==default || string.IsNullOrWhiteSpace(r.Reason) || r.Rows.Any(x=>x.Day!=r.Day) ||
                     !ValidRestore(r.Restore,r.Day,i-1,r.Rows))))
-                    throw new InvalidDataException("Invalid allocation history.");
+                    throw new InvalidDataException($"Invalid allocation revision {i}. Check its day, time, actor, reason and restore reference.");
             }
             if (document?.RootElement.ValueKind != JsonValueKind.Object)
             {
+                if (saved != null)
+                {
+                    var backup=path+".r115";
+                    if (!File.Exists(backup)) File.Copy(path,backup);
+                    if (!File.ReadAllBytes(backup).SequenceEqual(saved))
+                        throw new InvalidDataException("Allocation migration backup differs. Preserve both files before retrying.");
+                }
                 Directory.CreateDirectory(path+".days");
                 foreach (var r in history) Persist(Part(r.Version),r);
                 Persist(path,new Head(2,Current.Version));
@@ -82,7 +93,7 @@ public sealed class AllocationJournal : IDisposable
                 JsonSerializer.Serialize(stream,value);
                 stream.Flush(true);
             }
-            File.Move(temp,file,true);
+            File.Move(temp,file,value is not AllocationRevision);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
@@ -120,7 +131,8 @@ public sealed class AllocationJournal : IDisposable
                 rows.Distinct().Count()!=rows.Length || !ValidRestore(restore,day,expected,rows)) return null;
             var next = new AllocationRevision(old.Version+1,utc,actor,day,reason.Trim(),restore,rows.ToArray());
             AllocationRevision[] written = [..history,next];
-            // An interrupted write may leave a part above the committed head. Ignore it until overwritten.
+            if (File.Exists(Part(next.Version)))
+                throw new InvalidDataException($"Reconcile allocation revision {next.Version} before publishing.");
             Persist(Part(next.Version),next);
             Persist(path,new Head(2,next.Version));
             history = written;

@@ -139,6 +139,13 @@ function conflictingMachines(){
  return new Set([...counts].filter(([,mask])=>mask===3).map(([key])=>key));
 }
 function stageRates(idle, conflicts=conflictingMachines()){
+ // Index the evidence separately. CRAM must never add an MR group or quantity.
+ const keyOf=(s,p)=>JSON.stringify([s.stationCode,s.productionDate,s.shiftCode,p.machineId,p.modelId]);
+ const cram=new Set();
+ for(const {submission:s} of list) {
+   const p=s.versions.at(-1).payload;
+   if(s.kind==='Rejection' && p.category==='CRAM')cram.add(keyOf(s,p));
+ }
  const groups=new Map();
  for(const {submission:s} of list){
    if(!['Production','Rejection'].includes(s.kind) || !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
@@ -157,7 +164,10 @@ function stageRates(idle, conflicts=conflictingMachines()){
      const cell=cells.get(id);
      if(conflicts.has(machineKey(s,p)))cell.conflict=true;
      if(s.kind==='Production'){cell.made+=p.produced;cell.seen=cell.recorded=true;}
-     else if(st.stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
+     else if(st.stage==='MC'&&p.category==='Setting'){
+       cell.setup+=p.quantity;
+       cell.cram=cram.has(keyOf(s,p));
+     }
      else if(st.stage!=='MC'||p.category==='MR')cell.qty+=p.quantity;
    }
  }
@@ -181,7 +191,7 @@ function stageRates(idle, conflicts=conflictingMachines()){
      const problems=[];
      if(observed.some(x=>x.conflict))problems.push(msg('Conflicting counts','गिनती में अंतर है'));
      if(observed.some(x=>!x.seen))problems.push(msg('Missing production','उत्पादन दर्ज नहीं है'));
-     if(observed.some(x=>x.qty+x.setup>x.made && x.made>0))problems.push(msg('Check deductions','कटौती जाँचें'));
+     if(observed.some(x=>(x.qty+x.setup>x.made || x.cram && x.setup===x.made) && x.made>0))problems.push(msg('Check deductions','कटौती जाँचें'));
      if(observed.some(x=>x.seen&&!x.made&&x.qty+x.setup))problems.push(msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'));
      if(problems.length)check=problems.join(' · ');
      else if(observed.every(x=>!x.made))check=msg('Zero production','शून्य उत्पादन');
@@ -223,6 +233,7 @@ function outputExceptions(idle){
      cell.gross+=p.produced;cell.seen=true;continue;
    }
    if(stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
+   if(stage==='MC'&&p.category==='CRAM')cell.cram=true;
    if(stage==='GDC'||p.category==='MR')cell.rejected+=p.quantity;
    losses.push({s,stage,p,cell});
  }
@@ -230,7 +241,7 @@ function outputExceptions(idle){
  for(const {s,stage,p,cell} of losses){
    const actual=cell.gross-cell.setup;
    const overrun=cell.gross>0 && actual>=0 && cell.rejected>actual && (stage==='GDC'||['MR','Setting'].includes(p.category));
-   const invalid=overrun || stage==='MC' && cell.gross>0 && cell.setup>cell.gross;
+   const invalid=overrun || stage==='MC' && cell.gross>0 && (cell.setup>cell.gross || cell.cram && actual===0);
    if(!invalid && cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
    rows.push([s.productionDate,s.shiftCode,stage,stage==='GDC'?p.castingCell:null,find(station.machines,p.machineId)?.code,

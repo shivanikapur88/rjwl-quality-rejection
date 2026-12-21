@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R120
+
+Read the [R120 review controls](R120_REVIEW.md) and [recovery instructions](INSTALL.md). This round covers daily allocation review, history recovery, reporting, printing and bilingual practice checks. The plant decisions are still open. Keep the register off in the release.
+
 ## Round R119
 
 Read the [R119 review and release controls](R119_REVIEW.md). This round limits tablet allocation data, checks assignment sheets, explains roster gaps, validates configuration and aligns zero-output audit details. No plant deployment or change to the approved calculation basis.
@@ -441,7 +445,7 @@ Also: a shift whose definition was removed altogether keeps its shift through it
 
 ## Stage B14 (Astra's B13 review)
 
-The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md). It maps the six booking sheets and identifies the decisions for Sam and plant Quality.
+The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md). It maps the six booking sheets and identifies the decisions for the plant reviewer and plant Quality.
 
 | Finding | Fix |
 |---|---|
@@ -459,7 +463,7 @@ The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md
 
 **Upgrade:** no schema change (`db/19` and `db/15` as for B11). The register app is `app` 14 (`RegisterApp.Current`, exact, now also on shift start and Close). App version `B14 · qr-register-v15`; tablet database version 7 (every entry left by versions 1–6 is held for checking). Run `node tools/register/bundle.js --check --wwwroot "<extracted API>/wwwroot"` on the extracted release before installing. Follow the B14 cutover checklist in `TABLET_TRIAL.md`.
 
-## Round R55 (the plant's replies of 7 Dec, Sam's feedback, Astra's outline)
+## Round R55 (the plant's replies of 7 Dec, the plant reviewer's feedback, Astra's outline)
 
 The plant's decisions, the placeholders and the 22 open questions (each with *My assumption for now*) are in [PLANT_DECISIONS_R55.md](PLANT_DECISIONS_R55.md). That file also holds the requirement → implementation → test table. The plant's replies and worksheets stay outside Git; only the confirmed business rules are summarised there.
 
@@ -474,7 +478,7 @@ The plant's decisions, the placeholders and the 22 open questions (each with *My
 
 Three separate decisions are kept per version (`Verify`, `Approve` and `Return`), one of each kind at most (`db/20` unique index). The payload adds `castingShift`; a null field is not written, so the content hashes of earlier entries do not change.
 
-**Shifts.** The plant runs two 12-hour shifts, S1 and S2 (Sam, 7 Dec: A, B and C are 8-hour shifts; S2 runs overnight like C). `db/21_shifts_s1_s2_TEMPLATE.sql` holds them with **placeholder** times S1 06:00–18:00 and S2 18:00–06:00. It is not run by any install step.
+**Shifts.** The plant runs two 12-hour shifts, S1 and S2 (the plant reviewer, 7 Dec: A, B and C are 8-hour shifts; S2 runs overnight like C). `db/21_shifts_s1_s2_TEMPLATE.sql` holds them with **placeholder** times S1 06:00–18:00 and S2 18:00–06:00. It is not run by any install step.
 
 **Worked example.** [WORKED_WHEEL.md](WORKED_WHEEL.md): *PT → FI · one wheel, two welds*. The rehearsal screens are in `tools/register/booking-preview/`, and the round plan is in [BOOKING_ROUND_PLAN.md](BOOKING_ROUND_PLAN.md).
 
@@ -1701,7 +1705,7 @@ The operator kit includes twelve numbered screens and a bookmarked PDF. The prac
 
 ## Round R86 · operator navigation and problem reports
 
-The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. Sam can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
+The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. the plant reviewer can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
 
 The report flow demonstrates a handoff on the same tablet. A local report does not contact a manager, change any figure, settle an outbox entry or release a hold. Operators must still show problems to the Quality Manager. No release or plant trial is authorised.
 

@@ -55,21 +55,47 @@ LABEL_TAB = 'Prepare by label'
 
 def visible_assignments(book, sheet, other):
     """Use only one visible input. Never stage data hidden from the reviewer."""
-    if other in book.sheetnames:
-        for row in book[other].iter_rows(min_row=2):
+    def norm(text):
+        return str(text or '').strip().casefold()
+
+    for tab in book.worksheets:
+        if tab is sheet:
+            continue
+        # Copies and case-only renames must not conceal an alternative list.
+        headers = [norm(cell.value) for cell in tab[1][:5]]
+        if (norm(tab.title) not in (norm(ID_TAB), norm(LABEL_TAB))
+                and headers[:2] != ['production day', 'cell']):
+            continue
+        for row in tab.iter_rows(min_row=2):
             for cell in row:
-                if cell.value is not None:
-                    raise ValueError(f'Use only one input. Keep the ID sheet empty when using labels and the label sheet empty when using IDs. Check {ID_TAB} and {LABEL_TAB} at {other}!{cell.coordinate}')
+                if cell.value is None:
+                    continue
+                if not str(cell.value).strip():
+                    raise ValueError(f'Clear whitespace at {tab.title}!{cell.coordinate}')
+                if tab.title==other and not any(c.value is not None for r in sheet.iter_rows(min_row=2) for c in r):
+                    raise ValueError(f'Use the reader for {other}!{cell.coordinate}. Keep the unused input empty.')
+                raise ValueError(f'Use only one input (ID sheet or labels). Check {ID_TAB} and {LABEL_TAB} at {tab.title}!{cell.coordinate}')
+
+    filters=[sheet.auto_filter, *(t.autoFilter for t in sheet.tables.values())]
+    for filt in filters:
+        if filt and filt.filterColumn:
+            raise ValueError(f'Clear active filter at {sheet.title}!{filt.ref or "A1"} before review')
+    for row in sheet.iter_rows(min_row=2):
+        for cell in row:
+            if cell.data_type == 'f':
+                raise ValueError(f'Remove formula at {sheet.title}!{cell.coordinate} (row {cell.row})')
+            if cell.value is not None and not str(cell.value).strip():
+                raise ValueError(f'Clear whitespace at {sheet.title}!{cell.coordinate} (row {cell.row})')
     if sheet.sheet_state != 'visible':
         raise ValueError(f'Unhide {sheet.title}!A1 before review')
     from openpyxl.utils.cell import column_index_from_string, get_column_letter
     for key,dim in sheet.column_dimensions.items():
         # Grouped columns are represented by a single min/max range.
         first=dim.min or column_index_from_string(key)
-        if dim.hidden and first<=len(HEADERS):
+        if (dim.hidden or dim.width==0) and first<=len(HEADERS):
             raise ValueError(f'Unhide required column at {sheet.title}!{get_column_letter(first)}1')
     for i,dim in sheet.row_dimensions.items():
-        if dim.hidden and (i==1 or any(c.value is not None for c in sheet[i])):
+        if (dim.hidden or dim.height==0) and (i==1 or any(c.value is not None for c in sheet[i])):
             raise ValueError(f'Unhide row or clear filter at {sheet.title}!A{i}')
     if sheet.sheet_format.zeroHeight:
         raise ValueError(f'Restore default row visibility at {sheet.title}!A1')

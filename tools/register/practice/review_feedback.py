@@ -1,4 +1,4 @@
-"""R119 private review workbook generator. See README for required inputs."""
+"""R120 private review workbook generator. See README for required inputs."""
 from pathlib import Path
 from openpyxl import Workbook,load_workbook
 from openpyxl.styles import Font,Alignment,PatternFill
@@ -35,9 +35,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R119   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R120   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R119     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R120     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):
@@ -69,6 +69,9 @@ q=[
 ('E12','Operator screens','Review defect sequence, descriptions, rework options, Hindi labels, readability and touch controls at all five stages. Use Screen feedback for details.'),
 ('D12','Late rework','May late PASS or FAIL results update a final month’s rework tables? If frozen, where should later results appear?'),
 ('D13','Approval levels','Two levels remain required under confirmed rules. Is a fallback ever authorised? If so, by whom and under what conditions?'),
+('B8','Overnight example','Would you like to practise an S2 HOLD after midnight, with the same production date?'),
+('C10','CRAM comparison','If gross machining is one and two CRAM wheels are found, should the register flag this? Which period applies?'),
+('D14','Queued entries','The tablet currently allows queued saves up to 30 days old, subject to other locks. What limit should apply?'),
 ('C7c','Shift comparison','Should a local overrun also be compared with another shift? Specify which shift and how to handle a month boundary.'),
 ('E13','DPR and reports','Please supply the revised blank DPR headings. Which changes are needed in the daily and monthly Excel and PDF reports?')]
 table('Reply','01   /   Open decisions','Enter answers in blue. Record exceptions explicitly. Blank answers leave the question open.',['Ref','Topic','Question','Your reply'],[12,25,73,48],[[*r,''] for r in q],[4],64)

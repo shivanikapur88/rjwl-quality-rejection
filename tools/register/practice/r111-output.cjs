@@ -12,10 +12,10 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
      kind:n===null?'Rejection':'Production',versions:[{payload:{modelId:1,machineId:1,
        castingCell:code==='GDC'?'A':null,dieId:code==='GDC'||n===null?2:null,quantity:1,produced:n,category}}]}};
  }
- function check(rows,expected,n=1){
+ function check(rows,expected,n=1,first=fact(null)){
    const controls={shiftView:{value:'S1+S2'},exceptionTitle:{},exceptionNote:{},outputExceptions:{}};
    const result={};
-   run.runInNewContext({data,list:[fact(null),...rows],msg:(e,h)=>hi?h:e,$:k=>controls[k],
+   run.runInNewContext({data,list:[first,...rows],msg:(e,h)=>hi?h:e,$:k=>controls[k],
      find:(a,id)=>a.find(m=>m.id===id),render:(id,h,r)=>{result[id]=r;}});
    assert.equal(result.outputRows.length,expected?n:0);
    assert.equal(controls.outputExceptions.hidden,!expected);
@@ -42,6 +42,10 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
  assert(!separate.some(row=>row.at(-1)?.includes(hi?'गिनती में अंतर':'Conflicting counts')));
  if(stage==='MC'){
    const setup=()=>fact(null,'MC','S1','2036-09-01','Setting');
+   const cram=fact(null,'MC','S1','2036-09-01','CRAM');
+   const exhausted=check([fact(1),setup()],hi?'कटौती जाँचें':'Check deductions',2,cram);
+   assert.equal(exhausted.find(row=>row[0]==='MC' && row[1]==='Model').at(-1),hi?'कटौती जाँचें':'Check deductions');
+   check([fact(1),cram],null,1,cram);
    check([fact(1),setup(),setup()],hi?'कटौती जाँचें':'Check deductions',3);
    const pt=check([fact(100),fact(0),fact(null,'PT','S1','2036-09-01','CRAM')],null);
    const status=pt.find(row=>row[0]==='PT' && row[1]==='Model').at(-1);

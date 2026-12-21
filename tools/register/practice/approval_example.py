@@ -1,4 +1,4 @@
-"""Generate the synthetic R119 example. No input data or macros."""
+"""Generate the synthetic R120 example. No input data or macros."""
 from pathlib import Path
 import sys
 from openpyxl import Workbook
@@ -12,13 +12,14 @@ def build():
     s.title = 'Approval movements'
     s.sheet_view.showGridLines = False
     s.freeze_panes = 'C6'
+    s.print_title_rows = '1:5'
     s.sheet_properties.pageSetUpPr.fitToPage = True
     s.sheet_properties.tabColor = '007568'
     s.page_setup.orientation = 'landscape'
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H21'
-    s.oddFooter.left.text = 'R119    /    SYNTHETIC EXAMPLE'
+    s.oddFooter.left.text = 'R120    /    SYNTHETIC EXAMPLE'
     s.oddFooter.right.text = '&P  /  &N'
     for j, width in enumerate([23, 36, 13, 12, 12, 14, 15, 15],1):
         s.column_dimensions[get_column_letter(j)].width = width
@@ -65,13 +66,14 @@ def build():
     s = book.create_sheet('Candidate days')
     s.sheet_view.showGridLines = False
     s.freeze_panes = 'C6'
+    s.print_title_rows = '1:5'
     s.sheet_properties.pageSetUpPr.fitToPage = True
     s.sheet_properties.tabColor = 'B77717'
     s.page_setup.orientation = 'landscape'
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H20'
-    s.oddFooter.left.text = 'R119    /    REVIEW ONLY'
+    s.oddFooter.left.text = 'R120    /    REVIEW ONLY'
     for j,width in enumerate([18,22,15,15,13,13,17,17],1):
         s.column_dimensions[get_column_letter(j)].width=width
     line(1,'Output exceptions   /   Which next production day applies?',section=True)

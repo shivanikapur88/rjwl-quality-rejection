@@ -56,6 +56,53 @@ class Daily(unittest.TestCase):
                                 'group':'B1','column':'C1','tab':'A1'}[case]):
                             read(ids)
 
+    def test_r120_ambiguous_or_filtered_inputs(self):
+        for ids in (False,True):
+            for case in ('case','copy','criteria','formula','spaces','width'):
+                with self.subTest(ids=ids,case=case), TemporaryDirectory() as d:
+                    self.setUp()
+                    sheet=self.w[ID_TAB] if ids else self.s
+                    if ids:
+                        self.s.delete_rows(2)
+                        sheet.append([self.day,'SYN-B',11,12,13])
+                    if case=='case':
+                        other=self.w[SHEET if ids else ID_TAB]
+                        name=other.title.upper()
+                        other.title='tmp'
+                        other.title=name
+                        other.append([self.day,*self.row] if ids else [self.day,'SYN-B',11,12,13])
+                    if case=='copy': self.w.copy_worksheet(sheet)['B2']='SYN-Z'
+                    if case=='criteria':
+                        if ids: sheet.auto_filter.ref='A1:E2'
+                        sheet.auto_filter.add_filter_column(1,['SYN-Z'])
+                    if case=='formula': sheet['C2']='=1+3'
+                    if case=='spaces': sheet['B2']='  '
+                    if case=='width': sheet.column_dimensions['C'].width=0
+                    path=Path(d)/'inputs.xlsx'
+                    self.w.save(path)
+                    # openpyxl omits width=0 on save. Model the explicit Excel XML instead.
+                    if case=="width":
+                        from zipfile import ZipFile
+                        from xml.etree import ElementTree as xml
+                        with ZipFile(path) as archive:
+                            content={n:archive.read(n) for n in archive.namelist()}
+                        target=f"xl/worksheets/sheet{self.w.index(sheet)+1}.xml"
+                        root=xml.fromstring(content[target])
+                        tag='{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+                        cols=root.find(tag+'cols')
+                        if cols is None:
+                            cols=xml.Element(tag+'cols')
+                            root.insert(list(root).index(root.find(tag+'sheetData')),cols)
+                        col=cols.find(tag+'col[@min="3"]')
+                        if col is None: col=xml.SubElement(cols,tag+'col',min='3',max='3')
+                        col.set('width','0')
+                        content[target]=xml.tostring(root)
+                        with ZipFile(path,"w") as archive:
+                            for name,data in content.items(): archive.writestr(name,data)
+                    with self.assertRaises(ValueError):
+                        if ids: daily(path)
+                        else: convert(load_workbook(path),self.refs,self.day)
+
     def test_reopen(self):
         with TemporaryDirectory() as d:
             path=Path(d)/'template.xlsx'

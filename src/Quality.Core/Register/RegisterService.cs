@@ -203,12 +203,12 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
         utc < day.ToDateTime(DailyAssignmentDeadline, DateTimeKind.Utc).AddMinutes(-330);
     public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => ConfirmedRules || StageTraceabilitySetting == true;
-    /// <summary>R83 (plant, Sam's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
+    /// <summary>R83 (plant, the plant reviewer's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
     /// (two levels) the Start screen asks for no machines: the shift starts with every machine of the station in service, and each
     /// booking names its machine. On with the one-level workflow (shop operators keep the tick list) unless
     /// <c>Register:MachinesAtStart</c> says otherwise.</summary>
     public bool MachinesAtStart => MachinesAtStartSetting ?? !TwoLevel;
-    /// <summary>R83 (plant, Sam's review 14 Dec): an MR or CRAM reject booked at the Machine Shop carries the wheel's casting date (as PT
+    /// <summary>R83 (plant, the plant reviewer's review 14 Dec): an MR or CRAM reject booked at the Machine Shop carries the wheel's casting date (as PT
     /// and FI do), besides its cavity. On with the plant workflow unless <c>Register:CastingDateAtMachining</c> says otherwise. Confirmed rules also require casting shift for new entries.</summary>
     public bool CastingDateAtMachining => CastingDateAtMachiningSetting ?? TwoLevel;
     /// <summary>R83 follow-up (Fable L10): how many days before the day a reject was found its casting date may be (a typing slip of a
@@ -2899,7 +2899,7 @@ public sealed class RegisterService
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
             CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow(), ConfirmedRules: _options.ConfirmedRules, CastingCells: _options.CastingCells,
-            MakerWorkflow: _options.Maker != null, DailyCells: allocated, AllocationDays: days, DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic || history is {Length: >0},
+            MakerWorkflow: _options.Maker != null, DailyCells: allocated, AllocationDays: days, DailyRequired: _options.RequireDailyAssignments || _options.Allocations != null || !_options.Synthetic || history is {Length: >0},
             PreviousAllocationUntilUtc: carried.Length > 0
                 ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null,
             PreviousAllocationDay: date, CarriedCells: carried, AllocationVersion: _options.Allocations?.At(allocationAt)?.Version,

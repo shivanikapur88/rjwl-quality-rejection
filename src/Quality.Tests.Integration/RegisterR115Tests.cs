@@ -36,6 +36,11 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.Forbidden,(await op.PostAsJsonAsync(url,Body(true,rows))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0],rows[0]]))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0] with { MachineId=-1 }]))).StatusCode);
+            var unchanged = await qm.PostAsJsonAsync(url, Body(false,[rows[0]]));
+            Assert.Equal(HttpStatusCode.Conflict,unchanged.StatusCode);
+            var refusal = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("allocation_unchanged",refusal.GetProperty("code").GetString());
+            Assert.False(refusal.TryGetProperty("preview",out var unusedPreview));
             var preview = await qm.PostAsJsonAsync(url,Body(false,[rows[1]]));
             Assert.Equal(HttpStatusCode.OK,preview.StatusCode);
             var plan=await preview.Content.ReadFromJsonAsync<JsonElement>();

@@ -48,22 +48,25 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         if (stations.Length==0) return Forbid();
         var book=options.Allocations!;
         var versions=book.History;
+        IActionResult Refusal(string code, int status=400) =>
+            Problem(title:code, statusCode:status, extensions:new Dictionary<string,object?> { ["code"]=code });
         var old=versions[^1];
-        if (old.Version!=request.Version) return Conflict();
+        if (old.Version!=request.Version) return Refusal("allocation_stale",409);
         var cal=await calendar.GetAsync();
         var day=request.Day;
         if (cal.IsStale || cal.IsFallback || cal.Resolve(clock.GetUtcNow().UtcDateTime).ProductionDate!=day ||
-            options.AllocationHolidays?.Contains(day)==true || string.IsNullOrWhiteSpace(request.Reason) ||
-            request.Reason.Length>200 || request.Reason.Any(char.IsControl)) return BadRequest();
+            options.AllocationHolidays?.Contains(day)==true) return Refusal("allocation_day");
+        if (string.IsNullOrWhiteSpace(request.Reason) ||
+            request.Reason.Length>200 || request.Reason.Any(char.IsControl)) return Refusal("allocation_reason");
         var rows=request.Rows;
-        if (rows==null) return BadRequest();
+        if (rows==null) return Refusal("allocation_rows");
         if (request.Restore is int index)
         {
-            if (index<0 || index>=old.Version || index>0 && versions[index].Day!=day || rows.Length!=0) return BadRequest();
+            if (index<0 || index>=old.Version || index>0 && versions[index].Day!=day || rows.Length!=0) return Refusal("allocation_restore");
             rows=versions[index].Rows.Where(r=>r.Day==day).ToArray();
         }
-        if (rows.Length>5000 || rows.Length==0 || rows.Any(x=>x==null || x.Day!=day || !options.CastingCells!.Contains(x.Cell)) ||
-            rows.Distinct().Count()!=rows.Length) return BadRequest();
+        if (rows.Length>5000 || rows.Length==0 || rows.Any(x=>x==null || x.Day!=day || !options.CastingCells!.Contains(x.Cell)) ) return Refusal("allocation_rows");
+        if (rows.Distinct().Count()!=rows.Length) return Refusal("allocation_duplicate");
         var roster=new HashSet<int>();
         foreach(var station in stations) roster.UnionWith(await register.StationRosterAsync(station,day));
         var pairs=(await store.GetModelsAsync()).Where(m=>m.IsActive)
@@ -76,7 +79,7 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
             rows=[..rows,..prior.Where(r=>!updated.Contains(r.Cell))];
         var missing=options.CastingCells!.Except(rows.Select(r=>r.Cell)).ToArray();
         if (rows.Length>5000 || missing.Length>0 && !options.CarryMissingCells ||
-            rows.Any(x=>!roster.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)))) return BadRequest();
+            rows.Any(x=>!roster.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)))) return Refusal("allocation_reference");
         var added=rows.Except(prior).ToArray();
         var removed=prior.Except(rows).ToArray();
         // Recomputed on both calls, including restores. Unrelated trial problems
@@ -87,20 +90,21 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         var rosterGaps=inspection.RosterGaps.Where(g=>g.Stage==Stages.Gdc).ToArray();
         var blocked=options.SupervisedTrial && (inspection.InvalidLinks!=0 || uncovered.Length!=0 ||
             gaps.Length!=0 || missing.Length!=0 || rosterGaps.Length!=0);
-        if (blocked && request.Publish) return Conflict(new { uncovered,gaps,rosterGaps,blocked });
+        if (blocked && request.Publish) return Conflict(new { code="allocation_coverage", uncovered,gaps,rosterGaps,blocked });
+        if (added.Length+removed.Length==0 && !blocked) return Refusal("allocation_unchanged",409);
         var protector=protection.CreateProtector("Register.AllocationPreview.v1").ToTimeLimitedDataProtector();
         if (!request.Publish) return Ok(new { added,removed,missing,uncovered,gaps,rosterGaps,blocked,total=rows.Length,
             preview=blocked ? null : protector.Protect(Fingerprint(request),TimeSpan.FromMinutes(10)) });
         try
         {
             if (string.IsNullOrEmpty(request.Preview) || protector.Unprotect(request.Preview)!=Fingerprint(request))
-                return Conflict();
+                return Refusal("allocation_preview",409);
         }
-        catch (System.Security.Cryptography.CryptographicException) { return Conflict(); }
-        if (added.Length+removed.Length==0) return Conflict();
+        catch (System.Security.Cryptography.CryptographicException) { return Refusal("allocation_preview",409); }
+
         var at=clock.GetUtcNow().UtcDateTime;
-        if (cal.Resolve(at).ProductionDate!=day) return Conflict();
+        if (cal.Resolve(at).ProductionDate!=day) return Refusal("allocation_day",409);
         var next=book.Publish(old.Version,at,Me.Id,day,request.Reason,request.Restore,rows);
-        return next==null ? Conflict() : Ok(new {next.Version,next.AtUtc});
+        return next==null ? Refusal("allocation_stale",409) : Ok(new {next.Version,next.AtUtc});
     }
 }

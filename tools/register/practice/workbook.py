@@ -55,7 +55,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A4;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R119  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R120  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -220,7 +220,7 @@ for j,width in enumerate([38,20,22,21,24],1):
 def caption(row,text):
  rc.merge_cells(start_row=row,end_row=row,start_column=1,end_column=5)
  rc.cell(row,1,text)
-caption(1,'R119    /    Machine Shop    •    Shift reconciliation')
+caption(1,'R120    /    Machine Shop    •    Shift reconciliation')
 caption(2,'Synthetic S1 example    /    03 June 2031    /    Gross production basis for review')
 caption(3,'Enter comparison counts in the three yellow cells. Use the same day, shift and scope as the register.')
 for j,t in enumerate(['Quantity','Register','Reference','Difference','Check'],1):
@@ -258,6 +258,8 @@ for col in 'BCD':
  rc[f'{col}12'].number_format='0.00" pp"' if col=='D' else '0.00"%"'
 for target,first in [('E6:E12',6),('E15',15)]:
  rc.conditional_formatting.add(target,FormulaRule(formula=[f'E{first}<>"Matched"'],fill=PatternFill('solid',fgColor='FFE2CC'),font=Font(color='762500',bold=True)))
+for page in w:
+    page.print_title_rows = '1:' + str(page[page.freeze_panes].row - 1 if page.freeze_panes else 1)
 w.save('unrecalculated.xlsx')
 path=ws.recalc('unrecalculated.xlsx')
 assert ws.check(fx,layout,path,'worked_shift_register.json', recalculated=True)

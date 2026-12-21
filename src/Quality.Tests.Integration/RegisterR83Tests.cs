@@ -6,7 +6,7 @@ using Xunit;
 namespace Quality.Tests.Integration;
 
 /// <summary>
-/// R83 (Sam's review of 14 Dec and the plant's written answers): the Machine Shop's MR and CRAM rejects carry the wheel's casting date,
+/// R83 (the plant reviewer's review of 14 Dec and the plant's written answers): the Machine Shop's MR and CRAM rejects carry the wheel's casting date,
 /// a cavity that cannot be read is kept on HOLD (never booked), and the HOD corrects a closed month until the 2nd of the next month
 /// at most. Through the API, on SYNTHETIC data only.
 /// </summary>

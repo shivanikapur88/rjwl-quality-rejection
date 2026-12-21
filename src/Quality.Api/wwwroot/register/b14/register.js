@@ -1865,7 +1865,7 @@
         r.modelId ? el('p',{},raw(modelLabel(r.modelId))) : null,
         held && r.resolved && !r.closurePending ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T(confirmedRules() ? 'Awaiting rejection booking or approval' : 'Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
-        (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: ageLabel(r.created,r.holdCheckedAtUtc ? utcMs(r.holdCheckedAtUtc) : Date.now()) }) : null);
+        (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: r.holdCheckedAtUtc ? T('{0} · Checked at {1}',ageLabel(r.created,utcMs(r.holdCheckedAtUtc)),fmtShortAt(r.holdCheckedAtUtc)+' '+fmtTime(r.holdCheckedAtUtc)) : ageLabel(r.created) }) : null);
       if (held && r.resolved) box.append(el('p',{class:'meta'},T('Cavity confirmed at {0}',fmtShortAt(r.resolved)+' · '+fmtTime(r.resolved))));
       if (held && priorConfirmation(r,Date.now()))
         box.append(el('p',{class:'note warn',text:'Confirmed in an earlier shift. Check for an existing booking and ask the Quality Manager before proceeding.'}));
@@ -3762,7 +3762,7 @@
           if (oneWheel() && (v.category !== 'Setting' || confirmedRules()) && !(confirmedRules() && before0?.category===v.category && before0.quantity>1)) { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
-          // R83 (plant, Sam): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
+          // R83 (plant review): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
           if (!traceRequired() && mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
           else if (!traceRequired() && station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
           // R83 follow-up (Astra R83 M3, Fable L8): the booking time is when the SERVER receives the entry (at Save when the tablet is
@@ -4474,7 +4474,7 @@
     }
     if (ptFi && !traceRequired()) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
-    // R83 (plant, Sam): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
+    // R83 (plant review): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
     if (kind === 'Rejection' && !traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
@@ -4979,18 +4979,33 @@
             }
             plan = {...body,preview:diff.preview};
             publish.hidden = !(diff.added.length || diff.removed.length);
-          } catch {
-            changes.append(el('p',{role:'alert',text:'Check the reason, date, columns and IDs. Reload the list if it changed.'}));
+          } catch (error) {
+            changes.append(el('p',{role:'alert',text:allocationMessage(error) || tr('Check the reason, date, columns and IDs. Reload the list if it changed.')}));
           } finally { busy(false); }
         };
+        function allocationMessage(error) {
+          switch (error.code) {
+            case 'allocation_day': return tr('Check the production day and shift calendar.');
+            case 'allocation_rows': return tr('Check the assignment rows, cells and dates.');
+            case 'allocation_reference': return tr('Check cell coverage, machines and model–cavity pairs.');
+            case 'allocation_duplicate': return tr('Remove duplicate assignments.');
+            case 'allocation_unchanged': return tr('No assignments changed. Nothing to publish.');
+            case 'allocation_preview': return tr('Preview expired or changed. Preview again.');
+            case 'allocation_stale': return tr('The allocation changed. Reload the history.');
+            case 'allocation_coverage': return tr('Check roster coverage and preview again.');
+            case 'allocation_restore': return tr('Choose a non-empty earlier list for this day.');
+            case 'allocation_reason': return tr('Enter a reason of up to 200 characters.');
+            default: return '';
+          }
+        }
         publish.onclick = async () => {
           if (!plan || !live() || publish.disabled) return;
           busy(true);
           try {
             const answer = await call(url,{method:'POST',body:{...plan,publish:true},live});
             status.textContent = tr('Allocation published. Refresh other tablets.') + ' #' + answer.version;
-          } catch {
-            status.textContent = tr('Publication unconfirmed. Reload the history before trying again.');
+          } catch (error) {
+            status.textContent = allocationMessage(error) || tr('Publication unconfirmed. Reload the history before trying again.');
           } finally { content.replaceChildren(); refresh.disabled = false; }
         };
       } catch { status.textContent = tr('Could not load allocation history. Try again.'); }

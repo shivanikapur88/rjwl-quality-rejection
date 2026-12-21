@@ -48,6 +48,7 @@ const path = require('node:path');
       await panel.locator(':scope > button').last().click();
       assert.equal(await defect.evaluate(b=>document.activeElement===b),true);
       await nav.last().click();
+      await nav.first().evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished));});
       assert.equal(await sections.count(),18);
       await sections.evaluateAll(items=>items.forEach(n=>n.open=true));
       assert.doesNotMatch(await panel.innerText(),/NaN|Infinity|undefined/);

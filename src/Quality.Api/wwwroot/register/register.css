@@ -376,7 +376,7 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
 .mgPanel .mgNav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; padding:12px; background:#edf5f8; border-radius:10px }
 .mgPanel .mgNav input { flex:1 1 190px; min-width:0; max-width:100%; min-height:46px; padding:8px; border:1px solid #506d80; border-radius:6px; color:#102f49; background:white; font-size:16px }
 .mgPanel .mgNav small { flex-basis:100%; color:#294964; font-size:15px }
-.mgPanel .mgNav button, #try .mgNav button { margin:0; min-height:46px; background:white; color:#123954; border:1px solid #506d80 }
+.mgPanel .mgNav button, #try .mgNav button { transition:none; margin:0; min-height:46px; background:white; color:#123954; border:1px solid #506d80 }
 .mgPanel .mgNav button[aria-pressed=true], #try .mgNav button[aria-pressed=true] { background:#075b54; color:white; box-shadow:inset 0 -4px #53d9c5 }
 .mgPanel .mgDrill, #try .mgDrill { color:#045957; background:white; text-decoration:underline; min-height:44px; font:inherit; margin:0; padding:4px 8px; border:1px solid #6b9291; border-radius:5px }
 .mgPanel td.mgHigh { background:#075b54; color:white }

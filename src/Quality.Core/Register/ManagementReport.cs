@@ -63,7 +63,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 "Stage performance" => "All stages • MC is MR only • Check coverage",
                 "Recorded rework decisions" => "Machine Shop decisions • Casting details across all stages",
                 "Machine and cavity" => "Machine Shop • Stage breakdowns cover all stages",
-                _ => "MC • Baseline provisional • Check coverage before using rates • A dash means unavailable"
+                _ => "MC • Baseline at production-day start • Check coverage before using rates • A dash means unavailable"
             }) : "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
                 "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Late receipts cover every shop. Adjustments are a subset.",
@@ -73,7 +73,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 "Stage performance" => "Traceable stages only. Never add throughput across stages. MC includes MR only, with setting shown separately.",
                 "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
                 "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
-                "Recorded rework decisions" => "Pass % includes earlier decisions. Late results can update rework decisions and checks after month-end. Rejection rates stay unchanged.",
+                "Recorded rework decisions" => "Pass % covers recorded decisions, including earlier versions. Late results can update rework tables after month-end. Rejection rates stay unchanged.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Review production coverage before using this comparison. Changes include late approvals, amendments and reversals. Check the signed DPR.",
                 "Top five MR defects" => "Includes ties at fifth place. Cumulative share includes every defect through that row.",
@@ -86,8 +86,11 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         for (var r = 0; r < table.Rows.Count; r++)
             for (var c = 0; c < table.Columns.Length; c++) Write(r + 6, c, table.Columns[c], table.Rows[r][c]);
         var line = 8 + table.Rows.Count;
-        foreach (var detail in table.Breakdown)
+        foreach (var section in table.Breakdown)
+        foreach (var detail in section.Rows.Count<=8 ? new[]{section} :
+            section.Rows.Chunk(8).Select(rows=>new ManagementTable(section.Name,section.Columns,rows.ToList())))
         {
+            sheet.PageBreaks.Add(line);
             sheet.Merges.Add($"A{line+1}:G{line+1}");
             sheet.NoteRows.Add(line);
             sheet.Set(line++, 0, detail.Name);

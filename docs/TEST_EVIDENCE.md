@@ -1131,7 +1131,7 @@ Base: `claude/dashboard-v28` (`535249b`). The page is trimmed and stored as seve
 | Design D1–D4, WIP K1–K13, v23 suites | pass; Replace output identical to v25 |
 | Live | test dashboard (synthetic): no fault after the two fixes; real dashboard: tables version 3, parts and page (store version 32) read back equal to `build/`; the dashboard type's own check of the published page: **passed**, nothing in `runs` (v28's had failed on three headings) |
 
-**Open:** the plant's recheck of the casting Total (the layout approval is interim); a minimum volume for die rankings (Astra: 2,000 wheels, for RJWL); Sam's AA recheck; the WIP answers; the November Replace; the leak-test reply.
+**Open:** the plant's recheck of the casting Total (the layout approval is interim); a minimum volume for die rankings (Astra: 2,000 wheels, for RJWL); the plant reviewer's AA recheck; the WIP answers; the November Replace; the leak-test reply.
 
 ## 46. Shared dashboard v30: Astra's review of v29 and the morning-meeting redesign, first release (branch `claude/dashboard-v30`)
 
@@ -1171,7 +1171,7 @@ All tests use synthetic tables; the plant import's figures are unchanged (249 ch
 **Open:**
 - the plant's confirmation of layout v2;
 - RJWL's approval of the 2,000-wheel low-volume threshold;
-- Sam's AA recheck;
+- the plant reviewer's AA recheck;
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
@@ -1194,7 +1194,7 @@ Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a f
 **Open:**
 - the plant's confirmation of layout v2;
 - RJWL's approval of the 2,000-wheel threshold;
-- Sam's AA recheck;
+- the plant reviewer's AA recheck;
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
@@ -1217,7 +1217,7 @@ Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the
 **Open:**
 - the plant's confirmation of layout v2;
 - RJWL's approval of the 2,000-wheel threshold;
-- Sam's AA recheck;
+- the plant reviewer's AA recheck;
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
@@ -1241,7 +1241,7 @@ Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a f
 **Open:**
 - the plant's confirmation of layout v2;
 - RJWL's approval of the 2,000-wheel threshold;
-- Sam's AA recheck;
+- the plant reviewer's AA recheck;
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.

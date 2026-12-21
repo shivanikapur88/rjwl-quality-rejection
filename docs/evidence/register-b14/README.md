@@ -144,7 +144,7 @@ No server file, schema or upgrade script changed.
 
 Astra's decision stands. PR #81 stays in draft.
 - **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
-- **Continue:** Sam's functional review.
+- **Continue:** the plant reviewer's functional review.
 - **Pending:** physical tablet acceptance. Astra added six cases: a failed Save followed by a shift change, by an English/Hindi switch and by handover; a failed correction after the original changed or disappeared; a failed correction during a register upgrade; actual low-storage behaviour and the paper-slip escalation.
 - **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 

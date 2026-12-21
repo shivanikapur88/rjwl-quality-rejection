@@ -148,17 +148,37 @@ if (registerOptions.EnableAllocationPublishing && string.IsNullOrWhiteSpace(cfg[
     throw new InvalidOperationException("Allocation publishing needs a journal.");
 if (cfg["Register:AllocationJournal"] is { Length: > 0 } journalPath)
 {
-    if ((!registerOptions.Synthetic && (!registerOptions.EnableAllocationPublishing ||
-        registerOptions.AllocationShopId is not >0 || registerOptions.AllocationPublishers is not {Length:>0})) ||
-        registerOptions.AllocationPublishers!.Any(id=>id<=0) || !registerOptions.ConfirmedRules || !registerOptions.RequireDailyAssignments ||
-        registerOptions.Maker == null || !Path.IsPathFullyQualified(journalPath) ||
-        Path.GetFullPath(journalPath).StartsWith(Path.GetFullPath(builder.Environment.ContentRootPath)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-        throw new InvalidOperationException("Allocation publishing needs authorised publishers, confirmed daily assignments and private storage outside the application.");
-    var journal = new Quality.Core.Register.AllocationJournal(journalPath,registerOptions.Maker.Assignments,DateTime.UtcNow);
-    if (journal.History.Any(r=>!(registerOptions.Maker with {Assignments=r.Rows}).Valid(registerOptions)))
+    void RequireAllocation(bool valid,string setting)
     {
-        journal.Dispose();
-        throw new InvalidDataException("Invalid allocation history.");
+        if (!valid) throw new InvalidOperationException($"Allocation journal requires Register:{setting}.");
+    }
+    if (!registerOptions.Synthetic)
+    {
+        RequireAllocation(registerOptions.EnableAllocationPublishing,"EnableAllocationPublishing=true");
+        RequireAllocation(registerOptions.AllocationShopId is >0,"AllocationShopId (positive)");
+        RequireAllocation(registerOptions.AllocationPublishers is {Length:>0},"AllocationPublishers (authorised IDs)");
+    }
+    RequireAllocation(registerOptions.AllocationPublishers?.Any(id=>id<=0)!=true,"AllocationPublishers (positive IDs)");
+    RequireAllocation(registerOptions.ConfirmedRules,"ConfirmedRules=true");
+    RequireAllocation(registerOptions.RequireDailyAssignments,"RequireDailyAssignments=true");
+    if (registerOptions.Maker==null) throw new InvalidOperationException("Allocation journal requires Register:MakerFlowPath.");
+    RequireAllocation(Path.IsPathFullyQualified(journalPath) &&
+        !Path.GetFullPath(journalPath).StartsWith(Path.GetFullPath(builder.Environment.ContentRootPath)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),
+        "AllocationJournal (absolute private path outside the application)");
+    var journal = new Quality.Core.Register.AllocationJournal(journalPath,registerOptions.Maker.Assignments,DateTime.UtcNow);
+    foreach (var revision in journal.History)
+    {
+        // Retired cell names remain audit evidence. No extension to the active catalogue.
+        var rows=revision.Rows;
+        var cells=rows.Where(x=>x!=null && !string.IsNullOrWhiteSpace(x.Cell) && x.Cell.Length<=40 && !x.Cell.Any(char.IsControl))
+            .Select(x=>x.Cell).Distinct().ToArray();
+        if (!(registerOptions.Maker with {Assignments=rows}).Valid(registerOptions with {CastingCells=cells}))
+        {
+            journal.Dispose();
+            throw new InvalidDataException($"Invalid allocation rows in revision {revision.Version} on {revision.Day:yyyy-MM-dd}.");
+        }
+        if (cells.Except(registerOptions.CastingCells ?? []).Any())
+            Console.Error.WriteLine($"Check allocation revision {revision.Version} for retired or unknown cells. Current booking rules still apply.");
     }
     registerOptions=registerOptions with { Allocations=journal };
 }

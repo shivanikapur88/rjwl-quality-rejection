@@ -69,7 +69,7 @@ This file summarises business rules only. The plant's replies, its worksheets, s
 | 20 | Amendments and reversals of posted entries | Unchanged: they skip verification and the HOD approves them (listed under the summary) | existing amendment tests | ask Quality |
 | 21 | Upgrade safety | db/20 is idempotent. Readiness reports a missing db/20 ("run db/19 and db/20, then db/15 again"). | `create-test-databases.sh` (fresh + rerun); integration B7 | – |
 
-## Questions for Sam and the team
+## Questions for the plant reviewer and the team
 
 Each question has **my assumption for now**. The same list is on the rehearsal's *Plant decisions* screen.
 

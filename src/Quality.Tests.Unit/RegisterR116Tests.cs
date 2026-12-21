@@ -35,7 +35,12 @@ public class RegisterR116Tests
                 Assert.False(options.CanPublish(6,8));
                 Assert.True(options.CanPublish(7,8));
             }
-            File.WriteAllText(Path.Combine(path+".days","0000000003.json"),"interrupted");
+            Assert.True(File.Exists(path+".r115"));
+            var extra=Path.Combine(path+".days","0000000003.json");
+            File.Copy(Path.Combine(path+".days","0000000002.json"),extra);
+            Assert.Contains("exceeds head",Assert.Throws<InvalidDataException>(()=>new AllocationJournal(path,[],t)).Message);
+            Assert.True(File.Exists(extra));
+            File.Delete(extra);
             using (var resumed=new AllocationJournal(path,[],t))
             {
                 Assert.Equal(2,resumed.Current.Version);

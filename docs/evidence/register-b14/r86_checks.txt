@@ -18,5 +18,5 @@ Earlier attempt stopped after an extra status element conflicted with the
 shift selector. Separated the IDs. Normalised repeated punch comparisons
 to exclude derived server fields. Updated the R74 test to confirm discard
 of a changed form. Complete reruns passed.
-No direct local file launch on Sam's computer or physical tablet acceptance.
+No direct local file launch on the plant reviewer's computer or physical tablet acceptance.
 Same-browser problem reports only. No plant connection or release.

@@ -1,4 +1,4 @@
-# R119 release candidate | Installation and recovery
+# R120 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -10,7 +10,7 @@
 
 ## Database sequence
 
-Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R119 adds no schema changes over R112.
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R120 adds no schema changes over R112.
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -18,7 +18,7 @@ Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R119 adds n
 
 ## Configuration gate
 
-Ship with Register disabled, SyntheticData false and ApprovalLevels explicitly 2. A missing approval setting can fall back to the legacy one-level workflow. Never substitute that workflow for an outstanding decision. Two levels alone do not activate confirmed rules.
+Ship with Register disabled, SyntheticData false and ApprovalLevels explicitly 2. Omitting ApprovalLevels selects two levels. An invalid value prevents the entire API from starting even when the register is disabled. Explicit one-level mode is only for isolated legacy exercises. Never substitute that workflow for an outstanding decision. Two levels alone do not activate confirmed rules.
 
 For a separately authorised isolated synthetic trial, set Register Enabled, SyntheticData, ConfirmedRules, SupervisedTrial, StageTraceability, OneWheelPerPunch, CavityRequired and RequireDailyAssignments true. Use ApprovalLevels 2, MachinesAtStart and UnreadableCavityAllowed false, CastingDateMaxAgeDays 366, MonthEndLockDays 0 and MonthEndHodDays 2. Supply validated CastingCells, MakerFlowPath, independent ApprovedMakerFlowPath and trial customer configuration. Validate the roster, 16 operations, 56 causes, dated assignments and approved reference in the trial check. Never enable SupervisedTrial on a live database. Keep AllowPreviousAllocation false. Section Incharge updates the dated list between 09:00 and 10:00 IST. No carry is authorised.
 
@@ -30,6 +30,14 @@ For application rollback before new writes, restore the preserved compatible API
 
 ## R116 allocation storage
 
-Read docs/register/R119_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+Read docs/register/R120_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
 
 Before upgrading an R115 rehearsal, take a complete offline backup including the old JSON. The first successful migration replaces that file with a format 2 head and creates the adjacent revision directory. Check readback before reopening the rehearsal. For rollback restore the matching application, pre-upgrade JSON and baseline to a clean private location. Do not point R115 at an R116 head. Reconcile any later publications and outstanding entries before a downgrade.
+
+## Allocation recovery and Data Protection
+
+Before migration, stop the single writer, take a dated, access-controlled backup of the journal, its matching .days directory, configuration and references and verify the backup. R120 saves the original cumulative journal as .r115 before conversion. Retain that copy independently. Never replace a newer journal with an older pointer alone. A part beyond the committed head blocks recovery. Preserve both, compare the last confirmed publication against the backup and operator record, and reconcile in an isolated copy. Never promote an extra file on filename alone. Restore a consistent pair and verify every revision and the current day before re-enabling writes. Treat retired or unknown cell warnings as a reason to check the dated reference. Never reactivate a retired cell to boot the service.
+
+For an authorised Windows rehearsal, use a dedicated stable IIS application pool identity. Enable Load User Profile, use the same persistent content root on recycle, and verify that ASP.NET Core Data Protection persists keys in the identity's LocalAppData ASP.NET DataProtection-Keys directory with DPAPI encryption at rest. Verify storage and encryption through startup diagnostics. Do not accept an ephemeral provider. Restrict access to the service identity and authorised recovery administrators. Keep the keys outside the site. Back up the protected key ring and the identity/profile recovery material through the approved Windows backup service. Test recovery under the same identity on an isolated host. Copying DPAPI-protected files alone is insufficient.
+
+For multiple workers or hosts, provision an explicitly shared protected key ring with a stable application discriminator and certificate protection before using it. This package does not provision a farm. Never share a file journal between writers. Verify a valid unchanged preview across a recycle within its ten-minute lifetime, then verify that expired previews, another user and changed revisions are refused. If continuity fails, stop publication and restore the original profile and protected keys or obtain a new preview after reconciliation. Never export keys into the review package.
