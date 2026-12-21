@@ -703,7 +703,10 @@
     try { await Outbox.putContext(owner(), { ctx: S.ctx, cal: S.cal, catalogue: S.catalogue, models: S.models }); } catch { }
   }
   // R55 (plant, 7 Dec): with two-level review the roles read as the plant names them (maker, verifier, approver)
-  const roleLabel = r => (S.ctx && (S.ctx.approvalLevels || 1) >= 2
+  // Explicit one-level legacy contexts remain supported. A missing level cannot
+  // grant direct approval when the confirmed workflow is in force.
+  const twoLevel = () => !!S.ctx && (S.ctx.confirmedRules === true || S.ctx.approvalLevels >= 2);
+  const roleLabel = r => (twoLevel()
     ? { Operator: 'Quality maker', QualityManager: 'Section Incharge (verifier)', PlantQualityManager: 'HOD (approver)', Management: 'Management (read only)' }
     : { Operator: 'Operator', QualityManager: 'Quality Manager', PlantQualityManager: 'Plant Quality Manager', Management: 'Management (read only)' })[r] || r;
 
@@ -3514,20 +3517,21 @@
   // ---------------------------------------------------------------- the punch forms
   /** The form of one action at a station. opts: {kind, station, initial, correct (server submission), replaceLocal (outbox item), amend:{target, reverse}} */
   // Only rows carried into this particular day expire. Dated historical rows remain valid.
-  function previousAllocationExpired(day, cell) {
-    if (S.ctx.previousAllocationDay !== day || !S.ctx.previousAllocationUntilUtc ||
-        (S.ctx.carriedCells && !S.ctx.carriedCells.includes(cell))) return false;
-    const sample = clockSamples.get(S.ctx);
+  function previousAllocationExpired(day, cell, context=S.ctx) {
+    if (context.previousAllocationDay !== day || !context.previousAllocationUntilUtc ||
+        (context.carriedCells && !context.carriedCells.includes(cell))) return false;
+    const sample = clockSamples.get(context);
     if (!sample) return true;
     const elapsed = performance.now() - sample.tick;
-    const now = sample.ms + elapsed, limit = Date.parse(S.ctx.previousAllocationUntilUtc);
+    const now = sample.ms + elapsed, limit = Date.parse(context.previousAllocationUntilUtc);
     // Sleep or a clock reset can invalidate a monotonic estimate. Refresh before relying on carry.
     return !Number.isFinite(now + limit) || elapsed < 0 || now >= limit ||
       Math.abs(Date.now() - sample.offset - now) > 120000;
   }
 
+  let formRequest = 0;
   function renderForm(opts) {
-    S.view = 'form';
+    const request = ++formRequest;
     const { kind, station } = opts;
     const p0 = opts.initial || {};
     const before0 = opts.correct || opts.rebook || opts.amend ? p0 : null;   // R83 follow-up: the record a change is checked against
@@ -3539,6 +3543,20 @@
     // H5: a correction of a refused tablet entry keeps the entry's own day and shift (never the shift open now)
     const k = opts.rebook ? { date: opts.rebook.date, shift: opts.rebook.shift } : opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode }
       : opts.replaceLocal ? { date: opts.replaceLocal.productionDate, shift: opts.replaceLocal.shiftCode } : shiftKey();
+    // Fetch only the historical day being edited. Never replace the live shift or its clock.
+    const allocation = opts.allocation || S.ctx;
+    if (makerFlow() && station.stage==='GDC' && !opts.amend?.reverse &&
+        Array.isArray(allocation.allocationDays) && !allocation.allocationDays.includes(k.date)) {
+      const session=S.session, origin=S.ctx, view=S.view, screen=app.firstElementChild;
+      const current=()=>request===formRequest && S.session===session && S.ctx===origin && S.view===view && app.firstElementChild===screen;
+      call('/api/register/context?date='+encodeURIComponent(k.date),{live:current}).then(res=>{
+        if (!current()) return;
+        if (!res.context?.allocationDays?.includes(k.date)) throw Error();
+        renderForm({...opts,allocation:res.context});
+      }).catch(()=>{ if(current()) toast('Could not check the allocation for this day. Reconnect and try again.'); });
+      return;
+    }
+    S.view = 'form';
     // H3: one id per form, made once: a second Save (double tap, or again after a storage error) is the same entry.
     // B6 (Astra H1): a correction of a refused tablet entry keeps the entry's own id (unless the server holds another entry under
     // it). If an earlier send of it reaches the server after all, the corrected copy is answered as that entry, never stored twice.
@@ -3589,8 +3607,8 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const assigned = (S.ctx.dailyCells || []).filter(a=>a.day===k.date && !previousAllocationExpired(k.date, a.cell));
-    const scheduled = makerFlow() && isGdc && (S.ctx.dailyRequired || S.ctx.dailyCells?.length);
+    const assigned = (allocation.dailyCells || []).filter(a=>a.day===k.date && !previousAllocationExpired(k.date, a.cell, allocation));
+    const scheduled = makerFlow() && isGdc && (allocation.dailyRequired || allocation.dailyCells?.length);
     const filtered = scheduled && (!before0 || opts.rebook) && ['Production','Rejection','Rework'].includes(kind);
     const allowed = (machine,model,die) => !filtered || assigned.some(a=>a.cell===v.castingCell &&
       a.machineId===machine && (model==null || a.modelId===model) && (die==null || a.dieId===die));
@@ -3696,7 +3714,7 @@
       const active = document.activeElement;
       const restore = fields.contains(active) && active.name;
       fields.replaceChildren();
-      if (filtered && !assigned.some(a=>machines.some(m=>m.id===a.machineId) && !previousAllocationExpired(k.date,a.cell)))
+      if (filtered && !assigned.some(a=>machines.some(m=>m.id===a.machineId) && !previousAllocationExpired(k.date,a.cell,allocation)))
         fields.append(el('p',{class:'note bad',id:'formAllocationMissing',role:'status',text:NO_DAILY_GDC}));
       switch (kind) {
         case 'Production': {
@@ -4080,7 +4098,7 @@
       // R83 follow-up (Fable L5/L9): a correction, rebook or amendment is checked against the record it changes, as the server does
       // R84 (Astra R83 follow-up M2): a new entry that needs a machine cannot be saved when no machine is in service this shift
       const needsMachineNow = kind === 'Production' || kind === 'LeakTest' || (kind === 'Rejection' && !noMachineStage(station.stage));
-      const msg = legacyNote || opts.amend && opts.amend.reverse ? null : noneInService && needsMachineNow && !opts.correct && !opts.amend ? NO_MACHINES_IN_SERVICE : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0, k, !!opts.rebook);
+      const msg = legacyNote || opts.amend && opts.amend.reverse ? null : noneInService && needsMachineNow && !opts.correct && !opts.amend ? NO_MACHINES_IN_SERVICE : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0, k, !!opts.rebook, allocation);
       if (!msg && kind === 'Production' && !before0 && ((!confirmedRules() && payload.produced === 0) || payload.noRejectsConfirmed) &&
           S.ctx.openShift && S.ctx.registerRole === 'Operator' && myItems().some(x =>
             !x.other && !x.bad && x.kind === 'Rejection' && x.payload.category !== 'Setting' &&
@@ -4405,7 +4423,7 @@
   }
 
   /** The same checks the server makes, in the same words, so the operator sees them before saving. */
-  function check(kind, p, station, machines, keepMachine, before, k, rebook=false) {
+  function check(kind, p, station, machines, keepMachine, before, k, rebook=false, allocation=S.ctx) {
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
     const noMach = kind === 'Rejection' && noMachineStage(station.stage);
     const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
@@ -4423,8 +4441,8 @@
       if (!kept && !S.ctx.castingCells?.includes(p.castingCell)) return 'Choose the casting cell.';
       if (p.machineId && machines.some(m=>m.reviewCell) && !machines.some(m=>m.id===p.machineId && m.reviewCell===p.castingCell))
         return 'Check the daily cell, machine, model and cavity combination.';
-      if (!kept && previousAllocationExpired(k.date, p.castingCell)) return 'The previous allocation has expired. Refresh the shift and check the current assignment.';
-      if (!kept && (S.ctx.dailyRequired || S.ctx.dailyCells?.length) && !(S.ctx.dailyCells||[]).some(a=>a.day===k.date && a.cell===p.castingCell &&
+      if (!kept && previousAllocationExpired(k.date, p.castingCell, allocation)) return 'The previous allocation has expired. Refresh the shift and check the current assignment.';
+      if (!kept && (allocation.dailyRequired || allocation.dailyCells?.length) && !(allocation.dailyCells||[]).some(a=>a.day===k.date && a.cell===p.castingCell &&
         a.machineId===p.machineId && ((kind==='Production' && p.produced===0) || (a.modelId===p.modelId && a.dieId===p.dieId))))
         return 'Check the daily cell, machine, model and cavity combination.';
     }
@@ -4953,6 +4971,7 @@
             changes.append(list('Rows to add',diff.added),list('Rows to remove',diff.removed));
             if (diff.missing.length) changes.append(el('p',{class:'warn'},tr('Cells without published rows'),' · ',raw(diff.missing.join(', '))));
             if (diff.uncovered?.length) changes.append(el('p',{class:'warn'},tr('Unassigned machine IDs'),' · ',raw(diff.uncovered.join(', '))));
+            for (const g of diff.rosterGaps || []) changes.append(el('p',{class:'warn'},tr('No machines rostered for this station and shift'),' · ',raw(g.station+' / '+g.shift)));
             for (const g of diff.gaps || []) changes.append(el('p',{class:'warn'},tr('No usable assignment'),' · ',raw(g.station+' / '+g.shift)));
             if (diff.blocked) {
               changes.append(el('p',{role:'alert',text:'Check all GDC machines and shifts before publishing. Preview the corrected list again.'}));
@@ -5135,7 +5154,7 @@
   // Entry with a reason; the HOD (plant QM) approves only verified entries. Three decisions are kept apart: was it booked right
   // (verify), what happened to the wheel (the entry itself), and sign-off (approve). Every entry is decided on its own; the summary
   // groups bookings of one day, shift, model and defect so a reviewer sees ten bookings as one line and opens it to decide each.
-  const twoLevel = () => !!S.ctx && (S.ctx.approvalLevels || 1) >= 2;
+
   /** R59 revised (plant rules, 7 Dec): an ordinary rejection punch is one wheel (setting usage keeps its count); MR and CRAM need the
    *  die (cavity). Both follow the server's context (the plant workflow), so the screen never offers what the server would refuse. */
   const oneWheel = () => !!(S.ctx && S.ctx.oneWheelPerPunch);
@@ -8607,7 +8626,7 @@
       'Machine and cavity': 'Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
       'Plant Head review': 'Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.',
-      'Recorded rework decisions': 'Historical test decisions for these bookings, including earlier versions. This is not a wheel recovery rate.',
+      'Recorded rework decisions': 'Pass % covers recorded decisions, including earlier versions. Late results can update rework tables after month-end. Rejection rates stay unchanged.',
       'Open review': 'These bookings are outside the approved totals.',
       'Daily reconciliation': 'The calendar shows every day. A dash means no figure is available. Check missing counts by day, shift and model.'
     };

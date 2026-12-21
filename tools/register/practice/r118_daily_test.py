@@ -4,7 +4,7 @@ from openpyxl import Workbook,load_workbook
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from daily_labels import convert,prepare,SHEET
-from maker_flow import HEADERS
+from maker_flow import HEADERS,daily,ID_TAB
 
 
 class Daily(unittest.TestCase):
@@ -26,6 +26,35 @@ class Daily(unittest.TestCase):
         self.row=['SYN-A','001','SYN-M','01']
         self.s.append([self.day,*self.row])
         self.refs=[[*self.row,4,5,6]]
+
+    def test_r119_symmetric_guards(self):
+        with TemporaryDirectory() as d:
+            path=Path(d)/'assignments.xlsx'
+            def read(ids):
+                self.w.save(path)
+                if ids: return daily(path)
+                return convert(load_workbook(path),self.refs,self.day)
+            for ids in [True,False]:
+                for case in ['mixed','hidden','group','column','tab','normal']:
+                    with self.subTest(ids=ids,case=case):
+                        self.setUp()
+                        sheet=self.w[ID_TAB] if ids else self.s
+                        if ids or case=='mixed':
+                            self.w[ID_TAB].append([self.day,'SYN-B',11,12,13])
+                        if ids and case!='mixed': self.s.delete_rows(2)
+                        if case=='normal':
+                            if ids:
+                                del self.w[SHEET]
+                                self.assertEqual(read(True)[0]['machineId'],11)
+                            else: self.assertIn('SYN-A,4,5,6',read(False))
+                            continue
+                        if case=='hidden': sheet.row_dimensions[2].hidden=True
+                        if case=='group': sheet.column_dimensions.group('B','D',hidden=True)
+                        if case=='column': sheet.column_dimensions['C'].hidden=True
+                        if case=='tab': sheet.sheet_state='hidden'
+                        with self.assertRaisesRegex(ValueError,{'mixed':'Daily GDC mapping and Prepare by label','hidden':'A2',
+                                'group':'B1','column':'C1','tab':'A1'}[case]):
+                            read(ids)
 
     def test_reopen(self):
         with TemporaryDirectory() as d:

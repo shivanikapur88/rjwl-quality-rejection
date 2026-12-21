@@ -23,7 +23,7 @@ public sealed partial class RegisterTests
         var path = dir.File("matrix.json");
         var approved = dir.File("reference.json");
         DailyCell[] rows = [new(day,"SYN-1",f.G1,f.Model,f.Die1), new(day,"SYN-2",f.G1,f.Model,f.Die1)];
-        await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new MakerFlow(ops,[rows[0]])));
+        await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new MakerFlow(ops,[rows[0], rows[0] with {Day=day.AddDays(-90)}])));
         File.Copy(path,approved);
         var (app,login) = await SameFloorAsync(f,new Dictionary<string,string?> {
             ["Register:RequireDailyAssignments"]="true", ["Register:MakerFlowPath"]=path,
@@ -31,11 +31,20 @@ public sealed partial class RegisterTests
             ["Register:AllocationJournal"]=dir.File("revisions.json") });
         await using var _ = app;
         var reviewer=await login("SupA");
+        foreach(var requested in new[]{day,day.AddDays(-90),day.AddDays(-10)})
+        {
+            var ctx=(await reviewer.GetFromJsonAsync<JsonElement>($"/api/register/context?date={requested:yyyy-MM-dd}")).GetProperty("context");
+            var cells=ctx.GetProperty("dailyCells");
+            Assert.Equal(requested==day.AddDays(-10)?0:1,cells.GetArrayLength());
+            Assert.All(cells.EnumerateArray(),cell=>Assert.Equal(requested,cell.GetProperty("day").Deserialize<DateOnly>()));
+            Assert.True(ctx.GetProperty("dailyRequired").GetBoolean());
+        }
         const string url="/api/register/allocations";
         var request=new {day,version=0,reason="SYN check",rows,publish=false};
         var preview=await reviewer.PostAsJsonAsync(url,request);
         Assert.Equal(HttpStatusCode.OK,preview.StatusCode);
         var plan=await preview.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Array,plan.GetProperty("rosterGaps").ValueKind);
         Assert.True(plan.GetProperty("blocked").GetBoolean());
         Assert.Contains(second,plan.GetProperty("uncovered").EnumerateArray().Select(x=>x.GetInt32()));
         Assert.False(plan.TryGetProperty("preview",out var token) && token.ValueKind==JsonValueKind.String);

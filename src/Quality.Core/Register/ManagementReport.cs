@@ -73,7 +73,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 "Stage performance" => "Traceable stages only. Never add throughput across stages. MC includes MR only, with setting shown separately.",
                 "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
                 "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
-                "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
+                "Recorded rework decisions" => "Pass % includes earlier decisions. Late results can update rework decisions and checks after month-end. Rejection rates stay unchanged.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Review production coverage before using this comparison. Changes include late approvals, amendments and reversals. Check the signed DPR.",
                 "Top five MR defects" => "Includes ties at fifth place. Cumulative share includes every defect through that row.",

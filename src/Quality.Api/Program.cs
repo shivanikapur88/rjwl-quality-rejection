@@ -57,6 +57,17 @@ builder.Services.AddScoped<Quality.Core.Analysis.IAnalysisDatasetStore, Quality.
 builder.Services.AddScoped<Quality.Core.Analysis.AnalysisService>();
 builder.Services.AddScoped<Quality.Data.EfRegisterStore>();   // db/19: shop-floor register
 builder.Services.AddScoped<Quality.Core.Register.IRegisterStore>(sp => sp.GetRequiredService<Quality.Data.EfRegisterStore>());
+// Do not silently clamp malformed approval levels or guess publisher identities.
+var approvalText = cfg["Register:ApprovalLevels"] ?? "2";
+if (approvalText is not ("1" or "2"))
+    throw new InvalidOperationException("Register:ApprovalLevels must be 1 or 2. Confirmed rules require 2.");
+static int[] PublisherIds(string? text)
+{
+    if (string.IsNullOrWhiteSpace(text)) return [];
+    return text.Split(',',StringSplitOptions.TrimEntries).Select(value =>
+        int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id>0
+            ? id : throw new InvalidOperationException("Register:AllocationPublishers requires positive numeric IDs separated by commas.")).Distinct().ToArray();
+}
 var registerOptions = new Quality.Core.Register.RegisterOptions(
     DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase),
@@ -64,7 +75,7 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     string.Equals(builder.Configuration["Register:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
     Quality.Core.Register.RegisterOptions.ParseParticipants(builder.Configuration["Register:Participants"]),
     // R55: 2 = maker -> verifier (Section Incharge) -> approver (HOD); 1 = a Quality Manager approves directly
-    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2),
+    approvalText == "2" ? 2 : 1,
     // R59: the booking points and review groups (the plant's 8 Dec layout when not configured)
     builder.Configuration.GetSection("Register:BookingPoints").GetChildren().Select(c => new Quality.Core.Register.BookingPoint(c["Code"] ?? "", c["Name"] ?? "", c["Stage"] ?? "",
         c.GetSection("Categories").GetChildren().Select(x => x.Value ?? "").ToList(), c["ReviewGroup"] ?? "", c["ReworkGroup"] ?? "")).ToList(),
@@ -111,8 +122,7 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     // R112 (plant reply A3): plant time (HH:mm) by which the Section Incharge has published the day's allocation (10:00 when not set)
     EnableAllocationPublishing: cfg.GetValue<bool>("Register:EnableAllocationPublishing"),
     AllocationShopId: cfg.GetValue<int?>("Register:AllocationShopId"),
-    AllocationPublishers: (cfg["Register:AllocationPublishers"] ?? "").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
-        .Select(x=>int.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray(),
+    AllocationPublishers: PublisherIds(cfg["Register:AllocationPublishers"]),
     CarryMissingCells: cfg.GetValue<bool>("Register:CarryMissingCells"),
     AllocationHolidays: (cfg["Register:AllocationHolidays"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         .Select(x=>DateOnly.ParseExact(x,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)).ToArray(),

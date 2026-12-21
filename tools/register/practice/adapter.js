@@ -229,7 +229,7 @@ function outputExceptions(idle){
  const rows=[];
  for(const {s,stage,p,cell} of losses){
    const actual=cell.gross-cell.setup;
-   const overrun=actual>0 && cell.rejected>actual && (stage==='GDC'||['MR','Setting'].includes(p.category));
+   const overrun=cell.gross>0 && actual>=0 && cell.rejected>actual && (stage==='GDC'||['MR','Setting'].includes(p.category));
    const invalid=overrun || stage==='MC' && cell.gross>0 && cell.setup>cell.gross;
    if(!invalid && cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);

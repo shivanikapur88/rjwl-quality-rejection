@@ -1,5 +1,10 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R119
+
+Read the [R119 review and release controls](R119_REVIEW.md). This round limits tablet allocation data, checks assignment sheets, explains roster gaps, validates configuration and aligns zero-output audit details. No plant deployment or change to the approved calculation basis.
+
+
 ## Round R118
 
 [Allocation checks, HOLD, output exceptions, device controls and pending decisions](R118_REVIEW.md). Previous release notes are historical.

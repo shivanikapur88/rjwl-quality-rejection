@@ -12,7 +12,7 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
     if(route.request().method()==='GET') return route.fulfill({json:{version:1,rows:[],history:[
      {version:0,actor:0,count:1,atUtc:date+'T03:00:00Z'}]}});
     const body=route.request().postDataJSON();
-    if(body.reason==='SYN-incomplete')return route.fulfill({json:{blocked:true,added:[],removed:[],missing:[],uncovered:[17],gaps:[{station:'SYN-GDC',shift:'S2'}]}});
+    if(body.reason==='SYN-incomplete')return route.fulfill({json:{blocked:true,added:[],removed:[],missing:[],uncovered:[17],rosterGaps:[{station:"SYN-ROSTER",shift:"S1"}],gaps:[{station:'SYN-GDC',shift:'S2'}]}});
     calls.push(body);
     if(body.publish) return route.abort();
     return route.fulfill({json:{preview:"synthetic",added:[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}],removed:[],missing:['B']}});
@@ -39,6 +39,7 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
   assert(!await publish.isVisible());
   await page.getByText(/Unassigned machine IDs.*17/i).waitFor();
   await page.getByText(/SYN-GDC \/ S2/).waitFor();
+  await page.getByText(/No machines rostered.*SYN-ROSTER.*S1/).waitFor();
   await reason.fill('SYN-correction');
   assert.equal(await publish.isVisible(),false);
   await page.locator('#allocationSource').selectOption('0');

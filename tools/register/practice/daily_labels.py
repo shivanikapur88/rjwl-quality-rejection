@@ -6,12 +6,12 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.utils import get_column_letter
-from maker_flow import HEADERS
+from maker_flow import HEADERS, ID_TAB, LABEL_TAB, visible_assignments
 import argparse
 import json
 
 LABELS = ['Production day','Cell','Machine code','Model','Cavity']
-SHEET = 'Prepare by label'
+SHEET = LABEL_TAB
 
 
 def label(v, address):
@@ -77,8 +77,7 @@ def prepare(book, staged):
 
 
 def convert(book, catalog, day):
-    if any(any(c.value is not None for c in row) for row in book['Daily GDC mapping'].iter_rows(min_row=2)):
-        raise ValueError('Keep the ID sheet empty when using labels')
+    visible_assignments(book,book[SHEET],ID_TAB)
     lookup={}
     forward=[{}, {}, {}]
     reverse=[{}, {}, {}]

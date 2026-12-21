@@ -49,10 +49,37 @@ def operations(path):
         if expected!=found or len(set(found))!=len(found): raise ValueError('Operation lists disagree')
     return result
 
+ID_TAB = 'Daily GDC mapping'
+LABEL_TAB = 'Prepare by label'
+
+
+def visible_assignments(book, sheet, other):
+    """Use only one visible input. Never stage data hidden from the reviewer."""
+    if other in book.sheetnames:
+        for row in book[other].iter_rows(min_row=2):
+            for cell in row:
+                if cell.value is not None:
+                    raise ValueError(f'Use only one input. Keep the ID sheet empty when using labels and the label sheet empty when using IDs. Check {ID_TAB} and {LABEL_TAB} at {other}!{cell.coordinate}')
+    if sheet.sheet_state != 'visible':
+        raise ValueError(f'Unhide {sheet.title}!A1 before review')
+    from openpyxl.utils.cell import column_index_from_string, get_column_letter
+    for key,dim in sheet.column_dimensions.items():
+        # Grouped columns are represented by a single min/max range.
+        first=dim.min or column_index_from_string(key)
+        if dim.hidden and first<=len(HEADERS):
+            raise ValueError(f'Unhide required column at {sheet.title}!{get_column_letter(first)}1')
+    for i,dim in sheet.row_dimensions.items():
+        if dim.hidden and (i==1 or any(c.value is not None for c in sheet[i])):
+            raise ValueError(f'Unhide row or clear filter at {sheet.title}!A{i}')
+    if sheet.sheet_format.zeroHeight:
+        raise ValueError(f'Restore default row visibility at {sheet.title}!A1')
+
+
 def daily(path):
     book=load_workbook(path,keep_links=False)
     try:
         sheet=book['Daily GDC mapping'] if 'Daily GDC mapping' in book else book.active
+        visible_assignments(book,sheet,LABEL_TAB)
         from openpyxl.utils.cell import range_boundaries
         # Legacy unfiltered lists use all rows. A filter must cover the
         # header, all assignment columns and every populated data row.

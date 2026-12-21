@@ -25,7 +25,7 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
      assert.equal(result.outputRows[0][0],'2036-09-01');
    }
    if(n>1)for(const row of result.outputRows){
-     assert.equal(row[9],expected); assert.equal(row[12],stage==='MC'?1:null);assert.equal(row[13],stage==='MC'?(n===3?2:0):null);
+     assert.equal(row[9],expected); assert.equal(row[12],stage==='MC'?1:null);assert.equal(row[13],stage==='MC'?rows.filter(x=>x.submission.versions[0].payload.category==='Setting').length:null);
    }
    return result.rates;
  }
@@ -51,6 +51,10 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
      .find(row=>row[0]==='PT' && row[1]==='Model');
    assert.equal(JSON.stringify(rate.slice(3)),JSON.stringify([1,99,'1.01%',hi?'अवधि की तुलना':'Period comparison']));
  }
- if(stage==='MC')check([fact(1),fact(null,'MC','S1','2036-09-01','Setting')],zero);
+ if(stage==='MC'){
+   const setup=fact(null,'MC','S1','2036-09-01','Setting');
+   check([fact(1),setup],hi?'कटौती जाँचें':'Check deductions',2);
+   check([fact(1),setup,fact(null)],hi?'कटौती जाँचें':'Check deductions',3);
+ }
 }
 console.log('PASS exception list and totals by shift, stage and date in both languages');

@@ -160,7 +160,7 @@ public sealed partial record ManagementReport
                 var used=setting.GetValueOrDefault(k);
                 // A negative actual count is invalid. Keep the contributing punches visible.
                 var actual = total.Input - (total.Gross ? used : 0);
-                var overrun = actual>0 && rejected.GetValueOrDefault(k)>actual &&
+                var overrun = positive && actual>=0 && rejected.GetValueOrDefault(k)>actual &&
                     (gdc || f.Payload.Category==RejectCategory.MR || total.Gross && f.Payload.Category==RejectCategory.Setting);
                 var invalid=overrun || total.Gross && used>total.Input;
                 if (positive && !invalid && (!total.Gross || f.Payload.Category==RejectCategory.Setting || total.Input!=used)) continue;

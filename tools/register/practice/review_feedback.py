@@ -1,4 +1,4 @@
-"""R118 private review workbook generator. See README for required inputs."""
+"""R119 private review workbook generator. See README for required inputs."""
 from pathlib import Path
 from openpyxl import Workbook,load_workbook
 from openpyxl.styles import Font,Alignment,PatternFill
@@ -35,9 +35,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R118   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R119   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R118     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R119     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):
@@ -55,6 +55,7 @@ q=[
 ('A3a','Morning shift','What may be booked before the 09:00–10:00 update? If an earlier allocation applies, specify start and cut-off times and the rule after a holiday.'),
 ('A3b','Publication','Who may publish, replace or restore a list? May they publish a previous or future day? Does a partial update replace one cell or the whole list?'),
 ('A3c','Offline changes','If a tablet saves before a replacement list is published, should the original valid assignment apply when it reconnects?'),
+('A3d','Roster coverage','Must idle machines have an assignment? How should a non-working station, shift or day affect publication?'),
 ('B4','HOLD deadline','Is the deadline 24 hours from placement or the end of the next production day? Does confirmation, maker Save or server receipt stop the clock?'),
 ('B7','Overdue HOLD','Who should handle an overdue HOLD? How should Quality record the decision if confirmation or delivery is late?'),
 ('C7a','Idle reporting','Does a confirmed zero complete reporting for an idle machine? What should happen if a rejection exists without a count?'),
@@ -66,6 +67,9 @@ q=[
 ('D11','Offline exceptions','How should an offline entry be handled after final month lock or without valid shift attendance evidence?'),
 ('E11','Shift calendar','Confirm the historical casting schedule and whether S1 can begin before 06:00.'),
 ('E12','Operator screens','Review defect sequence, descriptions, rework options, Hindi labels, readability and touch controls at all five stages. Use Screen feedback for details.'),
+('D12','Late rework','May late PASS or FAIL results update a final month’s rework tables? If frozen, where should later results appear?'),
+('D13','Approval levels','Two levels remain required under confirmed rules. Is a fallback ever authorised? If so, by whom and under what conditions?'),
+('C7c','Shift comparison','Should a local overrun also be compared with another shift? Specify which shift and how to handle a month boundary.'),
 ('E13','DPR and reports','Please supply the revised blank DPR headings. Which changes are needed in the daily and monthly Excel and PDF reports?')]
 table('Reply','01   /   Open decisions','Enter answers in blue. Record exceptions explicitly. Blank answers leave the question open.',['Ref','Topic','Question','Your reply'],[12,25,73,48],[[*r,''] for r in q],[4],64)
 table('Confirmed','02   /   Rules in this review','These are the current instructions. Flag any discrepancy in the last column.',['Area','Applied rule','Example or boundary','Comment'],[24,56,51,34],[

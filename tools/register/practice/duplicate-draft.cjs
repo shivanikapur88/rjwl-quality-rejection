@@ -65,6 +65,15 @@ const path = require('node:path');
     const owner=pages[flags.indexOf(1)], other=pages[flags.indexOf(0)];
 
     assert.deepEqual(await other.evaluate(()=>window.sentNumbers),[]);
+    // Closing a tab may resolve before the browser releases its Web Lock.
+    // Keep the busy-tab assertion above, then exercise recovery after release.
+    const closeOwner=async()=>{
+      await owner.close();
+      await other.waitForFunction(async id=>{
+        const locks=await navigator.locks.query();
+        return !locks.held.some(l=>l.name.startsWith('register-draft:') && l.name.endsWith(':'+id));
+      },id);
+    };
     if (process.argv.includes('--saved-owner')) {
       // Saving in one simulated shift must prevent the other tab from consuming the copy.
       await owner.click('#app form button[type=submit]');
@@ -75,7 +84,7 @@ const path = require('node:path');
         await owner.click('#restartDemo');
         await owner.waitForSelector('[name=station]');
       }
-      await owner.close();
+      await closeOwner();
       await other.evaluate(([key,data])=>localStorage.setItem(key,data),[otherKey,draft]);
       await button(other,'Resume draft');
       await other.waitForFunction(()=>document.querySelector('#app form') || document.body.innerText.includes('already saved or placed'));
@@ -84,7 +93,7 @@ const path = require('node:path');
       console.log('PASS second tab refuses a draft saved by the first tab');
       return;
     }
-    await owner.close();
+    await closeOwner();
     await button(other,'Resume draft');
     await other.click('#app form button[type=submit]');
     await other.waitForFunction(()=>window.sentNumbers.length===1);

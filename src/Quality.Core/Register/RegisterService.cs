@@ -518,7 +518,7 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
     bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
     CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null, bool DailyRequired = false, DateTime? PreviousAllocationUntilUtc = null, DateOnly? PreviousAllocationDay = null,
-    string[]? CarriedCells = null, int? AllocationVersion = null, bool AllocationPublishing = false);
+    string[]? CarriedCells = null, int? AllocationVersion = null, bool AllocationPublishing = false, DateOnly[]? AllocationDays = null);
 /// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
 /// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
 /// shifts in force on every date.</summary>
@@ -2889,14 +2889,17 @@ public sealed class RegisterService
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         var allocationAt = Now;
-        var allocated = _options.Maker?.Effective(_options, date, allocationAt);
+        // Limit tablet payloads without pruning the server history used for delayed submissions.
+        DateOnly[] days = open != null && open.ProductionDate != date ? [date, open.ProductionDate] : [date];
+        var history = _options.Maker?.Effective(_options, date, allocationAt);
+        var allocated = history?.Where(a => days.Contains(a.Day)).ToArray();
         var carried = _options.Maker?.Carried(_options,date,allocationAt).Select(x=>x.Cell).Distinct().ToArray() ?? [];
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
             new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest,
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
             CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow(), ConfirmedRules: _options.ConfirmedRules, CastingCells: _options.CastingCells,
-            MakerWorkflow: _options.Maker != null, DailyCells: allocated, DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic,
+            MakerWorkflow: _options.Maker != null, DailyCells: allocated, AllocationDays: days, DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic || history is {Length: >0},
             PreviousAllocationUntilUtc: carried.Length > 0
                 ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null,
             PreviousAllocationDay: date, CarriedCells: carried, AllocationVersion: _options.Allocations?.At(allocationAt)?.Version,

@@ -84,11 +84,12 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         var inspection=await register.InspectCandidateAsync(day,rows);
         var uncovered=inspection.MissingMachineIds;
         var gaps=inspection.AssignmentGaps;
+        var rosterGaps=inspection.RosterGaps.Where(g=>g.Stage==Stages.Gdc).ToArray();
         var blocked=options.SupervisedTrial && (inspection.InvalidLinks!=0 || uncovered.Length!=0 ||
-            gaps.Length!=0 || missing.Length!=0 || inspection.RosterGaps.Any(g=>g.Stage==Stages.Gdc));
-        if (blocked && request.Publish) return Conflict(new { uncovered,gaps,blocked });
+            gaps.Length!=0 || missing.Length!=0 || rosterGaps.Length!=0);
+        if (blocked && request.Publish) return Conflict(new { uncovered,gaps,rosterGaps,blocked });
         var protector=protection.CreateProtector("Register.AllocationPreview.v1").ToTimeLimitedDataProtector();
-        if (!request.Publish) return Ok(new { added,removed,missing,uncovered,gaps,blocked,total=rows.Length,
+        if (!request.Publish) return Ok(new { added,removed,missing,uncovered,gaps,rosterGaps,blocked,total=rows.Length,
             preview=blocked ? null : protector.Protect(Fingerprint(request),TimeSpan.FromMinutes(10)) });
         try
         {

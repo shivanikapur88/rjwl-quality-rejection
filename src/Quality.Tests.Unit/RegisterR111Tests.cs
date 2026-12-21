@@ -21,6 +21,26 @@ public class RegisterR111Tests
         return r;
     }
     [Theory]
+    [InlineData(0,1,2,"Rejects at zero")]
+    [InlineData(1,1,2,"Check deductions")]
+    [InlineData(2,2,1,"Check deductions")]
+    [InlineData(2,1,2,"Check deductions")]
+    [InlineData(3,1,2,null)]
+    [InlineData(1,1,0,null)]
+    public void R119_trace_gross_exhaustion(int gross,int setting,int mr,string? reason)
+    {
+        var facts = new[]{Fact("MC",1,gross)}.Concat(Enumerable.Range(0,setting+mr)
+            .Select(i=>Fact("MC",1,null,category:i<setting?"Setting":"MR"))).ToArray();
+        var tables=Build("MC",facts).Tables.SelectMany(t=>t.Breakdown);
+        var rows=tables.Single(t=>t.Name=="Output exceptions").Rows;
+        if(reason==null){Assert.Empty(rows);return;}
+        Assert.Equal(setting+mr,rows.Count);
+        foreach(var f in facts.Skip(1)) Assert.Single(rows.Where(r=>Equals(r[^1],f.SubmissionId.ToString())));
+        Assert.All(rows,r=>Assert.Equal(reason,r[^2]));
+        if(gross==setting) Assert.Null(tables.Single(t=>t.Name=="Machining balance").Rows.Single()[6]);
+    }
+
+    [Theory]
     [InlineData("MC","MR")]
     [InlineData("GDC","Casting")]
     public void R118_trace_local_overrun_without_including_unrelated_output(string stage,string category)
