@@ -1800,7 +1800,9 @@
   }
   // Filter the already-authorised records. Keep the actions on the original card.
   function reviewAge(r) {
-    return confirmedRules() && !r.finishedAt && Date.now()-utcMs(r.created)>86400000;
+    if (!confirmedRules() || r.finishedAt) return false;
+    if (r.holdReviewAtUtc && r.holdCheckedAtUtc) return utcMs(r.holdCheckedAtUtc)>utcMs(r.holdReviewAtUtc);
+    return Date.now()-utcMs(r.created)>86400000;
   }
   // Compare the confirmation with the start of the current plant shift.
   // A warning cannot grant an exception or change the detection timestamp.
@@ -1864,6 +1866,10 @@
       if (held && r.resolved) box.append(el('p',{class:'meta'},T('Cavity confirmed at {0}',fmtShortAt(r.resolved)+' · '+fmtTime(r.resolved))));
       if (held && priorConfirmation(r,Date.now()))
         box.append(el('p',{class:'note warn',text:'Confirmed in an earlier shift. Check for an existing booking and ask the Quality Manager before proceeding.'}));
+      if (held && !r.finishedAt && confirmedRules() && !r.closurePending && Number.isFinite(utcMs(r.created))) {
+        const due = r.holdReviewAtUtc || new Date(utcMs(r.created)+86400000).toISOString();
+        box.append(el('p',{class:'meta'},tr('Provisional HOLD review time'), ' · ', raw(fmtShortAt(due)+' '+fmtTime(due))));
+      }
       if (held && reviewAge(r))
         box.append(el('p',{class:'note bad',text:'Open over 24 hours. Check the booking and approval before escalation. Do not book twice.'}));
       if (held && r.finishedAt) box.append(el('p',{class:'meta'},T('Closed at {0}',fmtShortAt(r.finishedAt)+' · '+fmtTime(r.finishedAt))));
@@ -4885,7 +4891,7 @@
           const line = '#' + h.version + ' · ' + new Date(h.atUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST · ' +
             h.count + ' · ' + (h.actor ? '#' + h.actor + ' · ' + h.reason : tr('Starting list')) +
             (h.restore == null ? '' : ' ← #' + h.restore);
-          if (h.version < current.version) source.append(el('option',{value:String(h.version)},raw('#'+h.version)));
+          if (h.count > 0 && h.version < current.version) source.append(el('option',{value:String(h.version)},raw('#'+h.version)));
           history.append(el('li',{},raw(line)));
         }
         const preview = el('button',{type:'button',text:'Preview changes'});
@@ -4938,7 +4944,7 @@
             const diff = await call(url,{method:'POST',body,live});
             changes.append(list('Rows to add',diff.added),list('Rows to remove',diff.removed));
             if (diff.missing.length) changes.append(el('p',{class:'warn'},tr('Cells without published rows'),' · ',raw(diff.missing.join(', '))));
-            plan = body;
+            plan = {...body,preview:diff.preview};
             publish.hidden = !(diff.added.length || diff.removed.length);
           } catch {
             changes.append(el('p',{role:'alert',text:'Check the reason, date, columns and IDs. Reload the list if it changed.'}));

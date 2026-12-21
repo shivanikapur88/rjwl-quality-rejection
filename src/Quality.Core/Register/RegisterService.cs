@@ -185,13 +185,18 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
     bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false, bool SupervisedTrial = false, Func<int,string?>? TrialCustomer = null,
     TimeOnly? DailyAssignmentBy = null, bool AllowPreviousAllocation = false, bool CarryMissingCells = false,
-    DateOnly[]? AllocationHolidays = null, AllocationJournal? Allocations = null, TimeOnly? AllocationStart = null)
+    DateOnly[]? AllocationHolidays = null, AllocationJournal? Allocations = null, TimeOnly? AllocationStart = null,
+    int[]? AllocationPublishers = null, int? AllocationShopId = null, bool EnableAllocationPublishing = false)
 {
     /// <summary>R112 (plant reply A3): the Section Incharge updates the day's cell, machine, model and cavity allocation between
     /// 09:00 and 10:00. Until this plant time on a production day, the previous day's allocation is accepted as well.</summary>
     public TimeOnly DailyAssignmentDeadline => DailyAssignmentBy ?? new TimeOnly(10, 0);
     /// <summary>Whether an entry written at <paramref name="utc"/> may use the previous day's allocation for <paramref name="day"/>.
     /// The plant clock is India Standard Time (UTC+05:30, no daylight saving).</summary>
+    public bool CanPublish(int actor,int shop) => Allocations!=null &&
+        (Synthetic || EnableAllocationPublishing && AllocationShopId==shop) &&
+        (Synthetic && AllocationPublishers is not {Length:>0} || AllocationPublishers?.Contains(actor)==true);
+
     public bool CarriesAllocation(DateOnly day, DateTime utc) => Synthetic && ConfirmedRules && AllowPreviousAllocation && day > DateOnly.MinValue &&
         AllocationHolidays?.Contains(day) != true &&
         utc >= day.ToDateTime(AllocationStart ?? ShiftCalendar.Default(TimeZoneInfo.Utc).DayStart,DateTimeKind.Utc).AddMinutes(-330) &&
@@ -2892,7 +2897,7 @@ public sealed class RegisterService
             PreviousAllocationUntilUtc: carried.Length > 0
                 ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null,
             PreviousAllocationDay: date, CarriedCells: carried, AllocationVersion: _options.Allocations?.At(allocationAt)?.Version,
-            AllocationPublishing: role==RegisterRoles.QualityManager && _options.Allocations!=null && stations.Any(s=>s.Stage==Stages.Gdc)));
+            AllocationPublishing: role==RegisterRoles.QualityManager && _options.Allocations!=null && stations.Any(s=>s.Stage==Stages.Gdc && _options.CanPublish(u.Id,s.ShopId) && shops.Any(x=>x.Id==s.ShopId))));
     }
 
     /// <summary>R84 (Astra R83 follow-up M3): the schedule a casting shift is chosen from, by casting date (see <see cref="CastingSchedule"/>).

@@ -115,7 +115,16 @@ public sealed partial record ManagementReport
         }
         // A read-only queue of exceptions from the selected approved facts.
         // Never infer a downstream machine link, move a posting or allocate it twice.
-        var pending = (Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail).Detail("Output exceptions",
+        var reconciliation=Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail;
+        var mapping=reconciliation.Detail("Downstream link review","Stage","Machine","Production source","Quantity","Check");
+        foreach (var g in facts.Where(f=>f.Kind==RegisterKinds.Rejection &&
+            f.Payload.DetectionStage is Stages.PostOps or Stages.PreTreatment or Stages.Final &&
+            RejectCategory.CountsAsRejection(f.Payload.Category))
+            .GroupBy(f=>(f.Payload.DetectionStage,f.Payload.MachineId)).OrderBy(g=>g.Key.DetectionStage).ThenBy(g=>g.Key.MachineId))
+            mapping.Rows.Add([g.Key.DetectionStage, Machine(g.First().Payload),g.Key.DetectionStage==Stages.PostOps?"GDC":"MC",
+                Qty(g),g.Key.MachineId is int id && machines.ContainsKey(id) ? "Mapping pending" : "Review required"]);
+        var follow=reconciliation.Detail("Later positive output in selection","Day","Shift","Stage","Machine","Model / cavity","Next day observed","Booking");
+        var pending = reconciliation.Detail("Output exceptions",
             "Day","Shift","Stage","Cell","Machine","Model / cavity","Category","Quantity","Check","Booking");
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {
@@ -127,6 +136,12 @@ public sealed partial record ManagementReport
             (DateOnly,string,int?,int?,string?,int?) Bucket(PostedFact f) =>
                 (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId,
                     gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
+            // Positive counts are observations only. Never allocate a loss across dates.
+            var later = output.Where(f=>f.Payload.Produced>0 && f.Payload.ModelId!=null && f.Payload.MachineId!=null &&
+                    (!gdc || f.Payload.DieId!=null && f.Payload.CastingCell!=null))
+                .GroupBy(f=>Link(f)).ToDictionary(g=>g.Key,g=>g.Select(x=>x.ProductionDate).Distinct().Order().ToArray());
+            (int?,int?,string?,int?) Link(PostedFact f) =>
+                (f.Payload.MachineId,f.Payload.ModelId,gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
             foreach (var f in facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
                 (gdc ? RejectCategory.CountsAsRejection(f.Payload.Category) : f.Payload.Category is RejectCategory.MR or RejectCategory.Setting or RejectCategory.CRAM))
                 .OrderBy(f=>f.ProductionDate).ThenBy(f=>f.ShiftCode).ThenBy(f=>f.SubmissionId))
@@ -136,6 +151,9 @@ public sealed partial record ManagementReport
                 var positive = made.Any(x=>x.Payload.Produced>0);
                 if (positive && (gdc || f.Payload.Category==RejectCategory.Setting || ProductionRules.Net(made,setting[k]) != 0)) continue;
                 var reason = positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
+                var next=later.GetValueOrDefault(Link(f))?.FirstOrDefault(d=>d>f.ProductionDate);
+                follow.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Machine(f.Payload),Cavity(f.Payload),
+                    next.HasValue && next.Value!=default ? next.Value.ToString("yyyy-MM-dd") : null,f.SubmissionId.ToString()]);
                 pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,gdc ? f.Payload.CastingCell : null,Machine(f.Payload),
                     Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,reason,f.SubmissionId.ToString()]);
             }

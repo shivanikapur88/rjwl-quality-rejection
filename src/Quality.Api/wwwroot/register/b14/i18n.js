@@ -10,6 +10,11 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Provisional HOLD review time':'होल्ड की समीक्षा का अस्थायी समय',
+    'Downstream link review':'अगले चरण की मशीन का मिलान जाँचें',
+    'Production source':'उत्पादन का स्रोत',
+    'Later positive output in selection':'चुनी गई अवधि में बाद का शून्य से अधिक उत्पादन',
+    'Next day observed':'अगला उत्पादन दिन',
     'Daily GDC allocations':'रोज़ का GDC आवंटन',
     'Load allocation history':'आवंटन का इतिहास देखें',
     'New CSV file':'नई CSV फ़ाइल',

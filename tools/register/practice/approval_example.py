@@ -1,4 +1,4 @@
-"""Generate the synthetic R111 example. No input data or macros."""
+"""Generate the synthetic R116 example. No input data or macros."""
 from pathlib import Path
 import sys
 from openpyxl import Workbook
@@ -18,7 +18,7 @@ def build():
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H21'
-    s.oddFooter.left.text = 'R111    /    SYNTHETIC EXAMPLE'
+    s.oddFooter.left.text = 'R116    /    SYNTHETIC EXAMPLE'
     s.oddFooter.right.text = '&P  /  &N'
     for j, width in enumerate([23, 36, 13, 12, 12, 14, 15, 15],1):
         s.column_dimensions[get_column_letter(j)].width = width
@@ -38,7 +38,7 @@ def build():
                 c.number_format='0.00%'
 
     line(1,'Plant Head review   /   How approvals change the reported rate',section=True)
-    line(2,'Synthetic example only. The comparison starts at an illustrative baseline. No reporting cutoff has been selected.')
+    line(2,'Synthetic example only. The comparison starts at the beginning of the production day.')
     line(3,'Rows with a plus or minus are changes. Green rows show the resulting totals. Rework is counted in operations.')
     line(4,'01   /   Original bookings approved after the baseline and an amendment',accent=True)
     line(5,'Step','Reason','Gross','Setting','MR','Rework','Actual','MR rate',section=True)
@@ -71,7 +71,7 @@ def build():
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H20'
-    s.oddFooter.left.text = 'R111    /    REVIEW ONLY'
+    s.oddFooter.left.text = 'R116    /    REVIEW ONLY'
     for j,width in enumerate([18,22,15,15,13,13,17,17],1):
         s.column_dimensions[get_column_letter(j)].width=width
     line(1,'Output exceptions   /   Which next production day applies?',section=True)

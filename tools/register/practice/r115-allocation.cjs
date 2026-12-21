@@ -14,7 +14,7 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
     const body=route.request().postDataJSON();
     calls.push(body);
     if(body.publish) return route.abort();
-    return route.fulfill({json:{added:[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}],removed:[],missing:['B']}});
+    return route.fulfill({json:{preview:"synthetic",added:[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}],removed:[],missing:['B']}});
    }
   });
   page.setDefaultTimeout(15000);
@@ -39,7 +39,7 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
   await publish.click();
   await page.getByText(/Publication unconfirmed/i).waitFor();
   assert.equal(calls.length,3);
-  assert.deepEqual(calls[2],{...calls[1],publish:true});
+  assert.deepEqual(calls[2],{...calls[1],publish:true,preview:"synthetic"});
   assert.equal(calls[2].restore,0);
   assert.deepEqual(calls[2].rows,[]);
   assert.deepEqual(state.errors,[]);

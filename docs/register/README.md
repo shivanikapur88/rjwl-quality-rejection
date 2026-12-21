@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R116
+
+[Publication, review controls and open decisions](R116_REVIEW.md) and [installation and recovery](INSTALL.md). Current guidance supersedes earlier allocation and reporting drafts.
+
 ## Round R115
 
 [Allocation review, release checks and open plant decisions](R115_REVIEW.md) and [installation and recovery](INSTALL.md). The dated publication screen is available only in a configured synthetic rehearsal.

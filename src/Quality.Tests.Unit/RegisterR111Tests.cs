@@ -78,4 +78,20 @@ public class RegisterR111Tests
         Assert.Null(options.MonthEndProblem());
         Assert.Contains("SupervisedTrial",(options with {SupervisedTrial=true}).MonthEndProblem());
     }
+
+    [Fact]
+    public void R116_later_output_does_not_change_loss_date_or_infer_machine_links()
+    {
+        var loss=Fact("MC",1,null,category:"MR");
+        var count=Fact("MC",1,20) with { ProductionDate=new(2036,9,3) };
+        var wrong=Fact("MC",2,20) with { ProductionDate=new(2036,9,2) };
+        var report=Build("MC",loss,count,wrong);
+        var row=Assert.Single(report.Tables.SelectMany(x=>x.Breakdown).Single(x=>x.Name=="Later positive output in selection").Rows);
+        Assert.Equal("2036-09-01",row[0]);
+        Assert.Equal("2036-09-03",row[5]);
+        var pt=Build("PT",Fact("PT",1,null,category:"CRAM"));
+        var link=Assert.Single(pt.Tables.SelectMany(x=>x.Breakdown).Single(x=>x.Name=="Downstream link review").Rows);
+        Assert.Equal("Mapping pending",link[^1]);
+        Assert.Equal("MC",link[2]);
+    }
 }

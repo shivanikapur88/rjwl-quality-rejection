@@ -73,7 +73,7 @@ if(hindi){
 
  put('#sheet > h3+p','सेटिंग सहित कुल गिनती दर्ज करें। वास्तविक उत्पादन D = A − C। वास्तविक रिजेक्शन E = B − C। MR के बाद शेष = D − E। अंतिम प्रतिशत = E ÷ D × 100।');
  put('#stageView h3','चरण के अनुसार रिजेक्शन');
- put('#stageView p','मशीनिंग में केवल MR गिनें। PO में कास्टिंग का उत्पादन लें। PT और FI के लिए मशीनिंग की गिनती दिखती है। दर का आधार तय होना बाकी है। कैविटी की दर के लिए इसी अवधि का मॉडल और कैविटी अनुसार कास्टिंग उत्पादन लें।');
+ put('#stageView p','मशीनिंग में केवल MR गिनें। PO में कास्टिंग का उत्पादन लें। PT और FI के लिए कुल मशीनिंग में से सेटिंग एक बार घटाएँ। कैविटी की दर के लिए इसी अवधि का मॉडल और कैविटी अनुसार कास्टिंग उत्पादन लें।');
  put('#stageView+h3','उदाहरण');put('#stageView+h3+p','200 में से 4 सेटिंग घटाने पर 196। 6 रिजेक्ट के बाद 190 शेष। दर 6 ÷ 196 = 3.06%।');
  document.querySelectorAll('.numbers label').forEach((n,i)=>n.firstChild.nodeValue=['कुल उत्पादन A ','कुल रिजेक्ट B ','सेटिंग C '][i]);
 }
@@ -93,10 +93,10 @@ function percentage(e,d){
  const scaled=(BigInt(e)*20000n+BigInt(d))/(2n*BigInt(d));
  return (scaled/100n)+'.'+String(scaled%100n).padStart(2,'0');
 }
-// Compare both unresolved downstream bases without writing any report state.
+// Compare both bases to explain the approved denominator without writing any report state.
 $('compareTitle').textContent=msg('PT and FI · Compare production bases','PT और FI · उत्पादन के आधार की तुलना');
-$('compareNote').textContent=msg('Illustration only. Neither basis has been approved. Use invented values for one stage. These figures never enter a report.',
- 'केवल उदाहरण। किसी भी आधार को मंज़ूरी नहीं मिली है। एक चरण के लिए काल्पनिक गिनती भरें। ये आँकड़े रिपोर्ट में नहीं जाएँगे।');
+$('compareNote').textContent=msg('Use the after-setting rate for PT and FI. Gross is shown for comparison only. These practice values stay out of reports.',
+ 'PT और FI के लिए सेटिंग घटाने के बाद वाली दर लें। कुल गिनती केवल तुलना के लिए है। अभ्यास के आँकड़े रिपोर्ट में नहीं जाएँगे।');
 $('basisA').textContent=msg('Total machined','कुल मशीनिंग');
 $('basisC').textContent=msg('Setting wheels','सेटिंग के पहिए');
 $('basisLoss').textContent=msg('PT or FI rejects','PT या FI रिजेक्ट');
@@ -205,7 +205,8 @@ function stageRates(idle, conflicts=conflictingMachines()){
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);
 }
 function outputExceptions(idle){
- const counts=new Map(), losses=[];
+ const counts=new Map(), losses=[], later=new Map();
+ const keyOf=(s,p)=>JSON.stringify([stageKey(s),p.machineId,p.modelId,stageKey(s)==='GDC'?p.dieId:null,p.castingCell??null]);
  for(const {submission:s} of list){
    const stage=stageKey(s),p=s.versions.at(-1).payload;
    if(!['GDC','MC'].includes(stage)||!['Production','Rejection'].includes(s.kind)||
@@ -213,7 +214,14 @@ function outputExceptions(idle){
    const key=JSON.stringify([machineKey(s,p),p.modelId,stage==='GDC'?p.dieId:null,p.castingCell??null]);
    if(!counts.has(key))counts.set(key,{gross:0,setup:0,seen:idle.has(idleKey(s,p))});
    const cell=counts.get(key);
-   if(s.kind==='Production'){cell.gross+=p.produced;cell.seen=true;continue;}
+   if(s.kind==='Production'){
+     if(p.produced>0 && p.machineId && p.modelId && (stage!=='GDC'||p.dieId && p.castingCell)){
+       const id=keyOf(s,p);
+       if(!later.has(id))later.set(id,new Set());
+       later.get(id).add(s.productionDate);
+     }
+     cell.gross+=p.produced;cell.seen=true;continue;
+   }
    if(stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
    losses.push({s,stage,p,cell});
  }
@@ -223,12 +231,13 @@ function outputExceptions(idle){
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
    rows.push([s.productionDate,s.shiftCode,stage,stage==='GDC'?p.castingCell:null,find(station.machines,p.machineId)?.code,
      m?.modelName,m?.dies.find(x=>x.id===p.dieId)?.cavityNo,p.category,p.quantity,
-     cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId]);
+     cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId,
+     [...(later.get(keyOf(s,p))||[])].sort().find(d=>d>s.productionDate)||null]);
  }
  $('exceptionTitle').textContent=msg('Output exceptions · GDC and MC','उत्पादन की जाँच बाकी है · GDC और MC');
  $('exceptionNote').textContent=msg('Selected shifts only. These entries stay on their detection day. No allocation to a later day.', 'केवल चुनी हुई शिफ्टें। ये एंट्रियाँ पता चलने के दिन ही गिनी गई हैं। इन्हें अगले दिन नहीं जोड़ा गया है।');
  $('outputExceptions').hidden=!rows.length;
- render('outputRows',['Day','Shift','Stage',msg('Cell','सेल'),'Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग')],rows);
+ render('outputRows',['Day','Shift','Stage',msg('Cell','सेल'),'Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग'),msg('Next day observed','अगला उत्पादन दिन')],rows);
 }
 function calc(){
  const idle=idleCounts();

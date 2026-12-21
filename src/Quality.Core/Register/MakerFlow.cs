@@ -87,7 +87,7 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
             MachineId: null, ModelId: null, DieId: null } && (before with { Remarks = p.Remarks }) == p;
 
     private DailyCell[] Snapshot(RegisterOptions o, DateTime utc) =>
-        o.Allocations == null ? Assignments : o.Allocations.At(utc)?.Rows ?? [];
+        o.Allocations == null ? Assignments : o.Allocations.RowsAt(utc);
 
     // Only explicitly designated non-working dates may be skipped. A missing working
     // day is never treated as a holiday. No partial fallback unless explicitly enabled.

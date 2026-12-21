@@ -1,4 +1,4 @@
-# R115 release candidate | Installation and recovery
+# R116 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -10,7 +10,7 @@
 
 ## Database sequence
 
-Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R115 adds no schema changes over R112.
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R116 adds no schema changes over R112.
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -28,6 +28,8 @@ Check /api/health and /api/health/ready as the isolated service, including all d
 
 For application rollback before new writes, restore the preserved compatible API and configuration, restart and repeat the checks. Confirm each tablet has the expected build without clearing unsent data. If schema compatibility is uncertain or writes have occurred, keep all writers stopped. Reconcile changes with the DBA using the recovery section of the database runbook. Restore to separate databases first. Never rewind unrelated applications by restoring shared databases in place.
 
-## R115 allocation rehearsal
+## R116 allocation storage
 
-Read docs/register/R115_REVIEW.md first. The optional Register:AllocationJournal needs a single isolated synthetic instance and a persistent private directory outside the app and web roots. Restrict the directory to the API account. Do not use a shared, linked or public path. Stop the rehearsal and back up the version file with its unchanged baseline before replacing the API. Never delete the journal to repair a baseline mismatch. A pre-R115 API cannot read the journal. Pause submissions and reconcile outstanding entries before any downgrade.
+Read docs/register/R116_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+
+Before upgrading an R115 rehearsal, take a complete offline backup including the old JSON. The first successful migration replaces that file with a format 2 head and creates the adjacent revision directory. Check readback before reopening the rehearsal. For rollback restore the matching application, pre-upgrade JSON and baseline to a clean private location. Do not point R115 at an R116 head. Reconcile any later publications and outstanding entries before a downgrade.

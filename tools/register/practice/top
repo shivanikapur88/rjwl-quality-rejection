@@ -1,4 +1,4 @@
-<aside id="try"><div class="trybar"><b>R111 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
+<aside id="try"><div class="trybar"><b>R116 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <div id="reviewProfile" class="hint"></div>
 <details id="reportDemo"><summary>Management Report · Worked Shift</summary>
@@ -19,7 +19,7 @@
 </details><h3>Machining Production</h3>
 <p>Enter the total machined including setting. B includes setting C. Actual production D = A − C. Actual rejection E = B − C. MR balance = D − E. Final rejection = E ÷ D × 100.</p>
 <div id="formula" role="region" aria-label="Machining percentages" tabindex="0"></div>
-<section id="stageView"><h3>Rejection by Stage</h3><p>Machining uses MR only. PO uses casting production. PT and FI show machining counts with rates pending basis confirmation. Cavity rates use casting production by model and cavity in this period. A dash means unavailable.</p><div id="rates" role="region" aria-label="Stage rates" tabindex="0"></div><div id="outputExceptions" hidden><h4 id="exceptionTitle"></h4><p id="exceptionNote"></p><div id="outputRows" role="region" aria-labelledby="exceptionTitle" tabindex="0"></div></div></section>
+<section id="stageView"><h3>Rejection by Stage</h3><p>Machining uses MR only. PO uses casting production. PT and FI use machining production after deducting setting once. Cavity rates use casting production by model and cavity in this period. A dash means unavailable.</p><div id="rates" role="region" aria-label="Stage rates" tabindex="0"></div><div id="outputExceptions" hidden><h4 id="exceptionTitle"></h4><p id="exceptionNote"></p><div id="outputRows" role="region" aria-labelledby="exceptionTitle" tabindex="0"></div></div></section>
 <h3>Worked Example</h3><p>200 machined less 4 setting wheels gives 196 actual production. Six MR rejects leave a balance of 190 after MR. The rate is 6 ÷ 196 = 3.06%.</p><div class="numbers"><label>Gross A <input type="number" id="gross" min="0" value="200"></label><label>All rejects B <input type="number" id="rejects" min="0" value="10"></label><label>Setting C <input type="number" id="setting" min="0" value="4"></label></div><p id="result"></p></details>
 <details id="compareBases"><summary id="compareTitle"></summary>
 <p class="proposal" id="compareNote"></p>

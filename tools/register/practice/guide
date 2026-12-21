@@ -1,4 +1,4 @@
-R111    |    SHOP-FLOOR REVIEW
+R116    |    SHOP-FLOOR REVIEW
 Synthetic practice only    •    No installation required
 
     Sample machines and defect options. No daily assignments.
@@ -19,7 +19,7 @@ Synthetic practice only    •    No installation required
     rejection is prohibited. Practice has no real approval or final close.
 4   Try casting production. Choose cell, machine, model and cavity.
     Change station. PO uses casting production. PT and FI use machining
-    production. Cavity percentages use casting production for the same
+    production after setting. Cavity percentages use casting production for the same
     model and cavity within the selection. No count means no rate.
     Try Rework at each station. GDC and machining require a machine.
     GDC also requires a cell. Select casting date and shift, operation,
@@ -34,17 +34,17 @@ Synthetic practice only    •    No installation required
     and reset after review. Do not use live information or real masters.
 
 Please confirm
-• For PT and FI, should the example use 200 or 196 as production?
+• PT and FI use actual production of 196. Verify the display.
 • Should downstream cavity comparisons match the casting date and shift
   or production in the selected report period? Please share the formula.
 • How should a reject on an idle day affect the next production day
   without counting it twice in the month? Does zero complete reporting?
 • Does the HOLD deadline mean 24 hours or the following production day?
-  Can a tag be reused? Who closes the link after approval? How should
+  Reuse follows closure. Approval closes matching HOLDs. How should
   a confirmed wheel missed before shift end or expiry be handled?
 • Which cell-to-machine combinations apply? Please confirm the historical
   shift schedule, defect lists, rework operations, and translated labels.
-• Which roles may see each report and which comparison time applies?
+• Which roles may see each report? The baseline is production-day start.
   Please share the revised blank DPR headings through the approved channel.
 
 Practice uses a fixed shift clock for detection. Start and receipt labels

@@ -30,20 +30,26 @@ public sealed partial class RegisterTests
             var op = await As("OpG");
             const string url = "/api/register/allocations";
             const string get = url+"?day=2036-09-26";
-            object Body(bool publish, DailyCell[] list, int version=0,int? restore=null) =>
-                new { day,version,reason="SYN-change",rows=list,restore,publish };
+            object Body(bool publish, DailyCell[] list, int version=0,int? restore=null,string? preview=null) =>
+                new { day,version,reason="SYN-change",rows=list,restore,publish,preview };
             Assert.Equal(HttpStatusCode.Forbidden,(await op.GetAsync(get)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden,(await op.PostAsJsonAsync(url,Body(true,rows))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0],rows[0]]))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0] with { MachineId=-1 }]))).StatusCode);
             var preview = await qm.PostAsJsonAsync(url,Body(false,[rows[1]]));
             Assert.Equal(HttpStatusCode.OK,preview.StatusCode);
-            Assert.Equal(2,(await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total").GetInt32());
+            var plan=await preview.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(2,plan.GetProperty("total").GetInt32());
             Assert.Equal(0,(await qm.GetFromJsonAsync<JsonElement>(get)).GetProperty("version").GetInt32());
-            Assert.Equal(HttpStatusCode.OK,(await qm.PostAsJsonAsync(url,Body(true,[rows[1]]))).StatusCode);
+            var token=plan.GetProperty("preview").GetString();
+            Assert.Equal(HttpStatusCode.Conflict,(await qm.PostAsJsonAsync(url,Body(true,[rows[1]]))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await qm.PostAsJsonAsync(url,Body(true,rows,preview:token))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await qm.PostAsJsonAsync(url,Body(true,[rows[1]],preview:token))).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict,(await qm.PostAsJsonAsync(url,Body(true,rows))).StatusCode);
             f.Clock.Now=f.Clock.Now.AddSeconds(1);
-            Assert.Equal(HttpStatusCode.OK,(await qm.PostAsJsonAsync(url,Body(true,[],1,0))).StatusCode);
+            var undo=await qm.PostAsJsonAsync(url,Body(false,[],1,0));
+            var restoreToken=(await undo.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("preview").GetString();
+            Assert.Equal(HttpStatusCode.OK,(await qm.PostAsJsonAsync(url,Body(true,[],1,0,restoreToken))).StatusCode);
             var result=await qm.GetFromJsonAsync<JsonElement>(get);
             Assert.Equal(3,result.GetProperty("history").GetArrayLength());
             Assert.Single(result.GetProperty("rows").EnumerateArray());

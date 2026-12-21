@@ -41,6 +41,13 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var since = clock.GetUtcNow().UtcDateTime.AddDays(-30);
         var list = await Visible(ctx).AsNoTracking().Where(x => x.Resolved == null || x.Resolved >= since || (x.Issue == 8 && (x.FinishedAt == null || x.FinishedAt >= since)))
             .OrderBy(x => x.Resolved != null).ThenByDescending(x => x.Created).ToListAsync();
+        var checkedAt = clock.GetUtcNow().UtcDateTime;
+        if (ctx.ConfirmedRules)
+            foreach (var hold in list.Where(x=>x.Issue==8 && x.FinishedAt==null))
+            {
+                hold.HoldReviewAtUtc=DateTime.SpecifyKind(hold.Created,DateTimeKind.Utc).AddDays(1);
+                hold.HoldCheckedAtUtc=checkedAt;
+            }
         foreach (var record in list.Where(x => x.BookingId.HasValue))
         {
             var revision = await Match(record, record.BookingId!.Value);

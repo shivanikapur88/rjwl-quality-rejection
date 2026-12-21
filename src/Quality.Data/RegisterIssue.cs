@@ -23,6 +23,10 @@ public sealed class RegisterIssue
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool ClosurePending { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public DateTime? HoldReviewAtUtc { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public DateTime? HoldCheckedAtUtc { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool RequiresReconciliation { get; set; }
     public Guid? BookingId { get; set; }
     public string? Cavity { get; set; }
