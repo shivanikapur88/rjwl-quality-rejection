@@ -133,6 +133,10 @@ public sealed partial record ManagementReport
             var idle = gdc ? idleGdc : idleMc;
             var counts = output.ToLookup(Bucket);
             var setting = setup.GroupBy(Bucket).ToDictionary(g=>g.Key,g=>Qty(g));
+            // Keep local overruns visible even when other machines mask them.
+            var rejected = facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
+                (gdc ? RejectCategory.CountsAsRejection(f.Payload.Category) : f.Payload.Category==RejectCategory.MR))
+                .GroupBy(Bucket).ToDictionary(g=>g.Key,g=>Qty(g));
             var totals = output.GroupBy(Bucket).ToDictionary(g=>g.Key,g=>(
                 Gross:ProductionRules.Classify(g.Select(x=>x.Payload))==ProductionRules.Basis.Gross,
                 Input:g.Sum(x=>(long)(x.Payload.Produced??0))));
@@ -155,7 +159,10 @@ public sealed partial record ManagementReport
                 var total=totals.GetValueOrDefault(k);
                 var used=setting.GetValueOrDefault(k);
                 // A negative actual count is invalid. Keep the contributing punches visible.
-                var invalid=total.Gross && used>total.Input;
+                var actual = total.Input - (total.Gross ? used : 0);
+                var overrun = actual>0 && rejected.GetValueOrDefault(k)>actual &&
+                    (gdc || f.Payload.Category==RejectCategory.MR || total.Gross && f.Payload.Category==RejectCategory.Setting);
+                var invalid=overrun || total.Gross && used>total.Input;
                 if (positive && !invalid && (!total.Gross || f.Payload.Category==RejectCategory.Setting || total.Input!=used)) continue;
                 var reason = invalid ? "Check deductions" : positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
                 var next=later.GetValueOrDefault(Link(f))?.FirstOrDefault(d=>d>f.ProductionDate);

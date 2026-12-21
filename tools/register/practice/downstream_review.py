@@ -11,6 +11,7 @@ def check(rows, rosters):
     issues = []
     seen = set()
     covered = set()
+    used = {}
     for n, row in enumerate(rows, 2):
         if all(x in (None,'') for x in row):
             continue
@@ -30,6 +31,11 @@ def check(rows, rosters):
         elif key in seen:
             issue('Repeated or ambiguous destination')
         else:
+            # A production machine shared within a stage needs an explicit
+            # apportionment decision. PT and FI may use the same MC source.
+            first=used.setdefault((stage,upstream.casefold()),n)
+            if first!=n:
+                issue(f'Source shared with row {first}. Review allocation before using machine rates')
             seen.add(key)
             covered.add((stage,machine))
     for stage in SOURCE:

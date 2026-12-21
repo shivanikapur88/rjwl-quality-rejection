@@ -25,7 +25,7 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
      assert.equal(result.outputRows[0][0],'2036-09-01');
    }
    if(n>1)for(const row of result.outputRows){
-     assert.equal(row[9],expected); assert.equal(row[12],1);assert.equal(row[13],2);
+     assert.equal(row[9],expected); assert.equal(row[12],stage==='MC'?1:null);assert.equal(row[13],stage==='MC'?(n===3?2:0):null);
    }
    return result.rates;
  }
@@ -34,6 +34,7 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
  check([],missing);
  check([fact(0)],zero);
  check([fact(100)],null);
+ check([fact(1),fact(null)],hi?"कटौती जाँचें":"Check deductions",2);
  check([fact(100,stage,'S2')],missing);
  check([fact(100,stage,'S1','2036-09-02')],missing);
  const other=stage==='MC'?'GDC':'MC';

@@ -81,7 +81,7 @@ def build(kit, staged, output, template=None):
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
     if 'castingCells:data.reviewCells' not in page or 'm.reviewCell===v.castingCell' not in page:
-        raise ValueError('Rebuild the R117 practice template with cell validation')
+        raise ValueError('Rebuild the R118 practice template with cell validation')
     if 'const cellMachines = ()' not in page or 'm.reviewCell===p.castingCell' not in page:
         raise ValueError('Rebuild the practice template with roster filtering')
     page = page.replace('s87.qr.', 'private104.qr.').replace('sam87-practice-', 'private104-practice-')
@@ -91,7 +91,7 @@ def build(kit, staged, output, template=None):
         raise ValueError('Unexpected practice template')
     page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
     page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
-    if 'R117 ·' not in page: raise ValueError('Use the R117 practice template')
+    if 'R118 ·' not in page: raise ValueError('Use the R118 practice template')
     page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
     page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
     page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')

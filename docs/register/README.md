@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R118
+
+[Allocation checks, HOLD, output exceptions, device controls and pending decisions](R118_REVIEW.md). Previous release notes are historical.
+
 ## Round R117
 
 [Current operating boundaries, reporting checks and unresolved decisions](R117_REVIEW.md). Earlier round notes are historical. The allocation update window does not grant permission to use an earlier roster.

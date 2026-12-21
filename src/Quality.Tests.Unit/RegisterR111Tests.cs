@@ -21,6 +21,24 @@ public class RegisterR111Tests
         return r;
     }
     [Theory]
+    [InlineData("MC","MR")]
+    [InlineData("GDC","Casting")]
+    public void R118_trace_local_overrun_without_including_unrelated_output(string stage,string category)
+    {
+        var a=Fact(stage,1,null,category:category);
+        var b=Fact(stage,1,null,category:category);
+        var rows=new List<PostedFact>{a,b,Fact(stage,1,stage=="MC"?2:1),Fact(stage,2,200)};
+        if(stage=="MC") {
+            rows.Add(Fact(stage,1,null,category:"Setting"));
+            rows.Add(Fact(stage,1,null,category:"CRAM"));
+        }
+        var detail=Build(stage,rows.ToArray()).Tables.SelectMany(t=>t.Breakdown).Single(t=>t.Name=="Output exceptions").Rows;
+        Assert.Equal(stage=="MC"?3:2,detail.Count);
+        Assert.All(detail,r=>Assert.Equal("Check deductions",r[^2]));
+        Assert.Contains(detail,r=>a.SubmissionId.ToString()==r[^1]?.ToString());
+        Assert.DoesNotContain(detail,r=>r[6]?.ToString()=="CRAM");
+    }
+    [Theory]
     [InlineData("MC","S1",true)]
     [InlineData("GDC","S1",true)]
     [InlineData("MC","S2",false)]

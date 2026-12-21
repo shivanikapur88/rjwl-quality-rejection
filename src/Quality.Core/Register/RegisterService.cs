@@ -2779,14 +2779,17 @@ public sealed class RegisterService
         return ServiceResult<TrialCheck>.Ok(await InspectTrialAsync(day, shifts, customer));
     }
 
-    private const string TrialNotReady = "Trial checks failed for this day. Ask the Quality Manager to check both shifts.";
+    private const string TrialNotReady = "Trial checks failed. Ask the Quality Manager to check daily GDC assignments and both shifts. Refresh after correction.";
     private async Task<bool> ReadyForTrialAsync(DateOnly day, DateTime? at = null)
     {
         var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToArray();
         return (await InspectTrialAsync(day, shifts, _options.TrialCustomer!, at)).ChecksPassed;
     }
 
-    private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer, DateTime? at = null)
+    public Task<TrialCheck> InspectCandidateAsync(DateOnly day, DailyCell[] rows) =>
+        InspectTrialAsync(day, ["S1","S2"], _options.TrialCustomer ?? (_ => null), candidate: rows);
+
+    private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer, DateTime? at = null, DailyCell[]? candidate = null)
     {
         var allStations = await _store.GetStationsAsync();
         var stations = allStations.Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
@@ -2814,7 +2817,7 @@ public sealed class RegisterService
             }
         }
         return TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
-            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters,at ?? Now);
+            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters,at ?? Now,candidate);
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)

@@ -212,7 +212,7 @@ function outputExceptions(idle){
    if(!['GDC','MC'].includes(stage)||!['Production','Rejection'].includes(s.kind)||
       !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
    const key=JSON.stringify([machineKey(s,p),p.modelId,stage==='GDC'?p.dieId:null,p.castingCell??null]);
-   if(!counts.has(key))counts.set(key,{gross:0,setup:0,seen:idle.has(idleKey(s,p))});
+   if(!counts.has(key))counts.set(key,{gross:0,setup:0,rejected:0,seen:idle.has(idleKey(s,p))});
    const cell=counts.get(key);
    if(s.kind==='Production'){
      if(p.produced>0 && p.machineId && p.modelId && (stage!=='GDC'||p.dieId && p.castingCell)){
@@ -223,11 +223,14 @@ function outputExceptions(idle){
      cell.gross+=p.produced;cell.seen=true;continue;
    }
    if(stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
+   if(stage==='GDC'||p.category==='MR')cell.rejected+=p.quantity;
    losses.push({s,stage,p,cell});
  }
  const rows=[];
  for(const {s,stage,p,cell} of losses){
-   const invalid=stage==='MC' && cell.gross>0 && cell.setup>cell.gross;
+   const actual=cell.gross-cell.setup;
+   const overrun=actual>0 && cell.rejected>actual && (stage==='GDC'||['MR','Setting'].includes(p.category));
+   const invalid=overrun || stage==='MC' && cell.gross>0 && cell.setup>cell.gross;
    if(!invalid && cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
    rows.push([s.productionDate,s.shiftCode,stage,stage==='GDC'?p.castingCell:null,find(station.machines,p.machineId)?.code,
@@ -318,7 +321,7 @@ window.fetch=async (url,o={})=>{
    // never to the calendar date of the computer opening the kit.
    const selected=c.openShift;
    return ok(issues.map(r=>({...r,holdCheckedAtUtc:r.issue===8?(selected?practiceInstant(selected.productionDate,selected.shiftCode):r.resolved||r.created):null,practiceEarlier:!!(r.resolved&&!r.finishedAt&&selected&&
-     (r.date<selected.productionDate || r.date===selected.productionDate&&r.shift<selected.shiftCode))})));
+     r.resolved<practiceInstant(selected.productionDate,selected.shiftCode))})));
  }
  if(o.method==='POST'){
  const b=JSON.parse(o.body||'{}');

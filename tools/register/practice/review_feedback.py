@@ -1,4 +1,4 @@
-"""R117 private review workbook generator. See README for required inputs."""
+"""R118 private review workbook generator. See README for required inputs."""
 from pathlib import Path
 from openpyxl import Workbook,load_workbook
 from openpyxl.styles import Font,Alignment,PatternFill
@@ -35,9 +35,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R117   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R118   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R117     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R118     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):
@@ -60,7 +60,7 @@ q=[
 ('C7a','Idle reporting','Does a confirmed zero complete reporting for an idle machine? What should happen if a rejection exists without a count?'),
 ('C7b','Later production','Which later count applies to a loss on an idle day? Include matching keys, setting-only days, later shifts, month-end and corrections.'),
 ('C8','Cavity rates','Should casting production follow the report period or the original casting date and shift? Please share the stage calculation workbook.'),
-('C9','Machine links','Please review 05-Machine-links.xlsx. How are shared machines and one-to-many links handled? Which machines supply downstream denominators?'),
+('C9','Machine links','For PO, PT and FI, does the maker select the inspection machine, source machine or neither? Explain any shared links in 05-Machine-links.xlsx.'),
 ('C10','Warnings','Should CRAM contribute to the production warning? Which day should GDC rework be checked against?'),
 ('D9','Report access','Which shop and plant reports may each Shop QM, Plant QM, HOD and Plant Head view or download?'),
 ('D11','Offline exceptions','How should an offline entry be handled after final month lock or without valid shift attendance evidence?'),

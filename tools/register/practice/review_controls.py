@@ -41,6 +41,12 @@ def add_controls(table, choices):
         ('Reporting','Check gross 200, setting 4, MR 6, actual 196 and 3.06%. Trace a deduction error to its booking.'),
         ('Access','Exercise authorised and refused report downloads. Check the scope of every role.'),
         ('Display','Check all five stages, both languages, focus, selected defect contrast and touch targets.'),
+        ('Morning coverage','Try a partial list and a restore with a missing machine. Check affected shifts. Confirm that refresh recovers after publication.'),
+        ('Shift boundary','Place a HOLD in S1 and confirm in S2. Check the confirmation time. Simulate a lost approval reply and verify only one closure.'),
+        ('Late delivery','Replay after shift closure. Verify the original detection day and a single booking. Check final lock and missing attendance separately.'),
+        ('Approval','Check pending decisions on days 1 and 2 with HOD and other roles. Verify refusal at the production-day boundary on day 3.'),
+        ('Permissions','Compare direct and cover access with the signed matrix. Test report view and export separately for each designation.'),
+        ('Exceptions','Check two gross, one setting and two MR. Confirm 200% and trace the three punches without changing the posted quantities.'),
         ('Acceptance','Record build, device class and remaining issues without personal details. Obtain separate approval.')]
     device=table('Device acceptance','08   /   Supervised synthetic checks',
         'For a separately authorised test on a signed tablet. The browser demo cannot certify connected tests. No live data.',

@@ -4952,6 +4952,12 @@
             const diff = await call(url,{method:'POST',body,live});
             changes.append(list('Rows to add',diff.added),list('Rows to remove',diff.removed));
             if (diff.missing.length) changes.append(el('p',{class:'warn'},tr('Cells without published rows'),' · ',raw(diff.missing.join(', '))));
+            if (diff.uncovered?.length) changes.append(el('p',{class:'warn'},tr('Unassigned machine IDs'),' · ',raw(diff.uncovered.join(', '))));
+            for (const g of diff.gaps || []) changes.append(el('p',{class:'warn'},tr('No usable assignment'),' · ',raw(g.station+' / '+g.shift)));
+            if (diff.blocked) {
+              changes.append(el('p',{role:'alert',text:'Check all GDC machines and shifts before publishing. Preview the corrected list again.'}));
+              return;
+            }
             plan = {...body,preview:diff.preview};
             publish.hidden = !(diff.added.length || diff.removed.length);
           } catch {

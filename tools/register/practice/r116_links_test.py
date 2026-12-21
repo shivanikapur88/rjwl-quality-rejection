@@ -9,6 +9,8 @@ class Review(unittest.TestCase):
                     ok+[('PO','002','GDC','001')],ok+[('PO',1,'GDC','001')],ok+[('PT','=1','MC','001')]]:
             self.assertTrue(check(bad,roster))
         self.assertTrue(check([],{}))
+        roster['PT'].append('002')
+        self.assertIn('shared with row',check(ok+[('PT','002','MC','001')],roster)[0])
     def test_workbook_codes(self):
         from downstream_review import inspect,HEADERS
         from openpyxl import Workbook

@@ -79,9 +79,17 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
             rows.Any(x=>!roster.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)))) return BadRequest();
         var added=rows.Except(prior).ToArray();
         var removed=prior.Except(rows).ToArray();
+        // Recomputed on both calls, including restores. Unrelated trial problems
+        // (e.g. missing customers) must not prevent repairing allocations.
+        var inspection=await register.InspectCandidateAsync(day,rows);
+        var uncovered=inspection.MissingMachineIds;
+        var gaps=inspection.AssignmentGaps;
+        var blocked=options.SupervisedTrial && (inspection.InvalidLinks!=0 || uncovered.Length!=0 ||
+            gaps.Length!=0 || missing.Length!=0 || inspection.RosterGaps.Any(g=>g.Stage==Stages.Gdc));
+        if (blocked && request.Publish) return Conflict(new { uncovered,gaps,blocked });
         var protector=protection.CreateProtector("Register.AllocationPreview.v1").ToTimeLimitedDataProtector();
-        if (!request.Publish) return Ok(new { added,removed,missing,total=rows.Length,
-            preview=protector.Protect(Fingerprint(request),TimeSpan.FromMinutes(10)) });
+        if (!request.Publish) return Ok(new { added,removed,missing,uncovered,gaps,blocked,total=rows.Length,
+            preview=blocked ? null : protector.Protect(Fingerprint(request),TimeSpan.FromMinutes(10)) });
         try
         {
             if (string.IsNullOrEmpty(request.Preview) || protector.Unprotect(request.Preview)!=Fingerprint(request))
