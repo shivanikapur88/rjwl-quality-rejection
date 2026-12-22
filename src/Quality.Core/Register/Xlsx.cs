@@ -35,7 +35,7 @@ public static class Xlsx
         public string Name { get; } = name;
         public List<string> BarRanges { get; } = [];
         public string? FilterRange { get; init; }
-        public List<int> PageBreaks { get; } = [];
+        public bool CompactPage { get; init; }
         public int FrozenRows { get; init; }
         public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
         public HashSet<(int Row,int Column)> WarningCells { get; } = [];
@@ -135,7 +135,7 @@ public static class Xlsx
                     {
                         var sheet=sheets[i];
                         if (sheet.FrozenRows==0) continue;
-                        var last=sheet.PageBreaks.Count==0 ? sheet.FrozenRows : 3;
+                        var last=sheet.FrozenRows;
                         w.WriteStartElement("definedName",Main);
                         w.WriteAttributeString("name","_xlnm.Print_Titles");
                         w.WriteAttributeString("localSheetId",i.ToString(CultureInfo.InvariantCulture));
@@ -257,13 +257,7 @@ public static class Xlsx
                     for (int bar=0; bar<sh.BarRanges.Count; ++bar)
                         w.WriteRaw($"<conditionalFormatting sqref='{sh.BarRanges[bar]}'><cfRule type='dataBar' priority='{bar+1}'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='max'/><color rgb='FF74CFBE'/></dataBar></cfRule></conditionalFormatting>");
                     if (sh.FrozenRows > 0)
-                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='0'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
-                    if (sh.PageBreaks.Count>0)
-                    {
-                        w.WriteRaw($"<rowBreaks count='{sh.PageBreaks.Count}' manualBreakCount='{sh.PageBreaks.Count}'>");
-                        foreach (var row in sh.PageBreaks) w.WriteRaw($"<brk id='{row}' max='16383' man='1'/>");
-                        w.WriteRaw("</rowBreaks>");
-                    }
+                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='" + (sh.CompactPage ? "1" : "0") + "'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
                     w.WriteEndElement();
                 });
             }

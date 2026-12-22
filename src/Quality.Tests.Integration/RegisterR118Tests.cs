@@ -48,7 +48,9 @@ public sealed partial class RegisterTests
         Assert.True(plan.GetProperty("blocked").GetBoolean());
         Assert.Contains(second,plan.GetProperty("uncovered").EnumerateArray().Select(x=>x.GetInt32()));
         Assert.False(plan.TryGetProperty("preview",out var token) && token.ValueKind==JsonValueKind.String);
-        Assert.Equal(HttpStatusCode.Conflict,(await reviewer.PostAsJsonAsync(url,request with {publish=true})).StatusCode);
+        var denied=await reviewer.PostAsJsonAsync(url,request with {publish=true});
+        Assert.Equal(HttpStatusCode.Conflict,denied.StatusCode);
+        Assert.Equal("allocation_coverage",(await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         Assert.Equal(0,(await reviewer.GetFromJsonAsync<JsonElement>(url+"?day=2036-09-27")).GetProperty("version").GetInt32());
     }
 

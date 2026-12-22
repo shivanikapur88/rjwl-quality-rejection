@@ -27,9 +27,46 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         UpdateStatus(exceptions);
     }
 
-    public byte[] Workbook() => Xlsx.Write(Tables.Select(table =>
+    // Excel has one repeating title range per worksheet. Keep the original main tabs
+    // first. Move whole tables to continuation tabs before the headings would change.
+    private IEnumerable<(ManagementTable data,string tab,string parent)> PrintTables()
     {
-        var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6,
+        var more=new List<(ManagementTable,string,string)>();
+        foreach (var source in Tables)
+        {
+            ManagementTable Copy(ManagementTable t) => new(t.Name,t.Columns,t.Rows);
+            var main=Copy(source);
+            var group=main;
+            int Cost(ManagementTable t) => Math.Max(1,t.Rows.Count)+
+                2*t.Rows.Count(r=>r.Any(c=>c is string label &&
+                    (label.Contains("production",StringComparison.OrdinalIgnoreCase) || label.Contains("Check") ||
+                     label.Contains("Review") || label.Contains("zero") || label.Contains("Conflicting"))));
+            var used=Cost(main);
+            foreach(var part in source.Breakdown)
+            {
+                var size=Cost(part);
+                if (used+size+5>23)
+                {
+                    group=Copy(part);
+                    var title=$"D{more.Count+1:00} {part.Name.Replace('|','-')}";
+                    more.Add((group,title[..Math.Min(31,title.Length)].TrimEnd(),source.Name));
+                    used=size;
+                }
+                else
+                {
+                    group.Breakdown.Add(part);
+                    used+=size+5;
+                }
+            }
+            yield return (main,source.Name,source.Name);
+        }
+        foreach(var item in more) yield return item;
+    }
+
+    public byte[] Workbook() => Xlsx.Write(PrintTables().Select(item =>
+    {
+        var (table,tab,parent)=item;
+        var sheet = new Xlsx.SheetBuilder(tab) { FrozenRows = 6, CompactPage = table.Breakdown.Count>0,
             FilterRange = table.Rows.Count == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{table.Rows.Count+6}",
             ColumnWidths = table.Name=="Daily reconciliation" ? [32,30,30,24,32,32,32,30,32,48] : [32,30,30,24,32,32,32] };
         void Write(int row, int col, string heading, object? value)
@@ -65,7 +102,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 "Machine and cavity" => "Machine Shop • Stage breakdowns cover all stages",
                 _ => "MC • Baseline at production-day start • Check coverage before using rates • A dash means unavailable"
             }) : "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
-            .Set(4, 0, table.Name switch {
+            .Set(4, 0, parent switch {
                 "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Late receipts cover every shop. Adjustments are a subset.",
                 "HOLD and ageing" => "Machine Shop • Holds raised in this period. Hours stop at closure. Review changed booking links separately.",
                 "Machine defect heatmap" => "MR intensity within each machine. Review flagged rates against shift counts.",
@@ -81,16 +118,15 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             });
         if (table.Rows.Count == 0) sheet.Set(6, 0, "No matching entries");
         for (var r = 0; r < table.Rows.Count; r++)
-            if (table.Rows[r][0] is "Total" || table.Rows[r][1] is "Subtotal") sheet.TotalRows.Add(r + 6);
+            if (table.Rows[r][0] is "Total" || table.Rows[r].Length>1 && table.Rows[r][1] is "Subtotal") sheet.TotalRows.Add(r + 6);
         for (var i = 0; i < table.Columns.Length; i++) sheet.Set(5, i, table.Columns[i]);
         for (var r = 0; r < table.Rows.Count; r++)
             for (var c = 0; c < table.Columns.Length; c++) Write(r + 6, c, table.Columns[c], table.Rows[r][c]);
         var line = 8 + table.Rows.Count;
-        foreach (var section in table.Breakdown)
-        foreach (var detail in section.Rows.Count<=8 ? new[]{section} :
-            section.Rows.Chunk(8).Select(rows=>new ManagementTable(section.Name,section.Columns,rows.ToList())))
+        if (table.Name=="MR wheels by machine" && table.Rows.Count>0)
+            sheet.BarRanges.Add($"B7:{Xlsx.ColName(table.Columns.Length-1)}{6+table.Rows.Count}");
+        foreach (var detail in table.Breakdown)
         {
-            sheet.PageBreaks.Add(line);
             sheet.Merges.Add($"A{line+1}:G{line+1}");
             sheet.NoteRows.Add(line);
             sheet.Set(line++, 0, detail.Name);

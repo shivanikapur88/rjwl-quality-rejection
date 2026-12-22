@@ -107,4 +107,4 @@ See `results/` and `../../TEST_EVIDENCE.md` §45. Build: `npm install acorn@8.14
 
 - The plant's recheck of the casting Total. The layout approval is interim, pending plant confirmation.
 - A minimum volume for die rankings. Astra proposes 2,000 eligible wheels per die, for RJWL to approve.
-- Sam's AA recheck; the WIP answers; the November Replace; the leak-test reply.
+- The reviewer's AA recheck; the WIP answers; the November Replace; the leak-test reply.

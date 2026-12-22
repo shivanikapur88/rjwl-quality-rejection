@@ -13,6 +13,9 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
      {version:0,actor:0,count:1,atUtc:date+'T03:00:00Z'}]}});
     const body=route.request().postDataJSON();
     if(body.reason==='SYN-incomplete')return route.fulfill({json:{blocked:true,added:[],removed:[],missing:[],uncovered:[17],rosterGaps:[{station:"SYN-ROSTER",shift:"S1"}],gaps:[{station:'SYN-GDC',shift:'S2'}]}});
+    if(body.reason.startsWith('SYN-refuse-'))
+      return route.fulfill({status:409,json:{code:'allocation_'+body.reason.slice(11)}});
+    if(body.publish && body.reason==='SYN-stop')return route.fulfill({status:409,json:{code:'allocation_recovery'}});
     calls.push(body);
     if(body.publish) return route.abort();
     return route.fulfill({json:{preview:"synthetic",added:[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}],removed:[],missing:['B']}});
@@ -50,6 +53,22 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
   assert.deepEqual(calls[2],{...calls[1],publish:true,preview:"synthetic"});
   assert.equal(calls[2].restore,0);
   assert.deepEqual(calls[2].rows,[]);
+  await click(/Load allocation history/i);
+  await page.locator('#allocationSource').selectOption('0');
+  const refusals={day:'Check the production day',rows:'Check the assignment rows',reference:'Check cell coverage',
+    duplicate:'Remove duplicate assignments',unchanged:'No assignments changed',preview:'Preview expired',
+    stale:'The allocation changed',coverage:'Check roster coverage',restore:'Choose a non-empty earlier list',reason:'Enter a reason of up to'};
+  for(const [code,hint] of Object.entries(refusals)){
+    await reason.fill('SYN-refuse-'+code);
+    await click(/Preview changes/i);
+    await page.getByText(hint).first().waitFor();
+    assert(!await publish.isVisible());
+  }
+  await reason.fill('SYN-stop');
+  await click(/Preview changes/i);
+  await publish.click();
+  await page.getByText(/Publication stopped/).waitFor();
+  assert(!await publish.isVisible());
   assert.deepEqual(state.errors,[]);
   console.log('PASS R115 360px allocation upload, invalidate, restore and lost reply');
  } finally { await browser.close(); }

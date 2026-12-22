@@ -104,7 +104,14 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
 
         var at=clock.GetUtcNow().UtcDateTime;
         if (cal.Resolve(at).ProductionDate!=day) return Refusal("allocation_day",409);
-        var next=book.Publish(old.Version,at,Me.Id,day,request.Reason,request.Restore,rows);
+        AllocationRevision? next;
+        try { next=book.Publish(old.Version,at,Me.Id,day,request.Reason,request.Restore,rows); }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            HttpContext.RequestServices.GetRequiredService<ILogger<RegisterAllocationsController>>()
+                .LogError(e,"Allocation publication stopped at revision {Revision}",old.Version);
+            return Refusal("allocation_recovery",409);
+        }
         return next==null ? Refusal("allocation_stale",409) : Ok(new {next.Version,next.AtUtc});
     }
 }

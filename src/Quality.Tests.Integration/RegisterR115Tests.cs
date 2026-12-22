@@ -36,6 +36,22 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.Forbidden,(await op.PostAsJsonAsync(url,Body(true,rows))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0],rows[0]]))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0] with { MachineId=-1 }]))).StatusCode);
+            async Task Reject(object body,string code,HttpStatusCode status=HttpStatusCode.BadRequest)
+            {
+                var response=await qm.PostAsJsonAsync(url,body);
+                Assert.Equal(status,response.StatusCode);
+                var error=await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("allocation_"+code,error.GetProperty("code").GetString());
+                Assert.False(error.TryGetProperty("preview",out var unused));
+            }
+            await Reject(Body(false,rows,1),"stale",HttpStatusCode.Conflict);
+            await Reject(new { day=day.AddDays(1),version=0,reason="test",rows },"day");
+            await Reject(new { day,version=0,reason=" ",rows },"reason");
+            await Reject(Body(false,[]),"rows");
+            await Reject(Body(false,[],0,0),"restore");
+            await Reject(Body(false,[rows[0],rows[0]]),"duplicate");
+            await Reject(Body(false,[rows[1] with {MachineId=-1}]),"reference");
+            await Reject(Body(true,[rows[1]],preview:"invalid"),"preview",HttpStatusCode.Conflict);
             var unchanged = await qm.PostAsJsonAsync(url, Body(false,[rows[0]]));
             Assert.Equal(HttpStatusCode.Conflict,unchanged.StatusCode);
             var refusal = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
@@ -58,6 +74,14 @@ public sealed partial class RegisterTests
             var result=await qm.GetFromJsonAsync<JsonElement>(get);
             Assert.Equal(3,result.GetProperty("history").GetArrayLength());
             Assert.Single(result.GetProperty("rows").EnumerateArray());
+            f.Clock.Now=f.Clock.Now.AddSeconds(1);
+            var retry=await qm.PostAsJsonAsync(url,Body(false,rows,2));
+            var ticket=(await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("preview").GetString();
+            var stray=Path.Combine(dir.FullName,"versions.json.days","0000000003.json");
+            await File.WriteAllTextAsync(stray,"preserve");
+            await Reject(Body(true,rows,2,preview:ticket),"recovery",HttpStatusCode.Conflict);
+            Assert.Equal("preserve",await File.ReadAllTextAsync(stray));
+            Assert.Equal(2,(await qm.GetFromJsonAsync<JsonElement>(get)).GetProperty("version").GetInt32());
         }
         finally { dir.Delete(true); }
     }

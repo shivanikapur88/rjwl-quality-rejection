@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R121
+
+See [the review controls](R121_REVIEW.md) for continuous Excel tables, journal migration and release verification.
+
 ## Round R120
 
 Read the [R120 review controls](R120_REVIEW.md) and [recovery instructions](INSTALL.md). This round covers daily allocation review, history recovery, reporting, printing and bilingual practice checks. The plant decisions are still open. Keep the register off in the release.
@@ -1705,7 +1709,7 @@ The operator kit includes twelve numbered screens and a bookmarked PDF. The prac
 
 ## Round R86 · operator navigation and problem reports
 
-The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. the plant reviewer can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
+The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. The plant reviewer can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
 
 The report flow demonstrates a handoff on the same tablet. A local report does not contact a manager, change any figure, settle an outbox entry or release a hold. Operators must still show problems to the Quality Manager. No release or plant trial is authorised.
 

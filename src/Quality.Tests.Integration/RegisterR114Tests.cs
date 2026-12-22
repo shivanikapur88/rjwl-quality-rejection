@@ -11,7 +11,8 @@ public sealed partial class RegisterTests
     [Fact]
     public async Task R114_rebook_waiting_across_carry_expiry_does_not_void_or_insert()
     {
-        var d = new DateOnly(2036,9,18);
+        // Reserve both days. R112 closes the shared shop on 19 September.
+        var d = new DateOnly(2036,10,11);
         await using var f = await FloorAsync(d, "R114A", 2, true, Trial100());
         await Start(f.OpG,"GDC-CAST",d,"A",f.G1);
         var p = Prod(f.G1,40,f.Model,f.Die1) with { CastingCell = "SYN-1" };
@@ -29,7 +30,7 @@ public sealed partial class RegisterTests
             var hook = app.Services.GetRequiredService<RegisterReadHook>();
             var id = Guid.NewGuid();
             Task<Res> Send() => Rebook(op,root,1,"GDC-CAST",d.AddDays(1),"A",p,id);
-            var before = DateTimeOffset.Parse("2036-09-19T04:29:59Z");
+            var before = DateTimeOffset.Parse("2036-10-12T04:29:59Z");
             f.Clock.Now = before;
             var ran = false;
             hook.RebookBeforeLock = () => { ran=true; f.Clock.Now=before.AddSeconds(2); return Task.CompletedTask; };

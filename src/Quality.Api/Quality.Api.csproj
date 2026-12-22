@@ -13,4 +13,10 @@
     <ProjectReference Include="..\Quality.Core\Quality.Core.csproj" />
     <ProjectReference Include="..\Quality.Data\Quality.Data.csproj" />
   </ItemGroup>
+  <!-- Retain the build symbols privately, outside every publish artefact. -->
+  <Target Name="ExcludePublishedSymbols" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>

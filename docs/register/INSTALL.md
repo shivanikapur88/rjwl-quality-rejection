@@ -1,4 +1,4 @@
-# R120 release candidate | Installation and recovery
+# R121 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -10,7 +10,7 @@
 
 ## Database sequence
 
-Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R120 adds no schema changes over R112.
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R121 adds no schema changes over R112.
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -30,7 +30,7 @@ For application rollback before new writes, restore the preserved compatible API
 
 ## R116 allocation storage
 
-Read docs/register/R120_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+Read docs/register/R121_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
 
 Before upgrading an R115 rehearsal, take a complete offline backup including the old JSON. The first successful migration replaces that file with a format 2 head and creates the adjacent revision directory. Check readback before reopening the rehearsal. For rollback restore the matching application, pre-upgrade JSON and baseline to a clean private location. Do not point R115 at an R116 head. Reconcile any later publications and outstanding entries before a downgrade.
 
@@ -41,3 +41,11 @@ Before migration, stop the single writer, take a dated, access-controlled backup
 For an authorised Windows rehearsal, use a dedicated stable IIS application pool identity. Enable Load User Profile, use the same persistent content root on recycle, and verify that ASP.NET Core Data Protection persists keys in the identity's LocalAppData ASP.NET DataProtection-Keys directory with DPAPI encryption at rest. Verify storage and encryption through startup diagnostics. Do not accept an ephemeral provider. Restrict access to the service identity and authorised recovery administrators. Keep the keys outside the site. Back up the protected key ring and the identity/profile recovery material through the approved Windows backup service. Test recovery under the same identity on an isolated host. Copying DPAPI-protected files alone is insufficient.
 
 For multiple workers or hosts, provision an explicitly shared protected key ring with a stable application discriminator and certificate protection before using it. This package does not provision a farm. Never share a file journal between writers. Verify a valid unchanged preview across a recycle within its ten-minute lifetime, then verify that expired previews, another user and changed revisions are refused. If continuity fails, stop publication and restore the original profile and protected keys or obtain a new preview after reconciliation. Never export keys into the review package.
+
+## R121 interrupted migration and publication
+
+Stop the API before recovery. Preserve the cumulative file, .r115 copy, .days directory, head, logs and matching baseline as one private snapshot. If the cumulative file remains authoritative, restart on an isolated copy. Conversion resumes only when every existing revision matches the exact bytes derived from the original, and the backup matches the source. Verify the head, each affected date and the count of revisions. Never edit a conflicting part to make the check pass.
+
+If a part differs, exceeds the head, or the tablet reports a stopped publication, suspend publishing. Check the service log and the last confirmed publication. Restore a complete known-good snapshot with the DBA if needed. Confirm the day and version on the tablet and generate a new preview. Never retry an unanswered write blindly. Retired cell names in the restricted service log need a dated reference check.
+
+Publish into a new empty directory. Retain build symbols separately for authorised diagnostics. Reject a release containing any PDB or any file outside the verified manifest.

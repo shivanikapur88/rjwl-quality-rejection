@@ -76,7 +76,17 @@ public sealed class AllocationJournal : IDisposable
                         throw new InvalidDataException("Allocation migration backup differs. Preserve both files before retrying.");
                 }
                 Directory.CreateDirectory(path+".days");
-                foreach (var r in history) Persist(Part(r.Version),r);
+                // A previous conversion may have flushed some parts before replacing the head.
+                // Trust only the exact bytes derived from the verified cumulative journal.
+                foreach (var existing in Directory.EnumerateFiles(path+".days","*.json"))
+                {
+                    if (!int.TryParse(Path.GetFileNameWithoutExtension(existing),out var i) ||
+                        i < 0 || i >= history.Length || existing != Part(i) ||
+                        !File.ReadAllBytes(existing).SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(history[i])))
+                        throw new InvalidDataException($"Allocation migration conflict at {Path.GetFileName(existing)}. Preserve the journal, .r115 and .days for reconciliation.");
+                }
+                foreach (var r in history)
+                    if (!File.Exists(Part(r.Version))) Persist(Part(r.Version),r);
                 Persist(path,new Head(2,Current.Version));
             }
         }
@@ -131,8 +141,10 @@ public sealed class AllocationJournal : IDisposable
                 rows.Distinct().Count()!=rows.Length || !ValidRestore(restore,day,expected,rows)) return null;
             var next = new AllocationRevision(old.Version+1,utc,actor,day,reason.Trim(),restore,rows.ToArray());
             AllocationRevision[] written = [..history,next];
-            if (File.Exists(Part(next.Version)))
-                throw new InvalidDataException($"Reconcile allocation revision {next.Version} before publishing.");
+            if (Directory.EnumerateFiles(path+".days","*.json").Any(file =>
+                !int.TryParse(Path.GetFileNameWithoutExtension(file),out var index) ||
+                index < 0 || index > old.Version || file != Part(index)))
+                throw new InvalidDataException($"Reconcile the allocation journal before publishing revision {next.Version}.");
             Persist(Part(next.Version),next);
             Persist(path,new Head(2,next.Version));
             history = written;

@@ -7,7 +7,7 @@ subprocess.run(["node", str(Path(__file__).with_name("r111-hindi.cjs")), "report
 for test in ['r118_daily_test.py','r104_masters_test.py']:
  subprocess.run([sys.executable,str(Path(__file__).with_name(test))],check=True)
 subprocess.run(['node',str(Path(__file__).with_name('r111-output.cjs'))],check=True)
-with ZipFile('Register-R120-Browser-Kit.zip') as z:
+with ZipFile('Register-R121-Browser-Kit.zip') as z:
  assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  with tempfile.TemporaryDirectory() as temp:
@@ -31,7 +31,7 @@ with ZipFile('Register-R120-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  for tab in ['Read me','Shift reconciliation']:
-  assert w[tab]['A1'].value.startswith('R120 '), tab
+  assert w[tab]['A1'].value.startswith('R121 '), tab
  assert w['Rej. Trends (day)']['G2'].value==196
  assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
@@ -51,32 +51,37 @@ with ZipFile('Register-R120-Browser-Kit.zip') as z:
  print('PASS 40 files, 33 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Register-R120-Browser-Kit.zip') as z:
+with ZipFile('Register-R121-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
- assert len(w.sheetnames)==18
+ assert w.sheetnames[:18]==[t['name'] for t in data['tables']]
+ extras=iter(w.worksheets[18:])
+ def check_table(sh,table):
+  assert sh.column_dimensions['A'].width==32
+  assert sh.print_title_rows in ('$1:$6','1:6'),sh.title
+  assert not sh.row_breaks.brk
+  assert 'Baseline provisional' not in str(sh['A4'].value)
+  assert table['name'] in sh['A1'].value
+  for i,row in enumerate([table['columns']]+table['rows'],6):
+   assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i)
+  if table['rows']:
+   assert sh.auto_filter.ref and sh.auto_filter.ref.endswith(str(6+len(table['rows'])))
+  else: assert sh['A7'].value=='No matching entries'
+  return 9+len(table['rows'])
  for t in data['tables']:
   sh=w[t['name']]
-  assert sh.column_dimensions['A'].width==32
-  for i,row in enumerate([t['columns']]+t['rows'],6):
-   assert [c.value for c in sh[i]][:len(row)]==row
-  if t['rows']:
-   assert sh.auto_filter.ref and sh.auto_filter.ref.endswith(str(6+len(t['rows'])))
-  line=9+len(t['rows'])
-  assert sh.print_title_rows in ('$1:$3','$1:$6','1:3','1:6'), sh.title
-  assert 'Baseline provisional' not in str(sh['A4'].value)
-  breaks=[b.id for b in sh.row_breaks.brk]
+  line=check_table(sh,t)
   for part in t['breakdown']:
-   # Each continuation has its own title and column labels. Check all data
-   # against the original browser rows in sequence, including duplicates.
-   for offset in range(0,max(1,len(part['rows'])),8):
-    assert breaks.pop(0)==line-1,(sh.title,line)
-    assert sh.cell(line,1).value==part['name'],(sh.title,line,part['name'])
-    rows=part['rows'][offset:offset+8]
-    for i,row in enumerate([part['columns']]+rows,line+1):
-     assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i,row)
-    if not rows: assert sh.cell(line+2,1).value=='No matching entries'
-    line+=3+max(1,len(rows))
-  assert not breaks
+   if line>sh.max_row:
+    sh=next(extras)
+    line=check_table(sh,part)
+    continue
+   assert sh.page_setup.fitToHeight==1 and sh.cell(line,1).value==part['name'],(sh.title,line)
+   for i,row in enumerate([part['columns']]+part['rows'],line+1):
+    assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i)
+   if not part['rows']:assert sh.cell(line+2,1).value=='No matching entries'
+   line+=3+max(1,len(part['rows']))
+  assert line>sh.max_row
+ assert next(extras,None) is None
  assert len(w['Machine defect heatmap'].conditional_formatting)>=3
  assert [c.value for c in w['DPR reconciliation'][7]][1:7]==[6,6,200,196,4,'Matched']
  assert [c.value for c in w['Executive summary'][7]][1:5]==[200,4,6,3.06]
@@ -85,10 +90,10 @@ with ZipFile('Register-R120-Browser-Kit.zip') as z:
     'GDC':(1,50,None,2),'MC':(6,196,4,3.06),'PO':(1,50,None,2),
     # R112 (plant reply C6): PT and FI over MC actual production excluding setting, with the setting deducted shown
     'PT':(1,196,4,0.51),'FI':(1,196,4,0.51)}
- assert any(row[:7]==(200,10,4,196,6,190,3.06) for row in w['Executive summary'].values)
+ assert any(row[:7]==(200,10,4,196,6,190,3.06) for tab in w for row in tab.values)
  assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Register-R120-Browser-Kit.zip') as z:
+with ZipFile('Register-R121-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)
@@ -98,7 +103,7 @@ with ZipFile('Register-R120-Browser-Kit.zip') as z:
  for t in data['tables']:assert t['name'] in s,t['name']
  for stage in ['PT','FI','PO','GDC','MC']:
   assert stage+' |' in s,stage
-  assert any(str(r[0].value).startswith(stage+' |') for r in w['Machine and cavity'])
+  assert sum(stage+' | Approved counts' in str(r[0].value) for sh in w for r in sh)==1,stage
  assert all(sh.freeze_panes=='A7' and sh['A1'].font.bold and not sh.sheet_view.showGridLines for sh in w)
  assert w.active['E7'].number_format=='0.00"%"'
  assert len(z.namelist())==len(set(z.namelist()))

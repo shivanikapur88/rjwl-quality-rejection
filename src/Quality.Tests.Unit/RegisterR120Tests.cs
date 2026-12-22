@@ -31,7 +31,7 @@ public class RegisterR120Tests
         using var zip=new ZipArchive(new MemoryStream(report.Workbook()));
         using var xml=zip.GetEntry("xl/workbook.xml")!.Open();
         var doc=XDocument.Load(xml);
-        Assert.Equal(report.Tables.Count,doc.Descendants().Count(x=>x.Name.LocalName=="definedName" &&
+        Assert.Equal(doc.Descendants().Count(x=>x.Name.LocalName=="sheet"),doc.Descendants().Count(x=>x.Name.LocalName=="definedName" &&
             x.Attribute("name")?.Value=="_xlnm.Print_Titles"));
     }
 }

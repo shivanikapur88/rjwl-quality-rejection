@@ -47,6 +47,7 @@ const I18N = (() => {
     'Check cell coverage, machines and model–cavity pairs.':'सेल, मशीन और मॉडल–कैविटी के जोड़े जाँचें।',
     'Remove duplicate assignments.':'दोहराए गए आवंटन हटाएँ।',
     'No assignments changed. Nothing to publish.':'आवंटन नहीं बदले। प्रकाशित करने के लिए कुछ नहीं है।',
+    'Publication stopped. Ask the administrator to check the allocation history before retrying.':'प्रकाशन रुक गया। फिर से प्रयास करने से पहले व्यवस्थापक से आवंटन का इतिहास जाँचने के लिए कहें।',
     'Preview expired or changed. Preview again.':'पूर्वावलोकन बदल गया या समय समाप्त हुआ। फिर पूर्वावलोकन करें।',
     'The allocation changed. Reload the history.':'आवंटन बदल गया। इतिहास फिर लोड करें।',
     'Check roster coverage and preview again.':'रोस्टर जाँचें और फिर पूर्वावलोकन करें।',

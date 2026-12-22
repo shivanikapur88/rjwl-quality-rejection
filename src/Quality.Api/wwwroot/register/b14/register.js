@@ -4991,6 +4991,7 @@
             case 'allocation_duplicate': return tr('Remove duplicate assignments.');
             case 'allocation_unchanged': return tr('No assignments changed. Nothing to publish.');
             case 'allocation_preview': return tr('Preview expired or changed. Preview again.');
+            case 'allocation_recovery': return tr('Publication stopped. Ask the administrator to check the allocation history before retrying.');
             case 'allocation_stale': return tr('The allocation changed. Reload the history.');
             case 'allocation_coverage': return tr('Check roster coverage and preview again.');
             case 'allocation_restore': return tr('Choose a non-empty earlier list for this day.');
