@@ -58,7 +58,12 @@ public static class AnalysisCalculator
         // as in the day resolution; a date is comparable only inside the span of every sheet the rejects come from.
         var defectRows = b.StageDefects.Where(x => x.DefectClass != DefectClasses.WarmUp && x.DefectClass != DefectClasses.MachineSetting).ToList();
         var spans = defectRows.GroupBy(x => (x.Stage, x.DefectClass)).ToDictionary(g => g.Key, g => (Lo: g.Min(x => x.Date), Hi: g.Max(x => x.Date)));
-        bool CoveredBy(IEnumerable<(string Stage, string Class)> keys, DateOnly d) { var any = false; foreach (var k in keys) { any = true; if (!spans.TryGetValue(k, out var sp) || d < sp.Lo || d > sp.Hi) return false; } return any; }
+        // R123: a month published from the register says for every day which figures are recorded, a zero included. Its days are covered by
+        // those figures, not by the first and last reject: one PT reject in a month is a rate over the month, not over one day.
+        var recorded = RegisterDays(b);
+        bool Covers1((string Stage, string Class) k, DateOnly d) => recorded is null ? spans.TryGetValue(k, out var sp) && d >= sp.Lo && d <= sp.Hi
+            : recorded.TryGetValue(d, out var day) && Recorded(day, k.Stage, k.Class) is not null;
+        bool CoveredBy(IEnumerable<(string Stage, string Class)> keys, DateOnly d) { var any = false; foreach (var k in keys) { any = true; if (!Covers1(k, d)) return false; } return any; }
         HashSet<DateOnly> Dates(string? m, string basis, Func<DateOnly, bool> covered) => m is null ? [] : vols.Where(v => v.Basis == basis && Same(v.Model, m) && covered(v.Date)).Select(v => v.Date).ToHashSet();
         long VolOn(string m, string basis, HashSet<DateOnly> dates) => vols.Where(v => v.Basis == basis && Same(v.Model, m) && dates.Contains(v.Date)).Sum(v => (long)v.Quantity);
         var keysInView = spans.Keys.Where(k => stage is null || k.Stage == stage).ToList();
@@ -449,6 +454,21 @@ public static class AnalysisCalculator
     public static readonly Func<StageDefectRow, bool> SettingRows = x => x.DefectClass == DefectClasses.MachineSetting;
     public static readonly Func<StageDefectRow, bool> MrRows = x => x.DefectClass == DefectClasses.MachiningDefect;
     public static Func<StageDefectRow, bool> CramRows(string stage) => x => x.Stage == stage && x.DefectClass == DefectClasses.Cram;
+
+    /// <summary>R123. The days of a dataset published from the register, by date; null for uploaded workbooks (their sheets list only rejects).</summary>
+    private static Dictionary<DateOnly, RegisterDay>? RegisterDays(AnalysisBundle b) =>
+        b.Register.Count > 0 && b.Register.All(r => r.Sheet == Register.RegisterAnalysis.RegisterSheet) && b.StageDefects.All(r => r.Sheet == Register.RegisterAnalysis.Stage)
+            ? b.Register.ToDictionary(r => r.Date) : null;
+
+    private static int? Recorded(RegisterDay r, string stage, string cls) => (stage, cls) switch
+    {
+        (AnalysisStages.Gdc, DefectClasses.CastingDefect) => r.CastingDefects,
+        (AnalysisStages.Machining, DefectClasses.MachiningDefect) => r.MrRegister,
+        (AnalysisStages.Machining, DefectClasses.Cram) => r.CramMachining,
+        (AnalysisStages.Pt, DefectClasses.Cram) => r.CramPt,
+        (AnalysisStages.Final, DefectClasses.Cram) => r.CramFinal,
+        _ => null,
+    };
 
     /// <summary>A stage-sheet figure for a date: its rows that day, 0 on a covered date with no rows, unknown outside the sheet's span.</summary>
     public static int? SheetFigure(AnalysisBundle b, DateOnly d, Func<StageDefectRow, bool> kind)

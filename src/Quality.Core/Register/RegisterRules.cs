@@ -396,6 +396,8 @@ public static class RegisterMasterRules
             if (die is null) e.Add("This die (cavity) is not one of the model's.");
             else if (!die.IsActive) e.Add("This die (cavity) is retired.");
         }
+        // R123: only a reject may have an unreadable cavity. A casting count always names its die.
+        else if (needDie && kind == RegisterKinds.Production) e.Add(DieNeeded);
         else if (needDie && p.CavityUnreadable != true) e.Add(hold && p.Category is RejectCategory.MR or RejectCategory.CRAM ? DieNeeded : DieOrUnreadable);
         return e;
     }

@@ -35,6 +35,9 @@ eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEA
 # B14 (Astra H2): the service worker must hold the content hashes of the files it will be checked against
 node "$ROOT/tools/register/bundle.js" --check
 node "$ROOT/tools/register/e2e/b14_recovery.js"
+# R123: the recovery server serves the register only, so these two files run on their own for their dashboard checks
+node "$ROOT/tools/register/e2e/r62_workflow.js"
+node "$ROOT/tools/register/e2e/r63_workflow.js"
 node "$ROOT/tools/register/practice/r111-peer.cjs" http://127.0.0.1:5091
 node "$ROOT/tools/register/practice/r114-expiry.cjs"
 node "$ROOT/tools/register/practice/r115-allocation.cjs" http://127.0.0.1:5091
@@ -117,7 +120,7 @@ if [ "$profile" = legacy ]; then
     node tools/register/practice/fixture.cjs http://127.0.0.1:5091 "$kit"
     python3 tools/register/practice/build.py "$kit" --catalogue-test
     node tools/register/practice/r97-catalogue.cjs "$kit/catalogue-test.html"
-    for check in r97-connected r98-connected r98-recovery r99-connected r106-history; do
+    for check in r97-connected r98-connected r98-recovery r99-connected r106-history r100-lost-start; do
       node "tools/register/practice/$check.cjs" http://127.0.0.1:5091
     done
   )

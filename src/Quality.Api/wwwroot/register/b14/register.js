@@ -551,6 +551,7 @@
     S.aborts = new Set();
     Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, entriesAt: null, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null,
       notSaved: [], notSavedDone: new Set() });   // Astra R82 (fourteenth review) L2: the previous person's failed-entry warnings leave memory too
+    sweeping = null;   // R123: the next sign-in starts its own check of pending rebooks
     clearTimeout(retryTimer); backoff = 5000;
   }
 
@@ -677,9 +678,18 @@
     $('app').hidden = false;
     S.durable = await Outbox.durable();
     try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { }
-    const [cat, models] = await Promise.all([call('/api/register/catalogue').catch(() => ({})), call('/api/register/models').catch(() => [])]);
+    let [cat, models] = await Promise.all([call('/api/register/catalogue').catch(() => null), call('/api/register/models').catch(() => null)]);
     if (!here()) return;
-    S.catalogue = cat || {}; S.models = models || [];
+    // R123: a list that could not be read keeps this person's last good one (in memory, or kept on the tablet for offline use); an
+    // empty list never replaces it
+    if (!cat || !models) {
+      const same = S.mastersOf === S.session.userId;
+      const kept = !same && S.ctx.registerRole === 'Operator' ? await Outbox.getContext(owner()).catch(() => null) : null;
+      if (!here()) return;
+      const last = same ? S : kept?.value?.ctx?.userId === S.session.userId ? kept.value : {};
+      cat = cat || last.catalogue; models = models || last.models;
+    }
+    S.catalogue = cat || {}; S.models = models || []; S.mastersOf = S.session.userId;
     if (S.ctx.registerRole === 'Operator') {
       await keepContext();
       if (!here()) return;
@@ -1478,8 +1488,9 @@
   }
   function sweepInBackground(sess) {
     if (sweeping) return sweeping;
-    sweeping = sweepRebooks(sess).catch(() => { }).finally(() => {
-      sweeping = null;
+    // R123: each sign-in runs its own check. An earlier one that ends late does not clear a newer one.
+    const mine = sweeping = sweepRebooks(sess).catch(() => { }).finally(() => {
+      if (sweeping === mine) sweeping = null;
       if (S.session !== sess) return;
       // the "Pending rebooks" card on screen is redrawn with what the server said; nothing else on the screen changes
       const sec = document.getElementById('pendRbTitle') && document.getElementById('pendRbTitle').closest('section');
@@ -1492,6 +1503,7 @@
     await rbMigrate(uid);
     for (const [id, rec] of rbList(uid).slice(0, 25)) {
       const res = await lookupRebook(id, rec, sess);
+      if (S.session !== sess) return;   // R123: the person changed, so nothing more is asked or shown for the earlier one
       const kind = res.kind || rec.kind;
       if (res.state === 'stale') { (S.rbState || (S.rbState = {}))[id] = { state: 'stale-kept', text: rebookOutcome(res, rec, kind) }; continue; }   // shown with both quantities until started again
       const done = await settleRebook(uid, id, rec, res);
@@ -1674,7 +1686,7 @@
         el('p', {}, raw(fmtShortAt(r.at) + ' · ' + fmtTime(r.at))),
         el('p', { class: 'chip ' + (r.done ? 'ok' : 'warn'), text: r.done ? 'Resolved' : 'Open problem' }));
       if (manage && !r.done) box.append(tool('Mark resolved', async () => {
-        if (!await ask({ title: 'Resolve this problem?', body: [el('p', { text: issues[r.issue] }), el('p', { text: 'This changes the report only. The booking remains unchanged.' })], okText: 'Mark resolved' })) return;
+        if (!await ask({ title: 'Resolve this problem?', body: [el('p', { text: issues[r.issue] }), el('p', { text: 'This changes the report only. The booking remains unchanged.' })], okText: 'Mark resolved' })) { if (visit === S.visit) problemList(true); return; }
         if (visit !== S.visit || !reviewAllowed(r.shop)) return;
         try {
           const key = prefix + r.id;
@@ -3144,7 +3156,8 @@
   async function lookupRebook(origId, rec, sess) {
     const uid = sess.userId;
     let a;
-    try { a = await call(`/api/register/submissions/${origId}`); }
+    // R123: bound to its own sign-in and settled when the person changes, so a waiting check never stops the next person's check
+    try { a = await call(`/api/register/submissions/${origId}`, { session: sess, settle: true }); }
     catch (x) { return { state: 'unknown', why: x.status === 404 ? 'hidden' : 'failed' }; }
     const orig = a && a.submission;
     if (!orig || orig.submissionId !== origId || orig.createdBy !== uid || (rec.kind && orig.kind !== rec.kind) || !Number.isInteger(orig.currentVersion)) return { state: 'unknown', why: 'mismatch' };
@@ -3154,7 +3167,7 @@
     const linked = orig.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === orig.createdBy ? last.duplicateOf : null;
     if (linked && linked === rec.id) {
       if (knownVersion(rec) && Number.isInteger(last.versionNo) && last.versionNo !== rec.expectedVersion) return { state: 'unknown', why: 'mismatch' };
-      let b; try { b = await call(`/api/register/submissions/${rec.id}`); } catch { return { state: 'unknown', why: 'failed' }; }
+      let b; try { b = await call(`/api/register/submissions/${rec.id}`, { session: sess, settle: true }); } catch { return { state: 'unknown', why: 'failed' }; }
       const r = b && b.submission;
       if (!r || r.submissionId !== rec.id || r.createdBy !== uid || r.kind !== kind) return { state: 'unknown', why: 'mismatch' };
       return { state: 'booked', r, kind, differs: !rebookReceiptOk(r, rec, uid, kind) };
@@ -3214,6 +3227,7 @@
     const sess = S.session, uid = rbUid(), rec = rebookPending(origId); if (!sess || !rec) return;
     const v0 = S.visit, scr = $('app').firstElementChild, here = () => S.session === sess && S.visit === v0 && $('app').firstElementChild === scr;
     const res = await lookupRebook(origId, rec, sess);
+    if (S.session !== sess) return;
     const done = await settleRebook(uid, origId, rec, res);
     if (S.session !== sess || S.visit !== v0) return;
     const kind = res.kind || rec.kind, msg = rebookOutcome(res, rec, kind);
@@ -4132,7 +4146,7 @@
           const t = opts.amend.target;
           await call('/api/register/submissions', { method: 'POST', body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
           toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
-          go('posted');
+          if (live()) go('posted');   // R123: a form left while the request ran does not move the person to another screen
         } else if (opts.rebook) {
           const rb = opts.rebook;
           await sendRebook(rb.s, { id: rb.id, expectedVersion: rb.expectedVersion, body: { stationCode: station.code, productionDate: k.date, shiftCode: k.shift, payload, note: (v._note || '').trim() || null }, at: new Date().toISOString() },
@@ -4639,6 +4653,8 @@
     if (!live()) return;
     if (!S.ctx.openShift) { renderStart(); return; }
     const k = shiftKey(); const station = stationOf(k.station);
+    // R123: the station was taken from this person while the shift was open: said, with the start screen, as after a new sign-in
+    if (!station) { toast('You are not assigned to this station.'); await operatorHome(); return; }
     const stations = S.ctx.stations;
     let left; try { left = (await Outbox.forOwner(owner0)).filter(o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations)); } catch { left = null; }
     if (!live()) return;
@@ -5119,10 +5135,11 @@
     const q = S.q, os = S.ctx.openShift;
     if (os && os.shopId === q.shopId && os.productionDate === q.date && os.shiftCode === q.shift) return el('p', { class: 'muted', text: T('You are on shift here since {0}.', fmtTime(os.startedAt)) });
     return el('div', { class: 'row', style: 'margin-top:.6rem' }, el('span', { class: 'muted', text: 'Record that you are on this shift:' }),
-      el('button', { type: 'button', class: 'btn', text: 'Start my shift', onclick: async () => {
-        try { await call('/api/register/shift/start', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, app: APP_N } }); applyContext(await call('/api/register/context?date=' + q.date)); toast('Shift started.'); go(S.view); }
+      el('button', { type: 'button', class: 'btn', text: 'Start my shift', onclick: oneTap(async () => {
+        const view = S.view;
+        try { await call('/api/register/shift/start', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, app: APP_N } }); applyContext(await call('/api/register/context?date=' + q.date)); toast('Shift started.'); if (S.view === view) go(view); }
         catch (e) { toast(e.message); }
-      } }));
+      }) }));
   }
 
   const WANT = { review: ['Submitted'], returned: ['Returned'], posted: ['Approved', 'Voided'], handover: [] };
@@ -6649,13 +6666,13 @@
     const decideOne = decision => reviewDecide(e, decision, g);
     if (e.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another reviewer decides on it.' }));
     else if (e.status === 'Submitted') row.append(
-      el('button', { type: 'button', class: 'btn ok', text: 'Correct Entry', disabled: !known, onclick: () => decideOne('Verify') }),
-      el('button', { type: 'button', class: 'btn danger', text: 'Wrong Entry', disabled: !canReturn, onclick: () => decideOne('Return') }));
+      el('button', { type: 'button', class: 'btn ok', text: 'Correct Entry', disabled: !known, onclick: oneTap(() => decideOne('Verify')) }),
+      el('button', { type: 'button', class: 'btn danger', text: 'Wrong Entry', disabled: !canReturn, onclick: oneTap(() => decideOne('Return')) }));
     else if (e.status === 'Verified' && isPlantQm()) {
       if (e.verifiedBy === me) li.append(el('p', { class: 'note', text: 'You verified this booking, so another approver signs it.' }));
       else row.append(
-        el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => decideOne('Approve') }),
-        el('button', { type: 'button', class: 'btn', text: 'Return', disabled: !canReturn, onclick: () => decideOne('Return') }));
+        el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: oneTap(() => decideOne('Approve')) }),
+        el('button', { type: 'button', class: 'btn', text: 'Return', disabled: !canReturn, onclick: oneTap(() => decideOne('Return')) }));
     } else if (e.status === 'Verified') li.append(el('p', { class: 'note', text: 'Verified: the HOD approves it.' }));
     if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
       el('button', { type: 'button', class: 'btn', text: 'Rework PASS', disabled: !known, onclick: () => decideOne('ReworkPass') }),
@@ -7807,7 +7824,7 @@
     } catch (x) {
       toast(x.message);
     }
-    go('review');
+    if (S.view === 'review') go('review');
   }
 
   /** R55: amendments and reversals skip verification; the plant QM sees them under the summary, as before.
@@ -8177,7 +8194,7 @@
     if (await groupFirst()) return;
     try {
       await call(`/api/register/submissions/${s.submissionId}/decision`, { method: 'POST', body: { version: s.currentVersion, decision, note: (values.note || '').trim() || null, duplicateOf: values.dup || null } });
-      toast(decision === 'Approve' ? 'Approved and signed.' : decision === 'Return' ? 'Returned to the operator.' : 'Voided as duplicate.');
+      toast(decision === 'Approve' ? 'Approved and signed.' : decision === 'Return' ? (s.amendsSubmissionId ? 'Returned to the Quality Manager who raised it.' : 'Returned to the operator.') : 'Voided as duplicate.');
     } catch (e) { toast(e.code === 'decided_meanwhile' || e.code === 'already_decided' || e.code === 'stale_version' ? T('{0} The list is refreshed.', tr(e.message)) : e.message); }
     go(S.view);
   }
@@ -8240,7 +8257,7 @@
             validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
           if (!v) return;
           try { await call('/api/register/shifts/handover/confirm', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, attendanceId: ph.attendanceId, reason: v.reason.trim() } }); toast('Handover confirmed.'); } catch (e) { toast(e.message); }
-          go('handover');
+          if (S.view === 'handover') go('handover');   // R123: a late answer never leaves the screen the person moved to
         } }))))));
     if (h.status === 'Not worked') card.append(el('p', { class: 'note', text: T('Recorded as not worked: {0}', h.note || '–') }));
     const row = el('div', { class: 'row', style: 'margin-top:1rem' });
@@ -8251,18 +8268,18 @@
         validate: x => (x.note || '').trim() ? null : 'Say why the shift was not worked.' });
       if (!v) return;
       try { await call('/api/register/shifts/not-worked', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, note: v.note.trim() } }); toast('Recorded as not worked.'); } catch (e) { toast(e.message); }
-      go('handover');
+      if (S.view === 'handover') go('handover');
     }) }));
     if (h.status !== 'Closed' && h.status !== 'Not worked' && !quiet) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: oneTap(async () => {
       try { const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, app: APP_N } }); toast(r.status === 'Closed' ? 'Shift closed.' : T('Not closed: {0}. Clear the exceptions first.', tr(r.status))); } catch (e) { toast(e.message); }
-      go('handover');
+      if (S.view === 'handover') go('handover');
     }) }));
     if ((h.status === 'Closed' || h.status === 'Not worked') && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: oneTap(async () => {
       const id = nid('r');
       const v = await ask({ title: 'Reopen this closed shift?', okText: 'Reopen', okClass: 'danger', body: [el('label', { for: id, text: 'Reason (required)' }), el('textarea', { id, name: 'reason', maxLength: 500 })], validate: x => (x.reason || '').trim() ? null : 'Give the reason.' });
       if (!v) return;
       try { await call('/api/register/shifts/reopen', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, reason: v.reason.trim() } }); toast('Shift reopened.'); } catch (e) { toast(e.message); }
-      go('handover');
+      if (S.view === 'handover') go('handover');
     }) }));
     if (['QualityManager', 'PlantQualityManager'].includes(S.ctx.registerRole)) {
       const id = nid('alt'), loginId = nid('altLogin');
@@ -8272,12 +8289,12 @@
       const loginLabel = el('label', { for: loginId, text: 'Supervisor username or employee ID' });
       const choose = () => { login.hidden = loginLabel.hidden = !!sel.value; };
       sel.addEventListener('change', choose); choose();
-      row.append(el('label', { for: id, text: 'Hand this shift to', style: 'margin:0' }), sel, loginLabel, login, el('button', { type: 'button', class: 'btn', text: 'Hand over', onclick: async () => {
+      row.append(el('label', { for: id, text: 'Hand this shift to', style: 'margin:0' }), sel, loginLabel, login, el('button', { type: 'button', class: 'btn', text: 'Hand over', onclick: oneTap(async () => {
         const alternate = sel.value ? { userId: Number(sel.value) } : { alternateLogin: login.value.trim() };
         if (!sel.value && !alternate.alternateLogin) { login.focus(); return; }
         const label = sel.value ? sel.selectedOptions[0].textContent : alternate.alternateLogin;
         try { await call('/api/register/shifts/cover', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, ...alternate } }); toast(T('{0} now covers this shift.', label)); } catch (e) { toast(e.message); }
-      } }));
+      }) }));
     }
     card.append(row);
     body.append(card);
@@ -8791,7 +8808,8 @@
           const { r, body: b } = await sessionFetch('/api/register/reconcile', { method: 'POST', headers: { Accept: 'application/json' }, body: fd });
           if (!r.ok) throw new Error(problem({ status: r.status, body: b }));
           out.replaceChildren(el('h3', { class: 'wrap' }, raw(f.name), ' · ', b.month), reconSummaryView(b.summary));
-          await drawRuns();
+          // R123: the run is recorded, so a failure of the list of earlier runs does not replace its result
+          try { await drawRuns(); } catch (e) { if (!e.stale) toast(e.message); }
         } catch (e) { if (!e.stale) out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
         finally { btn.disabled = false; }
       } });

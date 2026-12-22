@@ -234,12 +234,7 @@ public sealed partial class RegisterTests
                 foreach (var m in h.Body.GetProperty("machines").EnumerateArray().Where(m => m.GetProperty("state").GetString() == MachineShiftState.CountMissing))
                     await Punch(op, station, d, "A", RegisterKinds.Production, Prod(m.GetProperty("machineId").GetInt32(), 0));
                 foreach (var (status, who, decision) in new[] { ("Submitted", si, Decisions.Verify), ("Verified", fl.Pqm, Decisions.Approve) })
-                    foreach (var v in (await Get(who, $"/api/register/submissions?shopId={shop}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift=A&status={status}")).Body.EnumerateArray())
-                    {
-                        var sub = v.GetProperty("submission");
-                        var res = await Decide(who, sub.GetProperty("submissionId").GetGuid(), sub.GetProperty("currentVersion").GetInt32(), decision);
-                        Assert.True(res.Status == HttpStatusCode.OK, res.ToString());
-                    }
+                    await DecideAllAsync(who, shop, d, "A", status, decision);
                 var close = await Close(op, shop, d, "A");
                 Assert.True(close.Status == HttpStatusCode.OK, close.ToString());
                 var closed = await Close(si, shop, d, "A");

@@ -1,5 +1,13 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R123
+
+Read the [R123 review guide](R123_REVIEW.md). This round corrects the unresolved-binding diagnostic under snapshot isolation, states the shop or stages on each sheet of the management report, corrects the tablet and report faults found by two independent checks, and makes the older test helpers read complete queues. No plant rule changes.
+
+## Round R122
+
+Read the [R122 review guide](R122_REVIEW.md) for the journal, report and test-isolation corrections.
+
 ## Round R121
 
 See [the review controls](R121_REVIEW.md) for continuous Excel tables, journal migration and release verification.
@@ -822,7 +830,7 @@ Astra found R65 fit for an isolated synthetic rehearsal and one supervised synth
 | L9 exported production total | Both R65 approval-order scenarios now close the shop-shift and export the month's DPR; the exported GDC production for the day is asserted as 42 (not 84 and not 0), which is the denominator of the rejection rate on that row | `R65_H1_…` (both), `R66_…` helper `ExportedGdcProductionAsync` |
 
 **Upgrade (R66):**
-1. Run `db/26` after `db/25`, then `db/15` (grants). It adds the trigger `qa.TR_RegisterDecisions_EffectiveBinding`. It stops with 50260 (db/25 not run) before changing anything and checks its own result (50262). A rerun changes nothing. It prints how many stored results break the rule; those are not changed and read as "Binding unknown" for the HOD to reconcile (query in the script header). Readiness reports it until it has run.
+1. Run `db/26` after `db/25`, then `db/15` (grants). It adds the trigger `qa.TR_RegisterDecisions_EffectiveBinding`. It stops with 50260 (db/25 not run) before changing anything and checks its own result (50262). A rerun before `db/27` changes nothing. After `db/27`, a rerun puts back this script's trigger, so run `db/27` again. It prints how many stored results break the rule; those are not changed and read as "Binding unknown" for the HOD to reconcile (query in the script header). Readiness reports it until it has run.
 2. Reload the register on each tablet (bundle `6833a5b4a3443feb`). An older tablet may still say a rework result was recorded without checking the reply; reload before the trial.
 
 ## Round R67 (Astra's review of R66)

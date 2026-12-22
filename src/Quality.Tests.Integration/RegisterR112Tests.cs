@@ -48,6 +48,32 @@ public sealed partial class RegisterTests
         }
     }
 
+    /// <summary>R123. Decide every booking with this status in the shop-shift, however many pages the queue holds.</summary>
+    private static Task DecideAllAsync(HttpClient reviewer, int shopId, DateOnly d, string shift, string status, string decision,
+        Func<JsonElement,bool>? keep = null)
+    {
+        var left = new HashSet<Guid>();   // bookings that this helper leaves for another reviewer
+        async Task<(Guid,int)[]> Page()
+        {
+            var url = $"/api/register/submissions?shopId={shopId}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}";
+            while (true)
+            {
+                var list = await Get(reviewer, url + $"&skip={left.Count}");
+                Assert.True(list.Status == HttpStatusCode.OK, list.ToString());
+                var rows = list.Body.EnumerateArray().Select(v => v.GetProperty("submission")).ToArray();
+                var mine = rows.Where(s => keep?.Invoke(s) != false).Select(s => (s.GetProperty("submissionId").GetGuid(),
+                    s.GetProperty("currentVersion").GetInt32())).ToArray();
+                if (mine.Length > 0 || rows.Length == 0) return mine;
+                foreach (var s in rows) Assert.True(left.Add(s.GetProperty("submissionId").GetGuid()), "The review list did not advance.");
+            }
+        }
+        return DrainAsync(Page, async (id,version) =>
+        {
+            var r = await Decide(reviewer, id, version, decision);
+            Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
+        });
+    }
+
     [Theory]
     [InlineData(199)]
     [InlineData(200)]
@@ -74,17 +100,7 @@ public sealed partial class RegisterTests
         async Task Review()
         {
             foreach (var (status, who, decision) in new[] { (SubmissionStatus.Submitted, f.SupA, Decisions.Verify), (SubmissionStatus.Verified, f.Pqm, Decisions.Approve) })
-                await DrainAsync(async () =>
-                {
-                    var page=await Get(who,$"/api/register/submissions?shopId={shop}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}&limit=200");
-                    Assert.Equal(HttpStatusCode.OK,page.Status);
-                    return page.Body.EnumerateArray().Select(v=>v.GetProperty("submission"))
-                        .Select(s=>(s.GetProperty("submissionId").GetGuid(),s.GetProperty("currentVersion").GetInt32())).ToArray();
-                },async (id,version) =>
-                {
-                    var r=await Decide(who,id,version,decision);
-                    Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
-                });
+                await DecideAllAsync(who, shop, d, shift, status, decision);
         }
         await Review();
         var h = await Get(f.Pqm, $"/api/register/shifts/handover?shopId={shop}&productionDate={d:yyyy-MM-dd}&shiftCode={shift}");

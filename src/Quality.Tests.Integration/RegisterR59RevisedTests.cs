@@ -15,17 +15,8 @@ public sealed partial class RegisterTests
     /// <summary>Every entry of the day in the shop: the Section Incharge verifies what is submitted, then the HOD approves.</summary>
     private static async Task VerifyThenApproveAll(HttpClient verifier, HttpClient hod, int shopId, DateOnly d, string shift)
     {
-        foreach (var (who, status, decision) in new[] { (verifier, SubmissionStatus.Submitted, Decisions.Verify), (hod, SubmissionStatus.Verified, Decisions.Approve) })
-        {
-            var list = await Get(who, $"/api/register/submissions?shopId={shopId}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}");
-            Assert.Equal(HttpStatusCode.OK, list.Status);
-            foreach (var v in list.Body.EnumerateArray())
-            {
-                var s = v.GetProperty("submission");
-                var r = await Decide(who, s.GetProperty("submissionId").GetGuid(), s.GetProperty("currentVersion").GetInt32(), decision);
-                Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
-            }
-        }
+        await DecideAllAsync(verifier, shopId, d, shift, SubmissionStatus.Submitted, Decisions.Verify);
+        await DecideAllAsync(hod, shopId, d, shift, SubmissionStatus.Verified, Decisions.Approve);
     }
 
     [Fact]

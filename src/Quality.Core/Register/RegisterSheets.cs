@@ -299,7 +299,7 @@ public sealed class RegisterSheetsService
         }
         var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
-        report.AddHolds(holds, now, await _store.ChainsAsync(links));
+        report.AddHolds(holds, now, await _store.ChainsAsync(links), _options.ConfirmedRules);
         report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
             holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
         if (_options.ConfirmedRules)
