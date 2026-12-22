@@ -58,7 +58,7 @@ public class RegisterR121Tests
         using var zip=new ZipArchive(new MemoryStream(report.Workbook()));
         XDocument Read(string name) {using var stream=zip.GetEntry("xl/"+name+".xml")!.Open();return XDocument.Load(stream);}
         var titles=Read("workbook").Descendants().Where(e=>e.Name.LocalName=="definedName" && e.Attribute("name")?.Value=="_xlnm.Print_Titles").ToList();
-        Assert.Equal(2,titles.Count);
+        Assert.Equal(3,titles.Count);
         Assert.All(titles,t=>Assert.EndsWith("$1:$6",t.Value));
         for(int i=1;i<=2;i++)
         {

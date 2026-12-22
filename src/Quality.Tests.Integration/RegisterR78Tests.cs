@@ -173,6 +173,14 @@ public sealed partial class RegisterTests
     [Fact]
     public async Task R78_M3_a_range_of_20000_bookings_measured()
     {
+        // Keep the 20,000 bookings, machines and closure state out of the shared floor.
+        await using var large=new SqlFixture();
+        await large.InitializeAsync();
+        await new RegisterTests(large).MeasureR78Async();
+    }
+
+    private async Task MeasureR78Async()
+    {
         var D = new DateOnly(2035, 8, 10);
         await using var fl = await FloorAsync(D, "R78P", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
@@ -184,6 +192,8 @@ public sealed partial class RegisterTests
         var seed = Stopwatch.StartNew();
         await CloneBookingsAsync([rej, rw], 9_999);
         seed.Stop();
+        // Exercise the complete administrative listing under its normal SQL timeout.
+        Assert.Empty(await UnresolvedAsync(rw));
 
         var hook = fl.App.Services.GetRequiredService<RegisterReadHook>();
         var pages = 0;

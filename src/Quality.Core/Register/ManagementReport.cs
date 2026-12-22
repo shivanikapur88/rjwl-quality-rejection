@@ -32,12 +32,13 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
     private IEnumerable<(ManagementTable data,string tab,string parent)> PrintTables()
     {
         var more=new List<(ManagementTable,string,string)>();
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in Tables)
         {
             ManagementTable Copy(ManagementTable t) => new(t.Name,t.Columns,t.Rows);
             var main=Copy(source);
             var group=main;
-            int Cost(ManagementTable t) => Math.Max(1,t.Rows.Count)+
+            int Cost(ManagementTable t) => Math.Max(1,t.Rows.Sum(row=>row.OfType<string>().Select(s=>s.Length>18 || s.Contains((char)10) ? (Xlsx.TextHeight(s,30)+29)/30 : 1).DefaultIfEmpty(1).Max()))+
                 2*t.Rows.Count(r=>r.Any(c=>c is string label &&
                     (label.Contains("production",StringComparison.OrdinalIgnoreCase) || label.Contains("Check") ||
                      label.Contains("Review") || label.Contains("zero") || label.Contains("Conflicting"))));
@@ -45,10 +46,18 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             foreach(var part in source.Breakdown)
             {
                 var size=Cost(part);
+                // Reserve a readable name even for inline sections, so an unrelated
+                // section growing onto its own sheet never renumbers this one.
+                var stem="D "+string.Concat(part.Name.Select(ch=>"[]:*?/\\|".Contains(ch)?'-':ch));
+                var title=stem[..Math.Min(stem.Length,31)].TrimEnd(' ',(char)39);
+                for(int n=2;!names.Add(title);n++)
+                {
+                    var suffix=" "+n;
+                    title=stem[..Math.Min(stem.Length,31-suffix.Length)].TrimEnd()+suffix;
+                }
                 if (used+size+5>23)
                 {
                     group=Copy(part);
-                    var title=$"D{more.Count+1:00} {part.Name.Replace('|','-')}";
                     more.Add((group,title[..Math.Min(31,title.Length)].TrimEnd(),source.Name));
                     used=size;
                 }
@@ -63,12 +72,37 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         foreach(var item in more) yield return item;
     }
 
-    public byte[] Workbook() => Xlsx.Write(PrintTables().Select(item =>
+    public byte[] Workbook()
     {
+        const string indexName="Report index";
+        var index=new Xlsx.SheetBuilder(indexName) {FrozenRows=6,MeasureRows=true,IndexPage=true,ColumnWidths=[52,38,38,12]};
+        index.Merges.AddRange(["A1:D1","A2:D2","A3:D3","A4:D4","A5:D5"]);
+        index.Set(0,0,$"REPORT INDEX   /   {Month}   /   {Shift}")
+             .Set(1,0,(Synthetic?"SYNTHETIC DATA   /   ":"")+"Select a section in column A to open it.")
+             .Set(2,0,"Select a parent report in column B to return to its summary.")
+             .Set(3,0,"D tabs contain overflow tables. Each report links back here from row 2.")
+             .Set(4,0,"Row counts exclude headings. Do not add totals across reports.")
+             .Set(5,0,"Open section").Set(5,1,"Parent report").Set(5,2,"Worksheet").Set(5,3,"Rows");
+        index.HeaderRows.Add(5);
+        index.NoteRows.UnionWith([1,2,3,4]);
+        var links=new List<(ManagementTable Table,string Parent,string Tab,int Row)>();
+        var sheets=PrintTables().Select(item =>
+        {
         var (table,tab,parent)=item;
-        var sheet = new Xlsx.SheetBuilder(tab) { FrozenRows = 6, CompactPage = table.Breakdown.Count>0,
-            FilterRange = table.Rows.Count == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{table.Rows.Count+6}",
-            ColumnWidths = table.Name=="Daily reconciliation" ? [32,30,30,24,32,32,32,30,32,48] : [32,30,30,24,32,32,32] };
+        links.Add((table,parent,tab,1));
+        var widths=Enumerable.Range(0,Math.Max(7,table.Breakdown.Append(table).Max(t=>t.Columns.Length)))
+            .Select(i=>table.Breakdown.Append(table).Any(t=>t.Columns.ElementAtOrDefault(i) is "Reason" or "Remarks" or "Note") ? 62 :
+                i==0 ? 32 : i>=7 ? 24 : 30).ToArray();
+        // Excel can filter only a contiguous range. Keep the original on-screen order,
+        // and leave interleaved subtotal reports outside the sortable range.
+        static bool IsTotal(object?[] row) => row[0] is "Total" || row.Length>1 && row[1] is "Subtotal";
+        int sortable=table.Rows.TakeWhile(row=>!IsTotal(row)).Count();
+        if(table.Rows.Skip(sortable).Any(row=>!IsTotal(row))) sortable=0;
+        var sheet = new Xlsx.SheetBuilder(tab) { FrozenRows = 6, MeasureRows=true, CompactPage = table.Breakdown.Count>0,
+            FilterRange = sortable == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{sortable+6}",
+            ColumnWidths = widths };
+        sheet.Links["A2"]=(indexName,1);
+        if(tab!=parent) sheet.Links["A4"]=(parent,1);
         void Write(int row, int col, string heading, object? value)
         {
             sheet.Set(row,col,value);
@@ -93,17 +127,15 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (table.Rows.Any(row => row[i] is int or long or decimal)) sheet.RightHeaders.Add((5, i));
         sheet.NoteRows.UnionWith([1, 2, 3, 4]);
         sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {Month}    /    {Shift}")
-            .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "REVIEW COPY     /     Approved figures only. Open reviews and test decisions are separate.")
+            .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "OPEN REPORT INDEX    /    Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
-            .Set(3, 0, ConfirmedRules ? (table.Name switch
-            {
-                "Stage performance" => "All stages • MC is MR only • Check coverage",
-                "Recorded rework decisions" => "Machine Shop decisions • Casting details across all stages",
-                "Machine and cavity" => "Machine Shop • Stage breakdowns cover all stages",
-                _ => "MC • Baseline at production-day start • Check coverage before using rates • A dash means unavailable"
-            }) : "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
+            .Set(3, 0, (tab==parent ? "Scope: " : "Back to "+parent+"    /    Scope: ")+
+                string.Join(" • ",table.Breakdown.Prepend(table).Select(t=>t.Name).Where(n=>n.EndsWith(" | Approved counts"))
+                    .Select(n=>n.Split(' ')[0]).DefaultIfEmpty(tab==parent?parent:table.Name))+
+                (ConfirmedRules ? "    /    Production-day baseline. Check coverage. A dash means unavailable." :
+                    "    /    Check the production basis and coverage."))
             .Set(4, 0, parent switch {
-                "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Late receipts cover every shop. Adjustments are a subset.",
+                "Open review" when ConfirmedRules => "Pending counts by station cover all stages. Late receipts cover every shop. Adjustments are a subset.",
                 "HOLD and ageing" => "Machine Shop • Holds raised in this period. Hours stop at closure. Review changed booking links separately.",
                 "Machine defect heatmap" => "MR intensity within each machine. Review flagged rates against shift counts.",
                 "DPR reconciliation" => "Preview using approved entries for the selected shifts, including open days. Compare with the signed DPR separately.",
@@ -118,7 +150,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             });
         if (table.Rows.Count == 0) sheet.Set(6, 0, "No matching entries");
         for (var r = 0; r < table.Rows.Count; r++)
-            if (table.Rows[r][0] is "Total" || table.Rows[r].Length>1 && table.Rows[r][1] is "Subtotal") sheet.TotalRows.Add(r + 6);
+            if (IsTotal(table.Rows[r])) sheet.TotalRows.Add(r + 6);
         for (var i = 0; i < table.Columns.Length; i++) sheet.Set(5, i, table.Columns[i]);
         for (var r = 0; r < table.Rows.Count; r++)
             for (var c = 0; c < table.Columns.Length; c++) Write(r + 6, c, table.Columns[c], table.Rows[r][c]);
@@ -127,6 +159,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             sheet.BarRanges.Add($"B7:{Xlsx.ColName(table.Columns.Length-1)}{6+table.Rows.Count}");
         foreach (var detail in table.Breakdown)
         {
+            links.Add((detail,parent,tab,line+1));
             sheet.Merges.Add($"A{line+1}:G{line+1}");
             sheet.NoteRows.Add(line);
             sheet.Set(line++, 0, detail.Name);
@@ -149,7 +182,18 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             line++;
         }
         return sheet;
-    }).ToList());
+        }).ToList();
+        int row=6;
+        foreach(var link in links.OrderBy(x=>Tables.FindIndex(t=>t.Name==x.Parent)))
+        {
+            index.Set(row,0,link.Table.Name).Set(row,1,link.Parent).Set(row,2,link.Tab).Set(row,3,link.Table.Rows.Count);
+            index.Links[$"A{row+1}"]=(link.Tab,link.Row);
+            index.Links[$"B{row+1}"]=(link.Parent,1);
+            row++;
+        }
+        sheets.Add(index);
+        return Xlsx.Write(sheets);
+    }
 
     public static ManagementReport Build(string month, string shift, bool synthetic, DateTime baseline, DateTime now,
         IReadOnlyList<PostedFact> current, IReadOnlyList<PostedFact> previous, IReadOnlyList<ModelInfo> models,

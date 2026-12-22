@@ -280,14 +280,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
-if (registerOptions.Allocations is { } journalForAudit)
-    foreach (var revision in journalForAudit.History)
-    {
-        var unknown = revision.Rows.Select(r=>r.Cell).Except(registerOptions.CastingCells ?? []).ToArray();
-        if (unknown.Length>0)
-            app.Logger.LogWarning("Check allocation revision {Revision} for retired or unknown cells {Cells}. Current booking rules still apply.",
-                revision.Version, string.Join(", ",unknown));
-    }
+if (registerOptions.Allocations?.RetiredCellWarning(registerOptions.CastingCells ?? []) is string warning)
+    app.Logger.LogWarning("{AllocationWarning}", warning);
 if (registerOptions.Allocations is { } journalStore) app.Lifetime.ApplicationStopped.Register(journalStore.Dispose);
 if (knownProxies.Length > 0) app.UseForwardedHeaders();
 else

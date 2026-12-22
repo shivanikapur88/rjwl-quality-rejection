@@ -48,7 +48,7 @@ public class RegisterR116Tests
                 Assert.Equal(b,AllocationJournal.ForDay(resumed.History,second).Single());
             }
             File.Delete(Path.Combine(path+".days","0000000002.json"));
-            Assert.Throws<FileNotFoundException>(()=>new AllocationJournal(path,[],t));
+            Assert.Contains("Missing allocation revision 2",Assert.Throws<InvalidDataException>(()=>new AllocationJournal(path,[],t)).Message);
         }
         finally {dir.Delete(true);}
     }

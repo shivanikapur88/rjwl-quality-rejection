@@ -84,36 +84,48 @@ BEGIN
     -- R67 (Astra R66 M3), db/27: read-only. Every stored rework result whose binding the API reads as "Binding unknown", by the
     -- API''s rule (RegisterService.BindingOfAsync), with its reason. The HOD reconciles these against the review list.
     SET NOCOUNT ON;
-    WITH res AS (
+    -- Keep the three reads consistent. Use snapshot where enabled for a standalone
+    -- call. Under INSERT EXEC or with snapshot off, retain shared locks to the end.
+    SET XACT_ABORT ON;
+    DECLARE @OwnTransaction bit = CASE WHEN @@TRANCOUNT=0 THEN 1 ELSE 0 END;
+    IF @OwnTransaction=1 AND EXISTS(SELECT 1 FROM sys.databases WHERE database_id=DB_ID() AND snapshot_isolation_state=1)
+        SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
+    ELSE
+        SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+    IF @OwnTransaction=1 BEGIN TRANSACTION;
+    -- R122. Keep the full listing. Evaluate the recursive history once, rather
+    -- than repeating it for every ordered lookup against the same roots.
         SELECT d.Id, d.SubmissionId AS Root, d.VersionNo, d.Decision, d.DecidedBy, d.DecidedAt, d.EffectiveSubmissionId AS Eid, d.EffectiveVersion AS Ev
-        FROM qa.RegisterDecisions d JOIN qa.RegisterSubmissions r ON r.SubmissionId = d.SubmissionId
-        WHERE d.Decision IN (N''ReworkPass'', N''ReworkFail'') AND r.AmendsSubmissionId IS NULL),
+        INTO #r122Results FROM qa.RegisterDecisions d JOIN qa.RegisterSubmissions r ON r.SubmissionId = d.SubmissionId
+        WHERE d.Decision IN (N''ReworkPass'', N''ReworkFail'') AND r.AmendsSubmissionId IS NULL;
     -- R100. Only roots with a child can contribute to hist (which excludes the root itself).
     -- Keep every result in res for classification, including those with no amendment.
-    roots AS (SELECT DISTINCT r.Root FROM res r WHERE EXISTS
+    WITH roots AS (SELECT DISTINCT r.Root FROM #r122Results r WHERE EXISTS
         (SELECT 1 FROM qa.RegisterSubmissions a WHERE a.AmendsSubmissionId = r.Root)),
     down AS (
         SELECT roots.Root, roots.Root AS Sid, CAST(N''|'' + CONVERT(nchar(36), roots.Root) + N''|'' AS nvarchar(max)) AS Path FROM roots
         UNION ALL
         SELECT down.Root, c.SubmissionId, down.Path + CONVERT(nchar(36), c.SubmissionId) + N''|''
         FROM down JOIN qa.RegisterSubmissions c ON c.AmendsSubmissionId = down.Sid
-        WHERE CHARINDEX(N''|'' + CONVERT(nchar(36), c.SubmissionId) + N''|'', down.Path) = 0),
-    hist AS (SELECT DISTINCT Root, Sid FROM down WHERE Sid <> Root),
-    appr AS (
+        WHERE CHARINDEX(N''|'' + CONVERT(nchar(36), c.SubmissionId) + N''|'', down.Path) = 0)
+    SELECT DISTINCT Root, Sid INTO #r122History FROM down WHERE Sid <> Root OPTION (MAXRECURSION 0);
+    CREATE UNIQUE CLUSTERED INDEX IX_History ON #r122History(Root,Sid);
+
         SELECT hist.Root, a.SubmissionId AS Aid, a.IsReversal, ISNULL(a.ApprovedVersion, a.CurrentVersion) AS Av, a.ApprovedAt,
                (SELECT MAX(x.Id) FROM qa.RegisterDecisions x WHERE x.SubmissionId = a.SubmissionId AND x.Decision IN (N''Verify'', N''Approve'')) AS Seq
-        FROM hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
-        WHERE a.Status = N''Approved'' AND a.ApprovedAt IS NOT NULL),
-    judged AS (
+        INTO #r122Approved FROM #r122History hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
+        WHERE a.Status = N''Approved'' AND a.ApprovedAt IS NOT NULL;
+    CREATE INDEX IX_Sequence ON #r122Approved(Root,Seq) INCLUDE(Aid,Av,IsReversal,ApprovedAt);
+    WITH judged AS (
         SELECT res.Id, res.Root, res.VersionNo, res.Decision, res.DecidedBy, res.DecidedAt, res.Eid, res.Ev,
             CASE
                 WHEN (res.Eid IS NULL AND res.Ev IS NOT NULL) OR (res.Eid IS NOT NULL AND res.Ev IS NULL) THEN N''outside_history''
                 WHEN res.Eid = res.Root AND res.Ev <> res.VersionNo THEN N''outside_history''
                 WHEN res.Eid <> res.Root AND NOT EXISTS (
-                        SELECT 1 FROM hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
+                        SELECT 1 FROM #r122History hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
                         JOIN qa.RegisterVersions v ON v.SubmissionId = a.SubmissionId AND v.VersionNo = res.Ev
                         WHERE hist.Root = res.Root AND hist.Sid = res.Eid AND a.IsReversal = 0) THEN N''outside_history''
-                WHEN res.Id <= 0 OR EXISTS (SELECT 1 FROM appr WHERE appr.Root = res.Root AND (appr.Seq IS NULL OR appr.Seq <= 0
+                WHEN res.Id <= 0 OR EXISTS (SELECT 1 FROM #r122Approved appr WHERE appr.Root = res.Root AND (appr.Seq IS NULL OR appr.Seq <= 0
                         OR (appr.Seq < res.Id AND appr.ApprovedAt > res.DecidedAt) OR (appr.Seq > res.Id AND appr.ApprovedAt < res.DecidedAt))) THEN N''order_unclear''
                 WHEN ISNULL(s.Aid, ''00000000-0000-0000-0000-000000000000'') <> ISNULL(t.Aid, ''00000000-0000-0000-0000-000000000000'') THEN N''order_unclear''
                 WHEN res.Eid IS NULL AND s.Aid IS NOT NULL THEN N''before_binding''
@@ -123,14 +135,14 @@ BEGIN
                 WHEN s.Aid IS NOT NULL AND (res.Eid <> s.Aid OR res.Ev <> s.Av) THEN N''not_in_force''
                 ELSE NULL
             END AS Reason
-        FROM res
-        OUTER APPLY (SELECT TOP (1) appr.Aid, appr.IsReversal, appr.Av FROM appr WHERE appr.Root = res.Root AND appr.Seq < res.Id ORDER BY appr.Seq DESC) s
-        OUTER APPLY (SELECT TOP (1) appr.Aid FROM appr WHERE appr.Root = res.Root AND appr.Seq < res.Id ORDER BY appr.ApprovedAt DESC, appr.Seq DESC) t)
+        FROM #r122Results res
+        OUTER APPLY (SELECT TOP (1) appr.Aid, appr.IsReversal, appr.Av FROM #r122Approved appr WHERE appr.Root = res.Root AND appr.Seq < res.Id ORDER BY appr.Seq DESC) s
+        OUTER APPLY (SELECT TOP (1) appr.Aid FROM #r122Approved appr WHERE appr.Root = res.Root AND appr.Seq < res.Id ORDER BY appr.ApprovedAt DESC, appr.Seq DESC) t)
     SELECT j.Id AS DecisionId, j.Root AS SubmissionId, j.VersionNo, j.Decision, j.DecidedBy, j.DecidedAt,
            j.Eid AS EffectiveSubmissionId, j.Ev AS EffectiveVersion, j.Reason
     FROM judged j WHERE j.Reason IS NOT NULL
-    ORDER BY j.Id
-    OPTION (MAXRECURSION 0);
+    ORDER BY j.Id;
+    IF @OwnTransaction=1 COMMIT TRANSACTION;
 END';
 DECLARE @Right int, @Unresolved int;
 DECLARE @Rows TABLE (DecisionId bigint, SubmissionId uniqueidentifier, VersionNo int, Decision nvarchar(20), DecidedBy int, DecidedAt datetime2(3),

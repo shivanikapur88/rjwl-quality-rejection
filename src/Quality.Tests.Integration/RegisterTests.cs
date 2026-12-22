@@ -111,11 +111,11 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
 
     /// <summary>R83 follow-up: the same synthetic floor (database, people, clock) served by a second API under changed settings; the
     /// clients are signed in to that API. The caller disposes the returned factory.</summary>
-    private async Task<(WebApplicationFactory<Program> App, Func<string, Task<HttpClient>> As)> SameFloorAsync(Floor fl, IDictionary<string, string?> changes)
+    private async Task<(WebApplicationFactory<Program> App, Func<string, Task<HttpClient>> As)> SameFloorAsync(Floor fl, IDictionary<string, string?> changes, Action<IServiceCollection>? configure = null)
     {
         var cfg = new Dictionary<string, string?>(fl.Cfg);
         foreach (var (k, v) in changes) cfg[k] = v;
-        var app = F.CreateFactory(cfg).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); }));
+        var app = F.CreateFactory(cfg).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); configure?.Invoke(s); }));
         async Task<HttpClient> As(string who) { var u = fl.People[who]; return ClientFor(app, await F.LoginAsync(u.Username, u.Password)); }
         return (app, As);
     }

@@ -16,6 +16,22 @@ public sealed class AllocationJournal : IDisposable
     public AllocationRevision Current => history[^1];
     public AllocationRevision[] History => history.ToArray();
 
+    public string? RetiredCellWarning(IEnumerable<string> active)
+    {
+        var allowed=active.ToHashSet(StringComparer.Ordinal);
+        var cells=new SortedSet<string>(StringComparer.Ordinal);
+        int affected=0;
+        foreach(var revision in history)
+        {
+            var found=false;
+            foreach(var row in revision.Rows)
+                if(!allowed.Contains(row.Cell)) { cells.Add(row.Cell); found=true; }
+            if(found) affected++;
+        }
+        return affected==0 ? null :
+            $"Check {affected} allocation revision(s) for retired or unknown cells {string.Join(", ",cells)}. Current booking rules still apply.";
+    }
+
     private string Part(int index) => Path.Combine(path+".days",index.ToString("D10",
         System.Globalization.CultureInfo.InvariantCulture)+".json");
 
@@ -28,26 +44,36 @@ public sealed class AllocationJournal : IDisposable
         try
         {
             var saved = File.Exists(path) ? File.ReadAllBytes(path) : null;
-            if (saved == null && Directory.Exists(path+".days"))
-                throw new InvalidDataException("Missing allocation head. Restore the complete backup.");
+            if (saved == null && (Directory.Exists(path+".days") || File.Exists(path+".r115")))
+                throw new InvalidDataException("Missing allocation head. Preserve all files. For an interrupted first start, verify revision zero against the original input. Otherwise restore the complete backup.");
             using var document = saved == null ? null : JsonDocument.Parse(saved);
             if (document?.RootElement.ValueKind == JsonValueKind.Object)
             {
                 var head = document.RootElement.Deserialize<Head>();
                 if (head is not { Format: 2, Version: >=0 }) throw new InvalidDataException("Invalid allocation head.");
-                // Never overwrite an uncommitted or restored revision without reconciliation.
-                foreach (var partPath in Directory.EnumerateFiles(path+".days","*.json"))
-                    if (int.TryParse(Path.GetFileNameWithoutExtension(partPath),out var index) && index>head.Version)
-                        throw new InvalidDataException($"Allocation revision {index} exceeds head {head.Version}. Reconcile the head and .days backup together.");
+                CheckParts(head.Version);
                 history = Enumerable.Range(0,checked(head.Version+1)).Select(i =>
-                    JsonSerializer.Deserialize<AllocationRevision>(File.ReadAllBytes(Part(i))) ??
-                    throw new InvalidDataException("Missing allocation revision.")).ToArray();
+                {
+                    try
+                    {
+                        var revision=JsonSerializer.Deserialize<AllocationRevision>(File.ReadAllBytes(Part(i)));
+                        if (revision?.Rows == null || revision.Rows.Any(row=>row==null))
+                            throw new InvalidDataException($"Invalid allocation revision {i}. Restore the complete verified snapshot.");
+                        return revision;
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw new InvalidDataException($"Unreadable allocation revision {i}. Restore the complete verified snapshot.",ex);
+                    }
+                }).ToArray();
             }
             else
             {
                 // Upgrade the old cumulative format only after verifying unchanged days.
                 history = saved == null ? [new(0, now, 0, default, "Initial snapshot", null, baseline.ToArray())]
                     : JsonSerializer.Deserialize<AllocationRevision[]>(saved) ?? [];
+                if (history.Any(x=>x?.Rows==null || x.Rows.Any(row=>row==null)))
+                    throw new InvalidDataException("Invalid allocation snapshot. Preserve the original and restore a verified backup.");
                 for (int i=history.Length-1; i>0; --i)
                 {
                     var r = history[i];
@@ -90,7 +116,29 @@ public sealed class AllocationJournal : IDisposable
                 Persist(path,new Head(2,Current.Version));
             }
         }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            lease.Dispose();
+            throw new InvalidDataException("Cannot read or migrate the allocation journal. Verify access and restore the matching head and .days snapshot.",ex);
+        }
         catch { lease.Dispose(); throw; }
+    }
+
+    private void CheckParts(int version)
+    {
+        var dir=path+".days";
+        if (!Directory.Exists(dir))
+            throw new InvalidDataException("Missing allocation .days directory. Restore the matching head and .days snapshot.");
+        var seen=new HashSet<int>();
+        foreach (var file in Directory.EnumerateFiles(dir,"*.json"))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(file),out var i) || i<0 || file!=Part(i) || !seen.Add(i))
+                throw new InvalidDataException("Unexpected allocation revision file. Reconcile the head and .days backup together.");
+            if (i>version)
+                throw new InvalidDataException($"Allocation revision {i} exceeds head {version}. Reconcile the head and .days backup together.");
+        }
+        for(int i=0;i<=version;i++)
+            if (!seen.Contains(i)) throw new InvalidDataException($"Missing allocation revision {i}. Restore the matching head and .days snapshot.");
     }
 
     private static void Persist<T>(string file,T value)
@@ -141,10 +189,16 @@ public sealed class AllocationJournal : IDisposable
                 rows.Distinct().Count()!=rows.Length || !ValidRestore(restore,day,expected,rows)) return null;
             var next = new AllocationRevision(old.Version+1,utc,actor,day,reason.Trim(),restore,rows.ToArray());
             AllocationRevision[] written = [..history,next];
-            if (Directory.EnumerateFiles(path+".days","*.json").Any(file =>
-                !int.TryParse(Path.GetFileNameWithoutExtension(file),out var index) ||
-                index < 0 || index > old.Version || file != Part(index)))
-                throw new InvalidDataException($"Reconcile the allocation journal before publishing revision {next.Version}.");
+            try
+            {
+                if (JsonSerializer.Deserialize<Head>(File.ReadAllBytes(path)) != new Head(2,old.Version))
+                    throw new InvalidDataException("Allocation head changed. Verify the complete snapshot before publishing.");
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException("Unreadable allocation head. Restore the matching snapshot.",ex);
+            }
+            CheckParts(old.Version);
             Persist(Part(next.Version),next);
             Persist(path,new Head(2,next.Version));
             history = written;

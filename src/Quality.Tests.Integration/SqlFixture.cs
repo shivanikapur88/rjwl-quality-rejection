@@ -24,7 +24,7 @@ public sealed class SqlFixture : IAsyncLifetime
     public static readonly string? Server = Environment.GetEnvironmentVariable("QR_TEST_SQL");
     public const string AdminUser = "boot.admin", AdminEmp = "ADM001", AdminPassword = "Bootstrap-Pass-2026!";
 
-    public string Prefix { get; } = "QRIT_" + DateTime.UtcNow.ToString("MMddHHmmss");
+    public string Prefix { get; } = "QRIT_" + DateTime.UtcNow.ToString("MMddHHmmss") + "_" + Guid.NewGuid().ToString("N")[..8];
     public string MasterCs => Db("Master");
     public string GdcCs => Db("Gdc");
     public string CncCs => Db("Cnc");

@@ -107,6 +107,14 @@ public sealed partial class RegisterTests
     [Fact]
     public async Task R79_M2_a_deep_page_refresh_of_20000_bookings_measured()
     {
+        // Keep the 20,000 bookings, machines and closure state out of the shared floor.
+        await using var large=new SqlFixture();
+        await large.InitializeAsync();
+        await new RegisterTests(large).MeasureR79Async();
+    }
+
+    private async Task MeasureR79Async()
+    {
         var D = new DateOnly(2035, 9, 8);
         await using var fl = await FloorAsync(D, "R79M", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);

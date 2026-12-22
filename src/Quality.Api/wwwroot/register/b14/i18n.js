@@ -50,7 +50,7 @@ const I18N = (() => {
     'Publication stopped. Ask the administrator to check the allocation history before retrying.':'प्रकाशन रुक गया। फिर से प्रयास करने से पहले व्यवस्थापक से आवंटन का इतिहास जाँचने के लिए कहें।',
     'Preview expired or changed. Preview again.':'पूर्वावलोकन बदल गया या समय समाप्त हुआ। फिर पूर्वावलोकन करें।',
     'The allocation changed. Reload the history.':'आवंटन बदल गया। इतिहास फिर लोड करें।',
-    'Check roster coverage and preview again.':'रोस्टर जाँचें और फिर पूर्वावलोकन करें।',
+    'Check roster coverage and preview again.':'जाँचें कि रोस्टर में सभी ज़रूरी मशीनें और शिफ्ट शामिल हैं। फिर से पूर्वावलोकन करें।',
     'Choose a non-empty earlier list for this day.':'इस दिन की पहले की भरी हुई सूची चुनें।',
     'Enter a reason of up to 200 characters.':'२०० अक्षरों तक का कारण दर्ज करें।',
     '{0} · Checked at {1}':'{0} · जाँच का समय {1}',

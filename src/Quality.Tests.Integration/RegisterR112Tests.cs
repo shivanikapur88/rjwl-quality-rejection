@@ -31,17 +31,60 @@ public sealed partial class RegisterTests
 
     /// <summary>Two-level review of everything pending in the shop-shift, then a confirmed 0 (gross machining where required) for every
     /// other machine in service, also reviewed.</summary>
+    // Decisions remove rows from this queue. Incrementing skip would lose the next page.
+    private static async Task DrainAsync(Func<Task<(Guid Id,int Version)[]>> read,
+        Func<Guid,int,Task> decide)
+    {
+        var seen=new HashSet<Guid>();
+        while (true)
+        {
+            var page=await read();
+            if (page.Length==0) return;
+            foreach (var (id,version) in page)
+            {
+                Assert.True(seen.Add(id), $"Review queue did not advance for {id}.");
+                await decide(id,version);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(199)]
+    [InlineData(200)]
+    [InlineData(201)]
+    [InlineData(500)]
+    [InlineData(1000)]
+    [InlineData(1001)]
+    public async Task R122_drain_a_shrinking_review_queue(int count)
+    {
+        var original=Enumerable.Range(1,count).Select(v=>(Guid.NewGuid(),v)).ToArray();
+        var queue=new Queue<(Guid,int)>(original);
+        var seen=new List<(Guid,int)>();
+        await DrainAsync(()=>Task.FromResult(queue.Take(200).ToArray()), (id,v)=>{
+            Assert.Equal(queue.Dequeue(),(id,v));
+            seen.Add((id,v));
+            return Task.CompletedTask;
+        });
+        Assert.Empty(queue);
+        Assert.Equal(original,seen);
+    }
+
     private static async Task ReviewAndZeroAsync(Floor f, HttpClient op, string station, int shop, DateOnly d, string shift, bool gross)
     {
         async Task Review()
         {
             foreach (var (status, who, decision) in new[] { (SubmissionStatus.Submitted, f.SupA, Decisions.Verify), (SubmissionStatus.Verified, f.Pqm, Decisions.Approve) })
-                foreach (var v in (await Get(who, $"/api/register/submissions?shopId={shop}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}")).Body.EnumerateArray())
+                await DrainAsync(async () =>
                 {
-                    var s = v.GetProperty("submission");
-                    var r = await Decide(who, s.GetProperty("submissionId").GetGuid(), s.GetProperty("currentVersion").GetInt32(), decision);
+                    var page=await Get(who,$"/api/register/submissions?shopId={shop}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}&limit=200");
+                    Assert.Equal(HttpStatusCode.OK,page.Status);
+                    return page.Body.EnumerateArray().Select(v=>v.GetProperty("submission"))
+                        .Select(s=>(s.GetProperty("submissionId").GetGuid(),s.GetProperty("currentVersion").GetInt32())).ToArray();
+                },async (id,version) =>
+                {
+                    var r=await Decide(who,id,version,decision);
                     Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
-                }
+                });
         }
         await Review();
         var h = await Get(f.Pqm, $"/api/register/shifts/handover?shopId={shop}&productionDate={d:yyyy-MM-dd}&shiftCode={shift}");

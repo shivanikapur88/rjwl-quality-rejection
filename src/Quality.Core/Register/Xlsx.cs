@@ -36,6 +36,10 @@ public static class Xlsx
         public List<string> BarRanges { get; } = [];
         public string? FilterRange { get; init; }
         public bool CompactPage { get; init; }
+        // Internal references only. Link text is stored as text, never as a formula.
+        public Dictionary<string,(string Tab,int Row)> Links { get; } = [];
+        public bool MeasureRows { get; init; }
+        public bool IndexPage { get; init; }
         public int FrozenRows { get; init; }
         public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
         public HashSet<(int Row,int Column)> WarningCells { get; } = [];
@@ -78,6 +82,25 @@ public static class Xlsx
             "<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>" +
             $"<cellXfs count='{formats.Count}'>{string.Concat(formats)}</cellXfs>" +
             "<cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>";
+    }
+
+    internal static int TextHeight(string text,int width)
+    {
+        // Allow for cell padding and wide glyphs. Excel limits a row to 409 points.
+        int limit=Math.Max(6,(width-4)*7/10), lines=0;
+        foreach (var line in text.Replace("\r\n","\n").Replace('\r','\n').Split('\n'))
+        {
+            int used=0;
+            lines++;
+            foreach(var word in line.Split(' '))
+            {
+                int size=word.Sum(ch=>ch>255 || ch is 'W' or 'M' ? 2 : 1);
+                if(used>0 && used+1+size>limit) { lines++; used=0; }
+                used+=size+(used>0?1:0);
+                while(used>limit) { lines++; used-=limit; }
+            }
+        }
+        return Math.Min(409,lines*18+9);
     }
 
     public static byte[] Write(IReadOnlyList<SheetBuilder> sheets, bool sharedStrings = false)
@@ -217,7 +240,13 @@ public static class Xlsx
                         var vertical = sh.VerticalRows.Contains(r);
                         if (sh.FrozenRows > 0)
                         {
-                            w.WriteAttributeString("ht", vertical ? "146" : r == 0 ? "36" : header || note ? "40" : warnings.Contains(r) ? "74" : "30");
+                            int height=vertical?146:r==0?36:header || note?40:warnings.Contains(r)?74:30;
+                            if(sh.MeasureRows && !vertical)
+                                foreach(var (col,value) in cells)
+                                    if(value is string text)
+                                        height=Math.Max(height,TextHeight(text,r<5 || note ? sh.ColumnWidths.Take(7).Sum() :
+                                            col<sh.ColumnWidths.Count ? sh.ColumnWidths[col] : 18));
+                            w.WriteAttributeString("ht",height.ToString(CultureInfo.InvariantCulture));
                             w.WriteAttributeString("customHeight", "1");
                         }
                         foreach (var (c, v) in cells)
@@ -256,8 +285,21 @@ public static class Xlsx
                     }
                     for (int bar=0; bar<sh.BarRanges.Count; ++bar)
                         w.WriteRaw($"<conditionalFormatting sqref='{sh.BarRanges[bar]}'><cfRule type='dataBar' priority='{bar+1}'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='max'/><color rgb='FF74CFBE'/></dataBar></cfRule></conditionalFormatting>");
+                    if (sh.Links.Count>0)
+                    {
+                        w.WriteStartElement("hyperlinks",Main);
+                        foreach(var (address,target) in sh.Links)
+                        {
+                            w.WriteStartElement("hyperlink",Main);
+                            w.WriteAttributeString("ref",address);
+                            w.WriteAttributeString("location","'"+target.Tab.Replace("'","''")+"'!A"+target.Row);
+                            w.WriteAttributeString("tooltip","Go to "+target.Tab);
+                            w.WriteEndElement();
+                        }
+                        w.WriteEndElement();
+                    }
                     if (sh.FrozenRows > 0)
-                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='" + (sh.CompactPage ? "1" : "0") + "'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
+                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='" + (sh.IndexPage ? "portrait" : "landscape") + "' fitToWidth='1' fitToHeight='" + (sh.CompactPage ? "1" : sh.IndexPage ? "2" : "0") + "'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
                     w.WriteEndElement();
                 });
             }

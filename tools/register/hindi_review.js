@@ -12,7 +12,11 @@ const sandbox = {}; vm.createContext(sandbox);
 const HI = vm.runInContext('(' + src.slice(start + 'const HI = '.length, end + 4).replace(/;\s*$/, '') + ')', sandbox);
 const q = s => '"' + String(s).replace(/"/g, '""') + '"';
 const rows = Object.entries(HI).sort(([a], [b]) => a.localeCompare(b, 'en'));
-const out = ['id,english,hindi,reviewer_ok,reviewer_hindi,comment', ...rows.map(([en, hi], i) => [i + 1, q(en), q(hi), '', '', ''].join(','))].join('\r\n') + '\r\n';
+// Stable across insertions, reordering and Hindi corrections. Preserve the English
+// sentence for matching older numeric reviewer feedback against the original sheet.
+const key = en => 'HI-' + require('node:crypto').createHash('sha256').update(en).digest('hex').slice(0, 16);
+if (new Set(rows.map(([en]) => key(en))).size !== rows.length) throw Error('Review ID collision');
+const out = ['id,english,hindi,reviewer_ok,reviewer_hindi,comment', ...rows.map(([en, hi]) => [key(en), q(en), q(hi), '', '', ''].join(','))].join('\r\n') + '\r\n';
 const file = process.argv[2] || path.join(root, 'docs', 'register', 'hindi_review.csv');
 fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(file, '﻿' + out);   // BOM so Excel opens the Devanagari correctly
