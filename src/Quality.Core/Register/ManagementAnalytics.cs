@@ -158,7 +158,8 @@ public sealed partial record ManagementReport
             ops.Rows.Add([g.Key,g.Sum(f => (long)(f.Payload.Operations ?? 0)),g.Count()]);
     }
 
-    public void AddHolds(IEnumerable<ReportHold> holds, DateTime now, IReadOnlyDictionary<Guid,IReadOnlyList<Submission>> chains)
+    public void AddHolds(IEnumerable<ReportHold> holds, DateTime now, IReadOnlyDictionary<Guid,IReadOnlyList<Submission>> chains,
+        bool confirmedRules = false)
     {
         foreach (var h in holds.OrderBy(h => h.Closed.HasValue).ThenBy(h => h.Created))
         {
@@ -172,7 +173,7 @@ public sealed partial record ManagementReport
             }
             int Hours(DateTime until) => Math.Max(0,(int)(until-h.Created).TotalHours);
             Section("HOLD and ageing").Rows.Add([h.Day.ToString("yyyy-MM-dd"),h.Shift,h.Station,
-                h.Closed != null ? "Closed" : ConfirmedRules && now-h.Created > TimeSpan.FromDays(1) ? "Review age" : h.Resolved != null ? "Confirmed" : "Open",Hours(h.Closed ?? now),
+                h.Closed != null ? "Closed" : confirmedRules && now-h.Created > TimeSpan.FromDays(1) ? "Review age" : h.Resolved != null ? "Confirmed" : "Open",Hours(h.Closed ?? now),
                 h.Resolved is DateTime resolved ? Hours(resolved) : null,link]);
         }
     }

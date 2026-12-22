@@ -55,9 +55,27 @@ public static class Xlsx
         {
             if (value is null) return this;
             if (!Rows.TryGetValue(row, out var r)) Rows[row] = r = new SortedDictionary<int, object>();
-            r[col] = value;
+            r[col] = value is string text ? Storable(text) : value;
             return this;
         }
+    }
+
+    /// <summary>R123. A workbook part is XML, which cannot hold most control characters or half of a surrogate pair. One of them in a
+    /// reason or remark stopped the whole workbook; it is shown as the replacement mark instead.</summary>
+    internal static string Storable(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (XmlConvert.IsXmlChar(text[i])) continue;
+            if (i + 1 < text.Length && char.IsSurrogatePair(text[i], text[i + 1])) { i++; continue; }
+            var chars = text.ToCharArray();
+            for (var k = i; k < chars.Length; k++)
+                if (XmlConvert.IsXmlChar(chars[k])) { }
+                else if (k + 1 < chars.Length && char.IsSurrogatePair(chars[k], chars[k + 1])) k++;
+                else chars[k] = '\uFFFD';
+            return new string(chars);
+        }
+        return text;
     }
 
     /// <param name="sharedStrings">B4: text in a shared-strings part (as Excel saves it, compact XML) instead of inline strings.</param>

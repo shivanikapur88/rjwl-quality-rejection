@@ -2,6 +2,7 @@
    26_upgrade_master_register_r66.sql  (R66: a stored rework binding names this booking or one of its own approved amendments)
    Run on the MASTER database after 25_upgrade_master_register_r65.sql, then run 15_api_permissions.sql again.
    Idempotent: safe to run more than once. Changes no stored entry, version or decision.
+   After db/27 has run, run db/27 again after any rerun of this script: this script puts back its own trigger text (50 links).
 
    qa.TR_RegisterDecisions_EffectiveBinding (Astra R65 M6). db/25's check (CK_RegisterDecisions_Effective) only says that a rework
    result names a booking and a version; it cannot say WHICH booking. This trigger refuses (50263) a new rework result whose binding

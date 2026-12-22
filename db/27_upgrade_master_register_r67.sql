@@ -92,6 +92,11 @@ BEGIN
         SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
     ELSE
         SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+    -- R123. Create the tables and their indexes before the transaction starts.
+    -- CREATE INDEX is refused inside a snapshot transaction (error 3964).
+    CREATE TABLE #r122History(Root uniqueidentifier NOT NULL, Sid uniqueidentifier NOT NULL, PRIMARY KEY CLUSTERED(Root,Sid));
+    CREATE TABLE #r122Approved(Root uniqueidentifier NOT NULL, Aid uniqueidentifier NOT NULL, IsReversal bit NOT NULL,
+        Av int NULL, ApprovedAt datetime2(3) NOT NULL, Seq bigint NULL, INDEX IX_Sequence CLUSTERED(Root,Seq));
     IF @OwnTransaction=1 BEGIN TRANSACTION;
     -- R122. Keep the full listing. Evaluate the recursive history once, rather
     -- than repeating it for every ordered lookup against the same roots.
@@ -108,14 +113,13 @@ BEGIN
         SELECT down.Root, c.SubmissionId, down.Path + CONVERT(nchar(36), c.SubmissionId) + N''|''
         FROM down JOIN qa.RegisterSubmissions c ON c.AmendsSubmissionId = down.Sid
         WHERE CHARINDEX(N''|'' + CONVERT(nchar(36), c.SubmissionId) + N''|'', down.Path) = 0)
-    SELECT DISTINCT Root, Sid INTO #r122History FROM down WHERE Sid <> Root OPTION (MAXRECURSION 0);
-    CREATE UNIQUE CLUSTERED INDEX IX_History ON #r122History(Root,Sid);
+    INSERT #r122History(Root,Sid) SELECT DISTINCT Root, Sid FROM down WHERE Sid <> Root OPTION (MAXRECURSION 0);
 
+        INSERT #r122Approved(Root,Aid,IsReversal,Av,ApprovedAt,Seq)
         SELECT hist.Root, a.SubmissionId AS Aid, a.IsReversal, ISNULL(a.ApprovedVersion, a.CurrentVersion) AS Av, a.ApprovedAt,
                (SELECT MAX(x.Id) FROM qa.RegisterDecisions x WHERE x.SubmissionId = a.SubmissionId AND x.Decision IN (N''Verify'', N''Approve'')) AS Seq
-        INTO #r122Approved FROM #r122History hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
+        FROM #r122History hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
         WHERE a.Status = N''Approved'' AND a.ApprovedAt IS NOT NULL;
-    CREATE INDEX IX_Sequence ON #r122Approved(Root,Seq) INCLUDE(Aid,Av,IsReversal,ApprovedAt);
     WITH judged AS (
         SELECT res.Id, res.Root, res.VersionNo, res.Decision, res.DecidedBy, res.DecidedAt, res.Eid, res.Ev,
             CASE

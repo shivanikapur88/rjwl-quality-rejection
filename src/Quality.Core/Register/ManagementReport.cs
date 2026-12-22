@@ -72,6 +72,30 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         foreach(var item in more) yield return item;
     }
 
+    // R123. State whose figures each table holds. Tables take the Machine Shop's
+    // entries unless listed here. Stage tables carry their stage code in the name.
+    internal static string ScopeOf(string name) => name switch
+    {
+        "Stage performance" or "Calculation definitions" or "All stages by station" or "Approved rework by casting" => "All stages",
+        "Received after shift close" => "All shops",
+        "Casting production" => Stages.Gdc,
+        "Downstream link review" => "PO • PT • FI",
+        "Later positive output in selection" or "Output exceptions" => "GDC • MC",
+        _ => name.Contains(" | ") ? name[..name.IndexOf(" | ",StringComparison.Ordinal)] : "Machine Shop"
+    };
+
+    private static string ScopeNote(ManagementTable table)
+    {
+        var parts=table.Breakdown.Prepend(table).ToArray();
+        var stages=string.Join(" • ",parts.Where(t=>t.Name.Contains(" | ")).Select(t=>ScopeOf(t.Name)).Distinct());
+        var own=table.Name.Contains(" | ") ? stages : ScopeOf(table.Name);
+        // Name a table on the same sheet when its scope differs from the first one.
+        var other=parts.Skip(1).Where(t=>!t.Name.Contains(" | ") && ScopeOf(t.Name)!=own)
+            .Select(t=>$"{t.Name}: {ScopeOf(t.Name)}").Distinct().ToList();
+        if(own!=stages && stages!="") other.Add("Stage tables: "+stages);
+        return string.Join("    /    ",other.Prepend(own));
+    }
+
     public byte[] Workbook()
     {
         const string indexName="Report index";
@@ -130,8 +154,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "OPEN REPORT INDEX    /    Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
             .Set(3, 0, (tab==parent ? "Scope: " : "Back to "+parent+"    /    Scope: ")+
-                string.Join(" • ",table.Breakdown.Prepend(table).Select(t=>t.Name).Where(n=>n.EndsWith(" | Approved counts"))
-                    .Select(n=>n.Split(' ')[0]).DefaultIfEmpty(tab==parent?parent:table.Name))+
+                ScopeNote(table)+
                 (ConfirmedRules ? "    /    Production-day baseline. Check coverage. A dash means unavailable." :
                     "    /    Check the production basis and coverage."))
             .Set(4, 0, parent switch {
@@ -184,9 +207,12 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         return sheet;
         }).ToList();
         int row=6;
+        // Wide tables continue in several parts. Number them so that each link is distinct.
+        var repeated=links.GroupBy(x=>(x.Parent,x.Table.Name)).ToDictionary(g=>g.Key,g=>g.ToList());
         foreach(var link in links.OrderBy(x=>Tables.FindIndex(t=>t.Name==x.Parent)))
         {
-            index.Set(row,0,link.Table.Name).Set(row,1,link.Parent).Set(row,2,link.Tab).Set(row,3,link.Table.Rows.Count);
+            var same=repeated[(link.Parent,link.Table.Name)];
+            index.Set(row,0,link.Table.Name+(same.Count>1 ? $"  •  Part {same.IndexOf(link)+1} of {same.Count}" : "")).Set(row,1,link.Parent).Set(row,2,link.Tab).Set(row,3,link.Table.Rows.Count);
             index.Links[$"A{row+1}"]=(link.Tab,link.Row);
             index.Links[$"B{row+1}"]=(link.Parent,1);
             row++;

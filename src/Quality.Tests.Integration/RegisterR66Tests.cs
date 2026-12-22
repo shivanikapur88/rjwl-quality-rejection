@@ -192,13 +192,8 @@ public sealed partial class RegisterTests
         async Task Settle()
         {
             foreach (var (status, who, decision) in new[] { ("Submitted", fl.SupA, Decisions.Verify), ("Verified", fl.Pqm, Decisions.Approve) })
-                foreach (var v in (await Get(who, $"/api/register/submissions?shopId={fl.Gdc}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift=A&status={status}")).Body.EnumerateArray())
-                {
-                    var sub = v.GetProperty("submission");
-                    if (sub.TryGetProperty("amendsSubmissionId", out var am) && am.ValueKind == JsonValueKind.String) continue;
-                    var res = await Decide(who, sub.GetProperty("submissionId").GetGuid(), sub.GetProperty("currentVersion").GetInt32(), decision);
-                    Assert.True(res.Status == HttpStatusCode.OK, res.ToString());
-                }
+                await DecideAllAsync(who, fl.Gdc, d, "A", status, decision,
+                    sub => !(sub.TryGetProperty("amendsSubmissionId", out var am) && am.ValueKind == JsonValueKind.String));
         }
         await Settle();
         var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={d:yyyy-MM-dd}&shiftCode=A");

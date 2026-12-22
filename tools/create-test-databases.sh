@@ -18,8 +18,8 @@ esac
 DB_DIR="$(cd "$(dirname "$0")/../db" && pwd)"
 : "${SQLCMD:?Set SQLCMD to the sqlcmd command line for the test server}"
 
-run()  { eval "$SQLCMD" -b -d "$1" -i "$2" > /dev/null; echo "  ok  $1 <- $(basename "$2")"; }
-q()    { eval "$SQLCMD" -b -Q "\"$1\"" > /dev/null; }
+run()  { local out; out=$(eval "$SQLCMD" -b -d "$1" -i "$2" 2>&1) || { printf '%s\n' "$out" >&2; echo "  FAILED  $1 <- $(basename "$2")" >&2; exit 1; }; echo "  ok  $1 <- $(basename "$2")"; }
+q()    { local out; out=$(eval "$SQLCMD" -b -Q "\"$1\"" 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }; }
 
 for db in Master Gdc Cnc; do
   name="${PREFIX}_${db}"

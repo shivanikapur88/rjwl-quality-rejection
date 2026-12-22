@@ -274,7 +274,7 @@ async function browserChecks() {
     // R80: and R80's (the quantity bounds in the confirmation and the forms, a range of up to 31 days counting both ends)
     // R81: and R81's (casting dates written exactly and real, the browser's checks in the tablet's words, range notes naming the date)
     // R82: and R82's (every casting date and booking time in the confirmation a real day, the tablet's sentence cleared only where it set it, plain range wording)
-    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow', 'r75_workflow', 'r76_workflow', 'r77_workflow', 'r78_workflow', 'r79_workflow', 'r80_workflow', 'r81_workflow', 'r82_workflow']) {
+    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow', 'r75_workflow', 'r76_workflow', 'r77_workflow', 'r78_workflow', 'r79_workflow', 'r80_workflow', 'r81_workflow', 'r82_workflow', 'r123_workflow']) {
       for (const [check, run] of Object.entries(require('./' + name).checks)) {
         // this server serves the register only; the dashboard checks run in r62_workflow's and r63_workflow's own runs
         if (check.startsWith('m1_dashboard') || check.startsWith('m2_dashboard')) continue;

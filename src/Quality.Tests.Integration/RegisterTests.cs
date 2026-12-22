@@ -157,14 +157,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
     /// <summary>The reviewer ratifies every entry still awaiting approval in the shop-shift.</summary>
     private static async Task ApproveAll(HttpClient reviewer, int shopId, DateOnly d, string shift)
     {
-        var list = await Get(reviewer, $"/api/register/submissions?shopId={shopId}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status=Submitted");
-        Assert.Equal(HttpStatusCode.OK, list.Status);
-        foreach (var v in list.Body.EnumerateArray())
-        {
-            var s = v.GetProperty("submission");
-            var r = await Decide(reviewer, s.GetProperty("submissionId").GetGuid(), s.GetProperty("currentVersion").GetInt32(), Decisions.Approve);
-            Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
-        }
+        await DecideAllAsync(reviewer, shopId, d, shift, SubmissionStatus.Submitted, Decisions.Approve);
     }
 
     /// <summary>Every other machine in service that shift did not run: the operator records a confirmed 0 for it (never a blank).</summary>
