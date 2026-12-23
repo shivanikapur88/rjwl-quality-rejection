@@ -132,6 +132,16 @@ BEGIN
 END;
 CLOSE g; DEALLOCATE g;
 
+-- R124: readiness compares the text of db/27's listing with this release's. Reading the text is the only right given: the API never runs it.
+-- db/27 creates the listing again when its text changes, which drops this right: run this script after db/27.
+IF OBJECT_ID(N'qa.RegisterUnresolvedBindings', N'P') IS NOT NULL
+BEGIN
+    SET @sql = N'GRANT VIEW DEFINITION ON qa.RegisterUnresolvedBindings TO ' + @u + N';';
+    EXEC sys.sp_executesql @sql;
+END
+ELSE IF OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+    PRINT N'WARNING: qa.RegisterUnresolvedBindings does not exist yet. Run 27_upgrade_master_register_r67.sql, then this script again.';
+
 -- Whole-table UPDATE on entries would allow editing saved entries: make sure only the column grant remains.
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL
    AND EXISTS (SELECT 1 FROM sys.database_permissions p

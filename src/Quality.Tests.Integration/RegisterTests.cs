@@ -1966,7 +1966,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var sql = (string)typeof(Quality.Api.Controllers.HealthController).GetField("RegisterGrantsSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         var db15 = File.ReadAllText(Path.Combine(SqlFixture.DbDir, "15_api_permissions.sql"));
         var expected = new List<string>();
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(db15, @"\(N'(qa\.(?:Register\w+|Shift(?:Closes|Covers|Attendance)|UserStations))',\s*N'([^']+)'\)"))
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(db15, @"(?<!OBJECT_ID)\(N'(qa\.(?:Register\w+|Shift(?:Closes|Covers|Attendance)|UserStations))',\s*N'([^']+)'\)"))
         {
             var (obj, perms) = (m.Groups[1].Value, m.Groups[2].Value);
             if (perms.StartsWith("UPDATE (", StringComparison.Ordinal))

@@ -88,16 +88,30 @@ BEGIN
     -- call. Under INSERT EXEC or with snapshot off, retain shared locks to the end.
     SET XACT_ABORT ON;
     DECLARE @OwnTransaction bit = CASE WHEN @@TRANCOUNT=0 THEN 1 ELSE 0 END;
+    DECLARE @Locking bit = 0;
     IF @OwnTransaction=1 AND EXISTS(SELECT 1 FROM sys.databases WHERE database_id=DB_ID() AND snapshot_isolation_state=1)
         SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
     ELSE
+    BEGIN
         SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+        SET @Locking = 1;
+    END;
     -- R123. Create the tables and their indexes before the transaction starts.
     -- CREATE INDEX is refused inside a snapshot transaction (error 3964).
     CREATE TABLE #r122History(Root uniqueidentifier NOT NULL, Sid uniqueidentifier NOT NULL, PRIMARY KEY CLUSTERED(Root,Sid));
     CREATE TABLE #r122Approved(Root uniqueidentifier NOT NULL, Aid uniqueidentifier NOT NULL, IsReversal bit NOT NULL,
         Av int NULL, ApprovedAt datetime2(3) NOT NULL, Seq bigint NULL, INDEX IX_Sequence CLUSTERED(Root,Seq));
     IF @OwnTransaction=1 BEGIN TRANSACTION;
+    -- R124. Without snapshot the reads below would take their locks step by step, and a deadlock with somebody booking could cancel the
+    -- listing or the booking. Take the three shared locks first, always in this order, and hold them to the end as before.
+    IF @Locking=1
+    BEGIN
+        SET DEADLOCK_PRIORITY LOW;
+        DECLARE @Held int;
+        SELECT @Held = COUNT(*) FROM (SELECT TOP (1) 1 AS x FROM qa.RegisterSubmissions WITH (TABLOCK, HOLDLOCK)) q;
+        SELECT @Held = COUNT(*) FROM (SELECT TOP (1) 1 AS x FROM qa.RegisterVersions WITH (TABLOCK, HOLDLOCK)) q;
+        SELECT @Held = COUNT(*) FROM (SELECT TOP (1) 1 AS x FROM qa.RegisterDecisions WITH (TABLOCK, HOLDLOCK)) q;
+    END;
     -- R122. Keep the full listing. Evaluate the recursive history once, rather
     -- than repeating it for every ordered lookup against the same roots.
         SELECT d.Id, d.SubmissionId AS Root, d.VersionNo, d.Decision, d.DecidedBy, d.DecidedAt, d.EffectiveSubmissionId AS Eid, d.EffectiveVersion AS Ev

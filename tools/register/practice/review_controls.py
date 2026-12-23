@@ -17,7 +17,7 @@ def add_controls(table, choices):
         rows.append([st,g,n,name,flag,'',''])
     rows.extend([st,'Addition',None,None,'Proposed','',''] for st in ('GDC','PO','MC','PT','FI'))
     sheet=table('Catalogue review','06   /   Defect and rework review',
-        'Check the order within each group, wording and Hindi. FI uses PT examples. Propose missing items on the last five lines.',
+        'Check the order within each group, wording and Hindi. Propose missing items on the last five lines.',
         ['Stage','Group or operation','Order','Browser choice','Source','Decision','Correct text, order or reason'],
         [11,26,10,33,17,17,40],rows,(6,7),46)
     pick(sheet,'F','Accept,Change,Remove,Add,Need source')

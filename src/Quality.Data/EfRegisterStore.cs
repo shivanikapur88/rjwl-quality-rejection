@@ -72,6 +72,23 @@ public sealed class EfRegisterStore : IRegisterStore
             .Select(i => new RegisterHold(i.Id, i.Ref!, i.Station, i.Date, i.Shift, i.Machine, i.ModelId,
                 i.Cavity, i.Created, i.Resolved, i.BookingId)).FirstOrDefaultAsync();
 
+    public async Task<IReadOnlyDictionary<(string Tag, Guid Root), RegisterHold?>> FindHoldsAsync(int shop, IReadOnlyCollection<(string Tag, Guid Root)> asked)
+    {
+        var all = new Dictionary<(string, Guid), RegisterHold?>();
+        foreach (var part in asked.Distinct().Chunk(500))
+        {
+            var tags = part.Select(a => a.Tag).Distinct().ToList(); var roots = part.Select(a => a.Root).Distinct().ToList();
+            var rows = await _db.RegisterIssues.AsNoTracking().Where(i => i.ShopId == shop && i.Issue == 8 && i.Ref != null && tags.Contains(i.Ref.ToUpper()) &&
+                    (i.FinishedAt == null || (i.BookingId != null && roots.Contains(i.BookingId.Value))))
+                .Select(i => new { Open = i.FinishedAt == null, Hold = new RegisterHold(i.Id, i.Ref!, i.Station, i.Date, i.Shift, i.Machine, i.ModelId,
+                    i.Cavity, i.Created, i.Resolved, i.BookingId) }).ToListAsync();
+            var byTag = rows.ToLookup(r => r.Hold.Tag.ToUpperInvariant().TrimEnd(), StringComparer.Ordinal);   // SQL ignores blanks at the end
+            foreach (var a in part)
+                all[a] = byTag[a.Tag.TrimEnd()].Where(r => r.Open || r.Hold.BookingId == a.Root).OrderByDescending(r => r.Hold.BookingId != null).FirstOrDefault()?.Hold;
+        }
+        return all;
+    }
+
     public EfRegisterStore(MasterDbContext db) => _db = db;
     private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
 
@@ -460,6 +477,12 @@ public sealed class EfRegisterStore : IRegisterStore
                 if (m.AmendsSubmissionId is Guid parent) frontier.Add(parent); else roots.Add(m.SubmissionId);
         }
         if (roots.Count == 0) return roots;
+        return await RemovedAsync(roots);
+    }
+
+    /// <summary>R124: which of <paramref name="roots"/> an approved reversal removed, from their own chains only (see above).</summary>
+    private async Task<IReadOnlyCollection<Guid>> RemovedAsync(IReadOnlyCollection<Guid> roots)
+    {
         var chain = await ChainDownAsync(roots);
         var removed = new HashSet<Guid>();
         foreach (var root in roots)
@@ -489,9 +512,10 @@ public sealed class EfRegisterStore : IRegisterStore
         {
             var ids = frontier.Where(asked.Add).ToList();
             if (ids.Count == 0) break;
-            var rows = await (from s in subs
+            // R124: two lookups by key joined, not one condition with OR: that read (and, in a decision's transaction, locked) the whole table
+            var near = subs.Where(s => ids.Contains(s.SubmissionId)).Concat(subs.Where(s => s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value)));
+            var rows = await (from s in near
                               join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
-                              where ids.Contains(s.SubmissionId) || (s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value))
                               select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload,
                                            Seq = decisions.Where(d => d.SubmissionId == s.SubmissionId && (d.Decision == Decisions.Verify || d.Decision == Decisions.Approve)).Max(d => (long?)d.Id) }).ToListAsync();
             frontier = [];
@@ -561,7 +585,7 @@ public sealed class EfRegisterStore : IRegisterStore
             // the booking row is locked (UPDLOCK, HOLDLOCK) and read, never updated: an approved booking stays exactly as signed
             await _db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM qa.RegisterSubmissions WITH (UPDLOCK, HOLDLOCK) WHERE SubmissionId = {0}", id).ToListAsync();
             // R61 (Astra R60 M1): then the same eligibility rule as the awaiting-result list, on the locked row
-            var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible(await ReversedRootsAsync())).CountAsync();
+            var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible(await RemovedAsync([id]))).CountAsync();
             if (eligible != 1) { await tx.RollbackAsync(); return OutcomeWrite.Changed; }
             // R65 (Astra R64 H4, db/25): with the booking it was recorded against (the amendment in force, or the rework booking itself)
             _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note,
@@ -740,13 +764,25 @@ public sealed class EfRegisterStore : IRegisterStore
             WHERE s.ShopId = {shop} AND s.ProductionDate >= {from} AND s.Kind = {RegisterKinds.Rejection}
               AND j.Tag IS NOT NULL
             """).ToListAsync();
+        // R124: up the amendment links one level at a time for all of them, not one query for each booking
+        var above = new Dictionary<Guid, Guid?>();
+        var found = links.Where(x => wanted.Contains(x.Tag.Trim())).Select(x => x.Id).Distinct().ToList();
+        for (var level = found; level.Count > 0;)
+        {
+            foreach (var part in level.Chunk(1000))
+            {
+                foreach (var id in part) above[id] = null;
+                foreach (var r in await _db.Set<RegisterSubmissionRow>().Where(r => part.Contains(r.SubmissionId) && r.AmendsSubmissionId != null)
+                    .Select(r => new { r.SubmissionId, r.AmendsSubmissionId }).ToListAsync()) above[r.SubmissionId] = r.AmendsSubmissionId;
+            }
+            level = above.Values.OfType<Guid>().Where(p => !above.ContainsKey(p)).Distinct().ToList();
+        }
         var roots = new HashSet<Guid>();
-        foreach (var id in links.Where(x => wanted.Contains(x.Tag.Trim())).Select(x => x.Id).Distinct())
+        foreach (var id in found)
         {
             var cur = id;
             var seen = new HashSet<Guid>();
-            while (seen.Add(cur) && await _db.Set<RegisterSubmissionRow>().Where(r => r.SubmissionId == cur)
-                .Select(r => r.AmendsSubmissionId).SingleOrDefaultAsync() is Guid parent) cur = parent;
+            while (seen.Add(cur) && above[cur] is Guid parent) cur = parent;
             roots.Add(cur);
         }
         return (await ChainsAsync(roots)).Values.SelectMany(x => x)
@@ -825,10 +861,13 @@ public sealed class EfRegisterStore : IRegisterStore
         var w = wheelId.Trim();
         bool FailOn(string payload) { var p = RegisterPayload.FromJson(payload); return p.LeakResult == "Fail" && string.Equals(p.WheelId?.Trim(), w, StringComparison.OrdinalIgnoreCase); }
         var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
-        var versions = _db.Set<RegisterVersionRow>().AsNoTracking();
-        var candidates = await (from s in subs
-                                join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
-                                where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(v.Payload, "%\"leakResult\":\"Fail\"%")
+        // R124: this one read looks at every leak test ever made. The caller holds the wheel's own lock, so a FAIL of this wheel cannot arrive
+        // meanwhile; the hint keeps the transaction from holding (and soon locking) everybody else's bookings as well
+        var tests = _db.Set<RegisterSubmissionRow>().FromSqlRaw("SELECT * FROM qa.RegisterSubmissions WITH (READCOMMITTED)").AsNoTracking();
+        var texts = _db.Set<RegisterVersionRow>().FromSqlRaw("SELECT * FROM qa.RegisterVersions WITH (READCOMMITTED)").AsNoTracking();
+        var candidates = await (from s in tests
+                                join v in texts on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                                where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(EF.Functions.Collate(v.Payload, "Latin1_General_100_BIN2"), "%\"leakResult\":\"Fail\"%")
                                 select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, v.Payload }).ToListAsync();
         candidates = candidates.Where(c => FailOn(c.Payload)).ToList();
         if (candidates.Count == 0) return [];
@@ -938,7 +977,7 @@ public sealed class EfRegisterStore : IRegisterStore
         if (rc < 0) throw new RegisterShiftBusyException();
     }
 
-    public async Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today)
+    public async Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today, bool renew = false)
     {
         await using var tx = await BeginAsync();
         await LockAttendanceAsync(a.UserId);
@@ -949,7 +988,9 @@ public sealed class EfRegisterStore : IRegisterStore
             var current = await _db.Set<ShiftAttendanceRow>()
                 .FromSqlInterpolated($"SELECT * FROM qa.ShiftAttendance WITH (UPDLOCK) WHERE UserId = {a.UserId} AND EndedAt IS NULL")
                 .AsNoTracking().Where(x => x.HandoverAt == null).OrderByDescending(x => x.StartedAt).FirstOrDefaultAsync();
-            if (current != null && current.ShopId == a.ShopId && current.StationCode == a.StationCode &&
+            // R124: a person who stays on this shift after a change that got no answer takes a new attendance for the same place. The
+            // unanswered request names the old one, so it is refused if it still arrives.
+            if (!(renew && current?.Id == expected) && current != null && current.ShopId == a.ShopId && current.StationCode == a.StationCode &&
                 current.ProductionDate == a.ProductionDate && current.ShiftCode == a.ShiftCode &&
                 current.MachineIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Order().SequenceEqual(a.MachineIds.Order()))
             {

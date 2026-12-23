@@ -1,4 +1,4 @@
-"""R123 private review workbook generator. See README for required inputs."""
+"""R124 private review workbook generator. See README for required inputs."""
 from pathlib import Path
 from openpyxl import Workbook,load_workbook
 from openpyxl.styles import Font,Alignment,PatternFill
@@ -6,7 +6,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.pagebreak import Break
 from mr_crosswalk import compare,add_sheet
-import os,fitz
+import os,fitz,json
 os.umask(0o077)
 import sys
 d=Path(sys.argv[1]).resolve()
@@ -17,10 +17,12 @@ out=d/'for-review'
 src=load_workbook(d/'stage.xlsx')
 m=load_workbook(sys.argv[2],keep_links=False)
 cross=compare(src['Model cavities'],m.active)
-if sum(x[0]=='Master only' for x in cross)!=42:
- raise ValueError('Refresh crosswalk questions before using a different reference set')
+# R124: every count below comes from the staged master itself, so a different reference set cannot be described by old figures.
+only=sum(x[0]=='Master only' for x in cross); pairs=list(src['Model cavities'].values)[2:]; machines=list(src['Machines'].values)[2:]
+models=len({' '.join(str(r[1]).upper().split()) for r in pairs}); casting=sum(r[0]=='GDC' and bool(r[3]) for r in machines); machining=sum(r[0]=='MC' and bool(r[3]) for r in machines)
 if any((out/f).exists() for f in ['03-Feedback.xlsx','05-Machine-links.xlsx']):
  raise FileExistsError('Create a fresh output directory to preserve existing feedback')
+choices=json.loads((d/'choices.json').read_text())
 w=Workbook()
 w.remove(w.active)
 def table(name,title,note,headers,widths,rows,write=(),h=49):
@@ -35,9 +37,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R123   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R124   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R123     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R124     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):
@@ -51,7 +53,7 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.auto_filter.ref='A4:'+get_column_letter(len(headers))+str(s.max_row)
  return s
 q=[
-('A2','MR layout','Which of the 42 master-only pairs should appear in the MR layout? May the four detail and two subtotal placeholders be removed?'),
+('A2','MR layout',(f'Which of the {only} master-only pairs should appear in the MR layout? ' if only else 'Which model and cavity pairs of your master are missing from the MR layout? The practice page lists only the pairs on that layout. ')+'May the four detail and two subtotal placeholders be removed?'),
 ('A3a','Morning shift','What may be booked before the 09:00–10:00 update? If an earlier allocation applies, specify start and cut-off times and the rule after a holiday.'),
 ('A3b','Publication','Who may publish, replace or restore a list? May they publish a previous or future day? Does a partial update replace one cell or the whole list?'),
 ('A3c','Offline changes','If a tablet saves before a replacement list is published, should the original valid assignment apply when it reconnects?'),
@@ -83,7 +85,7 @@ table('Confirmed','02   /   Rules in this review','These are the current instruc
  ['HOLD','Section Incharge confirms the cavity. Maker records the rejection. Detection time is confirmation time.','Shop-specific tag, reusable after closure. Matching approval closes the HOLD. No release without rejection.',''],
  ['Approval','HOD approval only during the two days after month-end. The third day is final.','Valid queued entries retain the original detection day after shift closure.',''],
  ['Comparison','Use the start of the production day as the Plant Head baseline.','Review the approval movements example.',''],
- ['Coverage','60 casting and 56 machining numbers, 37 models and 241 model–cavity pairs.','16 operations and 56 causes. Downstream lists are examples.','']],[4],61)
+ ['Coverage',f'{casting} casting and {machining} machining numbers, {models} models and {len(pairs)} model–cavity pairs.',f'{len({(c[0],c[1]) for c in choices if c[4]=="Rework"})} operations and {sum(c[4]=="Rework" for c in choices)} causes. The PO, PT and FI machines are examples.','']],[4],51)
 toc=fitz.open(out/'02-Screens.pdf').get_toc()
 assert len(toc)==33
 s=table('Screen feedback','03   /   Screen review','Use the bookmark number in 02-Screens.pdf. Choose a result and explain any requested change.',['Page','Screen','Review result','Comment'],[12,52,23,65],[[i,t[1][2:].strip(),'',''] for i,t in enumerate(toc,1)],[3,4],43)
@@ -92,8 +94,7 @@ s.add_data_validation(dv);dv.add('C5:C37')
 add_sheet(w,cross)
 table('Machine coverage','05   /   Updated machine references','All revised numbers are included. Check the source rows and highlight any changes. These are private catalogue references only.',['Stage','Master row','Cell or section','Machine number','Comment'],[16,18,42,31,51],[[a,e,c,str(n),''] for a,b,c,n,e,*_ in list(src['Machines'].values)[2:]],[5],29)
 from review_controls import add_controls,link_coverage
-import json
-add_controls(table,json.loads((d/'choices.json').read_text()))
+add_controls(table,choices)
 w.save(out/'03-Feedback.xlsx')
 w=Workbook();w.remove(w.active)
 table('Instructions','Machine links   /   Proposed only','Review structure only. No figures are transferred and no mapping is activated.',['Tab','Action','Checks'],[23,70,56],[
@@ -112,4 +113,10 @@ for title,head,rows in [('Roster',['Stage','Machine'],[[r[0],str(r[3])] for r in
    c.fill=PatternFill('solid',fgColor='006963' if i==1 else 'DCEEFF' if not v else 'EAF4F6' if i%2==0 else 'FFFFFF')
    c.alignment=Alignment(vertical='center',indent=1)
 link_coverage(table)
-w.save(out/'05-Machine-links.xlsx')
+# LibreOffice stores the results of the Coverage formulas, for viewers that do not calculate.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worked_shift'))
+from worked_shift import recalc
+import shutil,tempfile
+with tempfile.TemporaryDirectory() as tmp:
+ w.save(Path(tmp)/'05-Machine-links.xlsx')
+ shutil.copy(recalc(str(Path(tmp)/'05-Machine-links.xlsx')),out/'05-Machine-links.xlsx')

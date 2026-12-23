@@ -59,7 +59,7 @@ def check(kit, work):
             expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
             assert [m['code'] for m in station['machines']]==[expected]
     assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
-    assert 'PRIVATE · R123 · OFFLINE' in html
+    assert 'PRIVATE · R124 · OFFLINE' in html
     assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
     for invalid in ['SYN-G123','Machine','7']:
         sheet.append(['SYN','SYN-LINE',invalid])
@@ -72,6 +72,22 @@ def check(kit, work):
         else:
             raise AssertionError(invalid)
         sheet.delete_rows(7,2)
+    # R124: the headings of a booking sheet. A known heading keeps its register row, a new one is added in the sheet's order.
+    known=[d['name'] for d in data['catalogue']['GDC-CAST'] if d['category']=='Casting']
+    order=Workbook(); order.remove(order.active)
+    for title,extra in [('GDC (SYN)',['Warm-Up']),('Post operations (SYN)',[])]:
+        s=order.create_sheet(title); s.append(['Model','Cavity','Casting']); s.append([None,None,*extra,known[0]+' CR','SYN new crack CR',*known[1:],'Total'])
+    order.save(work/'order.xlsx')
+    build(kit,work/'staged.xlsx',work/'order.html',None,work/'order.xlsx')
+    lists=json.JSONDecoder().raw_decode((work/'order.html').read_text().split('const data=',1)[1])[0]['suppliedDefects']
+    assert lists['GDC']==lists['PO']==[known[0],'SYN new crack',*known[1:]]
+    order['GDC (SYN)'].delete_cols(4); order.save(work/'short.xlsx')
+    try:
+        build(kit,work/'staged.xlsx',work/'short.html',None,work/'short.xlsx')
+    except ValueError as error:
+        assert '1 casting defects' in str(error) and not (work/'short.html').exists()
+    else:
+        raise AssertionError('A register defect missing from the sheet must stop the build')
     # Rebuild the private sample, with only invented rows, through the same
     # entry point used for the handover. The test never opens private inputs.
     staged=load_workbook(work/'staged.xlsx')

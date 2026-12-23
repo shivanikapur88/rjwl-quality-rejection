@@ -21,6 +21,7 @@ public static class MachiningReview
             .ToLookup(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId));
         var idleAt = ManagementReport.IdleLookup(selected);
         var conflictAt = ManagementReport.ConflictLookup(selected);
+        var usedUp = ManagementReport.ExhaustedLookup(selected);
         var missing = new HashSet<int>();
         var invalidGross = new HashSet<int>();
         var invalidNet = new HashSet<int>();
@@ -107,8 +108,9 @@ public static class MachiningReview
             {
                 var included = modelIds.ToHashSet();
                 var basis = ProductionRules.Classify(production.Where(p => included.Contains(p.ModelId??0)));
-                summary.Set(line,9,ManagementReport.Coverage(rejectFacts.Concat(selected.Where(f=>f.Kind==RegisterKinds.Production))
-                    .Where(f=>included.Contains(f.Payload.ModelId??0)), idleAt, conflictAt));
+                var checkedFacts = rejectFacts.Concat(selected.Where(f=>f.Kind==RegisterKinds.Production))
+                    .Where(f=>included.Contains(f.Payload.ModelId??0)).ToArray();
+                summary.Set(line,9,ManagementReport.WithExhaustion(ManagementReport.Coverage(checkedFacts, idleAt, conflictAt), checkedFacts.Any(usedUp)));
                 long? actual = ProductionRules.Actual(basis, n, c);
                 if (actual >= 0) summary.Set(line,6,actual);
                 if (actual >= e) summary.Set(line,8,actual-e);

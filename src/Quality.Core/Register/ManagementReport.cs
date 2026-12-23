@@ -79,7 +79,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         "Stage performance" or "Calculation definitions" or "All stages by station" or "Approved rework by casting" => "All stages",
         "Received after shift close" => "All shops",
         "Casting production" => Stages.Gdc,
-        "Downstream link review" => "PO • PT • FI",
+        "Downstream link review" or "Downstream source exceptions" => "PO • PT • FI",
         "Later positive output in selection" or "Output exceptions" => "GDC • MC",
         _ => name.Contains(" | ") ? name[..name.IndexOf(" | ",StringComparison.Ordinal)] : "Machine Shop"
     };
@@ -247,6 +247,10 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         static long Made(IEnumerable<PostedFact> rows) => rows.Where(f => f.Kind == RegisterKinds.Production).Sum(f => (long)(f.Payload.Produced ?? 0));
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
         var idleMc = IdleLookup(current);
+        var start = DateOnly.ParseExact(month+"-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var usedUp = ExhaustedLookup(current);
+        var usedUpEarlier = ExhaustedLookup((history ?? priorMonth ?? []).Where(f => f.ProductionDate < start));
+        bool Exhausted(PostedFact f) => f.ProductionDate < start ? usedUpEarlier(f) : usedUp(f);
         object?[] Figures(IEnumerable<PostedFact> group) => Calculate(group, null);
         object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt, Func<PostedFact,bool>? conflicts = null)
         {
@@ -257,7 +261,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (confirmedRules || counts.Any(f=>f.Payload.GrossMachining==true))
             {
                 var d = ProductionRules.Net(counts,rows);
-                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows,idleAt,conflicts) : null];
+                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? WithExhaustion(Coverage(rows,idleAt,conflicts),rows.Any(Exhausted)) : null];
             }
             var complete = true;
             var gross = true;
@@ -298,6 +302,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             .Select(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId)).ToHashSet();
         var conflictAt = ConflictLookup(basis);
         object?[] CurrentFigures(IEnumerable<PostedFact> group) => Calculate(group, idleMc, conflictAt);
+        var flagged = new Dictionary<(DateOnly, string, int?), string>();
         var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
@@ -308,6 +313,16 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (confirmedRules && g.All(IdleRow) && machinesWithLoss.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId))) continue;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
+            if (reason != null) flagged[(g.Key.ProductionDate, g.Key.ShiftCode, g.Key.MachineId)] = reason;
+        }
+        if (confirmedRules)
+        {
+            // R124: every booking of each machine and shift with a check, once, so that a warning can be followed to its entries.
+            var behind = day.Detail("Bookings behind production checks", "Day", "Shift", "Machine", "Model", "Entry", "Quantity", "Booking");
+            foreach (var f in basis.Concat(current.Where(f => Reject(f) && f.Payload.Category == RejectCategory.CRAM && usedUp(f))).Where(f => flagged.ContainsKey((f.ProductionDate, f.ShiftCode, f.Payload.MachineId)))
+                .OrderBy(f => f.ProductionDate).ThenBy(f => f.ShiftCode, StringComparer.Ordinal).ThenBy(f => f.Payload.MachineId).ThenBy(f => f.Kind, StringComparer.Ordinal).ThenBy(f => f.SubmissionId))
+                behind.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"), f.ShiftCode, Machine(f), f.Payload.ModelId is int id ? Model(id) : IdleRow(f) ? "Idle machine" : "Unassigned",
+                    f.Kind == RegisterKinds.Production ? "Production" : f.Payload.Category, (long?)(f.Kind == RegisterKinds.Production ? f.Payload.Produced : f.Payload.Quantity), f.SubmissionId.ToString()]);
         }
         var compare = totals.Detail("Monthly comparison", "Period", measures[3], measures[4], "Target %");
         void MonthRow(string period, IEnumerable<PostedFact> facts, decimal? limit)
@@ -321,7 +336,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         var known = totals.Detail("Recorded production", "Shift", "Known count", "Coverage");
         foreach (var g in basis.GroupBy(x => x.ShiftCode).OrderBy(g => g.Key))
             known.Rows.Add([g.Key, g.Any(x=>x.Payload.Produced.HasValue) ? Made(g) : null,
-                confirmedRules ? Coverage(g) : Figures(g)[0] is null ? "Incomplete" : "Recorded"]);
+                confirmedRules ? (string)Figures(g)[4]! : Figures(g)[0] is null ? "Incomplete" : "Recorded"]);
         var clients = Add("Customer and model", ["Customer", "Model", ..measures]);
         foreach (var g in basis.Where(f => !(f.Kind == RegisterKinds.Production && f.Payload.ModelId == null && f.Payload.Produced == 0)).GroupBy(f => Customer(f.Payload.ModelId ?? 0)).OrderBy(g => g.Key))
         {

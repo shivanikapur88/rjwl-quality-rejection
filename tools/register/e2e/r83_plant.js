@@ -14,6 +14,8 @@ const { call, login, ok, PW } = require('./seed');
 const BASE = process.argv[2] || 'http://127.0.0.1:5091';
 const OUT = process.argv[3] || 'register-e2e';
 const strict = process.argv.includes('--trace');
+// R124: with the clock host (src/Quality.Tests.ClockHost) the tablet's clock is moved by the same minutes, and the shift that must be running is named.
+const CLOCK = Number(process.env.QR_TEST_CLOCK_MINUTES || 0) * 60000, EXPECT_SHIFT = process.env.QR_TEST_SHIFT || '';
 const AXE = process.argv[4] || '';
 const SHOTS = path.join(OUT, 'screenshots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -33,6 +35,10 @@ const PEOPLE = [
 
 async function actor(browser, view) {
   const ctx = await browser.newContext({ viewport: VIEW[view], locale: 'en-IN', timezoneId: 'Asia/Kolkata', serviceWorkers: 'block' });
+  if (CLOCK) await ctx.addInitScript(by => {
+    const Real = Date;
+    window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + by); } static now() { return Real.now() + by; } };
+  }, CLOCK);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) errors.push(m.text()); });
@@ -89,6 +95,7 @@ async function sent(page) {
   if (ok(await call(pqm, 'GET', '/api/register/models'), 'models').some(m => m.modelName === P83M))
     throw new Error(`${P83M} already exists: the plant-profile run is for a fresh test database only; stopping before any write`);
   const day = cal.productionDate, castDay = addDays(day, -3);
+  if (EXPECT_SHIFT) check(`the run is in shift ${EXPECT_SHIFT}`, cal.currentShift === EXPECT_SHIFT, cal.currentShift);
 
   // ---- fixture (writes): synthetic people, model and cavities 1, 2 and 3 (cavity numbers, not shifts)
   const admin = await login('admin', 'Synthetic-Admin-2026!');
@@ -184,7 +191,16 @@ async function sent(page) {
         await radio(gp,'castingShift','S2');
         await gp.locator('#app form button[type=submit]').click();
         await gp.getByText(/Choose a casting shift that had started/).first().waitFor();
-      } else console.log('SKIP: S1-only tablet warning during S2. API chronology was checked.');
+        check('S1: the tablet stops a casting shift that has not started',true);
+      } else {
+        // R124: in S2 a wheel cast in this S2 is allowed on the day and stopped for the day after
+        await radio(gp,'castingShift','S2'); await settle(gp);
+        check('S2: the tablet offers the running shift as the casting shift',await gp.locator('input[name=castingShift][value=S2]').isChecked() && await gp.locator('input[name=castingShift][value=S2]').isEnabled());
+        await gp.fill('[name=castingDate]',addDays(day,1)); await settle(gp);
+        await gp.locator('#app form button[type=submit]').click(); await settle(gp);
+        check('S2: the tablet stops a casting date after today',await gp.locator('#app form p.error').isVisible(),await gp.locator('#app form p.error').innerText().catch(()=>''));
+        await gp.fill('[name=castingDate]',day); await settle(gp);
+      }
       await radio(gp,'castingShift','S1');
       const receipt=gp.waitForResponse(r=>r.url().endsWith('/submissions')&&r.request().method()==='POST');
       await gp.locator('#app form button[type=submit]').click();

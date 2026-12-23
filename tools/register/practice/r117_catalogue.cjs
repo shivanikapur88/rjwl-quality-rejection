@@ -23,10 +23,11 @@ const {chromium}=require('playwright');
     if(x.category==='ReworkOperation')continue;
     const group=x.category==='ReworkCause'?x.operation:x.category;
     n.set(group,(n.get(group)||0)+1);
-    rows.push([stage,group,n.get(group),x.name,x.category==='ReworkCause'?'Rework':stage==='FI'?'PT example':stage==='PO'?'Example':'Defect']);
+    rows.push([stage,group,n.get(group),x.name,x.category==='ReworkCause'?'Rework':/^Post-op/.test(x.name)?'Example':'Defect']);
    }
   }
-  assert.equal(rows.filter(x=>x[4]==='Rework').length,56);
+  const own=JSON.parse(fs.readFileSync(process.argv[2],'utf8').split('const data=')[1].split(', columns=')[0]).makerOperations;
+  assert.equal(rows.filter(x=>x[4]==='Rework').length,own.reduce((n,o)=>n+o.causes.length,0));   // every cause of the page's own list
   fs.writeFileSync(target,JSON.stringify(rows),{flag:'wx',mode:0o600});
   console.log(rows.length,'review choices');
  }finally{await browser.close()}

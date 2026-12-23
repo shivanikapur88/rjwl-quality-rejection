@@ -135,7 +135,9 @@ public static class PostedView
 /// <summary>A period rate with its working shown: rejects / production, what is counted and what is left out.</summary>
 public sealed record PeriodRate(string Name, int Rejects, long? Production, decimal? Rate, string Basis, IReadOnlyList<string> Exclusions)
 {
-    public string Text => Production is null ? $"{Name}: {Rejects} rejects · production count missing" : Production == 0
+    /// <summary>R124: machining was counted, but more wheels are booked as setting than were counted. The count is not missing.</summary>
+    public bool SettingAboveCount { get; init; }
+    public string Text => SettingAboveCount ? $"{Name}: {Rejects} rejects · setting above the production count · rate not assessed" : Production is null ? $"{Name}: {Rejects} rejects · production count missing" : Production == 0
         ? $"{Name}: {Rejects} rejects · no production · rate not assessed" : $"{Name}: {Rejects} / {Production} = {Rate:0.00}%";
 }
 
@@ -162,12 +164,14 @@ public static class RegisterRates
         // The production basis is recorded on new machining counts.
         int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
         var excl = (missingCounts ?? []).ToList();
+        // Net is null for a mixed basis too: only a gross count smaller than its setting is named so.
+        var over = hasMc && mc == null && ProductionRules.Classify(prod.Where(f => machiningShops.Contains(f.ShopId)).Select(f => f.Payload)) == ProductionRules.Basis.Gross;
         PeriodRate Make(string n, int r, long? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
         return [
             Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
             Make("CR", cr, hasGdc ? gdc : null, "warm-up + casting defects over GDC production (setting usage adds 0)"),
-            Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production"),
-            Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production"),
+            Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production") with { SettingAboveCount = over },
+            Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production") with { SettingAboveCount = over },
         ];
     }
 }

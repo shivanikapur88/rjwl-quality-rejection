@@ -48,12 +48,12 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 hold.HoldReviewAtUtc=DateTime.SpecifyKind(hold.Created,DateTimeKind.Utc).AddDays(1);
                 hold.HoldCheckedAtUtc=checkedAt;
             }
-        foreach (var record in list.Where(x => x.BookingId.HasValue))
-        {
-            var revision = await Match(record, record.BookingId!.Value);
+        // R124: all records in one read. One at a time, a month of closed records cost several queries each.
+        var booked = list.Where(x => x.BookingId.HasValue).ToList();
+        var revisions = await closure.MatchAllAsync(booked.Select(x => (x, x.BookingId!.Value)).ToList());
+        foreach (var (record, revision) in booked.Zip(revisions))
             record.RequiresReconciliation = revision == null || revision.EffectiveId != record.EffectiveId ||
                 revision.EffectiveVersion != record.EffectiveVersion;
-        }
         // Recover from an interrupted post-approval close without writing on GET.
         // The hint grants no rights. Candidates and Finish repeat all checks.
         if (ctx.ConfirmedRules && ctx.RegisterRole != RegisterRoles.Operator)
@@ -75,13 +75,9 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 var byTag = approved.Where(s=>s.Kind==RegisterKinds.Rejection &&
                     s.Status==SubmissionStatus.Approved && !s.IsReversal && s.ApprovedPayload?.HoldTag!=null)
                     .ToLookup(s=>s.ApprovedPayload!.HoldTag!.Trim(),Root,StringComparer.OrdinalIgnoreCase);
-                foreach (var item in shop)
-                    foreach (var root in byTag[item.Ref!.Trim()].Distinct())
-                        if (await Match(item,root) != null)
-                        {
-                            item.ClosurePending=true;
-                            break;
-                        }
+                var pairs = shop.SelectMany(item => byTag[item.Ref!.Trim()].Distinct().Select(root => (item, root))).ToList();
+                foreach (var ((item, _), match) in pairs.Zip(await closure.MatchAllAsync(pairs)))
+                    if (match != null) item.ClosurePending=true;
             }
         }
         return Ok(list);
@@ -106,9 +102,17 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
     {
         var ctx = await Context();
         var st = ctx?.Stations.FirstOrDefault(s => s.Code == request.Station);
-        if (ctx?.RegisterRole != RegisterRoles.Operator || st == null) return Forbid();
+        if (ctx?.RegisterRole != RegisterRoles.Operator) return Forbid();
         var reference = request.Ref?.Trim();
         var machine = request.Machine?.Trim();
+        // R124: a report this person already stored is confirmed first. The answer may have been lost, and the station, model or day may no
+        // longer be open to them: a HOLD that exists is never answered as refused.
+        bool Same(RegisterIssue x) => x.Station == request.Station && x.Date == request.Date && x.Shift == request.Shift && x.Ref == reference &&
+            x.Issue == request.Issue && x.Machine == machine && (request.ModelId == null || x.ModelId == request.ModelId);
+        if (request.Id != Guid.Empty && await db.RegisterIssues.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.Id && x.OwnerId == Me.Id) is { } stored)
+            return Same(stored) ? Ok(stored) : Conflict();
+        // Not stored, and this person no longer books here: a definite refusal, so the tablet can release what it kept.
+        if (st == null) return StatusCode(403, new { code = "issue_station" });
         if (machine != null && (machine.Length == 0 || machine.Any(char.IsControl))) return BadRequest();
         if (reference != null && (reference.Length == 0 || reference.Any(char.IsControl))) return BadRequest();
         if (request.Issue == 8 && !st.Kinds.Contains(RegisterKinds.Rejection)) return BadRequest();
@@ -128,9 +132,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         catch (DbUpdateException e) when (e.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
         {
             var prior = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.Id);
-            if (prior == null || prior.Station != item.Station || prior.Date != item.Date || prior.Shift != item.Shift ||
-                (item.ModelId.HasValue && prior.ModelId != item.ModelId) || prior.Ref != item.Ref || prior.Issue != item.Issue || prior.Machine != item.Machine) return Conflict();
-            return Ok(prior);
+            return prior != null && Same(prior) ? Ok(prior) : Conflict();
         }
         return Ok(item);
     }
@@ -193,14 +195,16 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
             .Select(x=>x.BookingId).ToListAsync()).ToHashSet();
         var tagged = rows.Where(x => x.Status == SubmissionStatus.Approved &&
             string.Equals(x.ApprovedPayload?.HoldTag?.Trim(), item.Ref, StringComparison.OrdinalIgnoreCase));
+        var roots = new List<Guid>();
         foreach (var row in tagged)
         {
             var root = row;
             var seen = new HashSet<Guid>();
             while (root.AmendsSubmissionId is Guid parent && seen.Add(parent) &&
                 rows.FirstOrDefault(x=>x.SubmissionId == parent) is Submission up) root = up;
-            if (used.Add(root.SubmissionId) && await Match(item, root.SubmissionId) is { } c) eligible.Add(c);
+            if (used.Add(root.SubmissionId)) roots.Add(root.SubmissionId);
         }
+        eligible.AddRange((await closure.MatchAllAsync(roots.Select(r => (item, r)).ToList())).OfType<HoldClosure.Candidate>());
         if (ctx.StageTraceability && (eligible.Count > 1 || eligible.Count == 1 &&
             (item.Ref == null || !await register.UniqueHoldOwnerAsync(item.ShopId, item.Date, item.Shift,
                 item.Ref, eligible[0].BookingId, true))))

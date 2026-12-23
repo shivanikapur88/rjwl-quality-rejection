@@ -45,21 +45,8 @@ public sealed partial record ManagementReport
         var summary=Section("Executive summary").Detail("Machining balance","A gross","B incl. setting","C setting","D actual","E actual MR","MR balance","MR %");
         // A setting deduction exhausting positive gross needs traceable context for CRAM.
         // Never add CRAM to the MR numerator or compare CRAM quantity with gross.
-        static (DateOnly,string,int?,int?) KeyOf(PostedFact f) =>
-            (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId);
-        var cramKeys=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==Stages.Machining &&
-            f.Payload.Category==RejectCategory.CRAM).Select(KeyOf).ToHashSet();
-        var setups=setup.GroupBy(KeyOf).ToDictionary(g=>g.Key,g=>Qty(g));
-        var exhausted=machining.GroupBy(KeyOf).Where(g=>cramKeys.Contains(g.Key) &&
-            ProductionRules.Classify(g.Select(f=>f.Payload))==ProductionRules.Basis.Gross &&
-            setups.GetValueOrDefault(g.Key)>0 && g.Sum(f=>(long)(f.Payload.Produced??0))==setups[g.Key])
-            .Select(g=>g.Key).ToHashSet();
-        string McCoverage(IEnumerable<PostedFact> group)
-        {
-            var status=Coverage(group,idleMc);
-            if (exhausted.Count==0 || !group.Any(f=>exhausted.Contains(KeyOf(f))) || status.Contains("Check deductions")) return status;
-            return status is "Recorded" or "Includes zero" ? "Check deductions" : status+" · Check deductions";
-        }
+        var exhausted=ExhaustedLookup(machining.Concat(facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==Stages.Machining)));
+        string McCoverage(IEnumerable<PostedFact> group) => WithExhaustion(Coverage(group,idleMc),group.Any(exhausted));
         var net=ProductionRules.Net(machining,setup);
         long e=Qty(mr), c=Qty(setup);
         summary.Rows.Add([ProductionRules.Classify(machining.Select(f => f.Payload)) is ProductionRules.Basis.Gross or ProductionRules.Basis.Idle ?
@@ -69,6 +56,25 @@ public sealed partial record ManagementReport
         var cells=detail.Detail("Casting production","Cell","Machine","Model / cavity","Wheels");
         foreach(var g in casting.GroupBy(f=>(f.Payload.CastingCell,f.Payload.MachineId,f.Payload.ModelId,f.Payload.DieId)))
             cells.Rows.Add([g.Key.CastingCell??"Historical",Machine(g.First().Payload),IdleRow(g.First()) ? "Idle machine" : Cavity(g.First().Payload),g.Sum(f => (long?)f.Payload.Produced)]);
+        // R124: the state of the production a later stage is rated on: casting for PO and every cavity rate, machining for PT and FI.
+        var castingRejects=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==Stages.Gdc &&
+            RejectCategory.CountsAsRejection(f.Payload.Category)).ToArray();
+        var castingRows=casting.Concat(castingRejects).ToArray();
+        var machiningRows=machining.Concat(mr).Concat(setup).ToArray();
+        string SourceState(IEnumerable<PostedFact> group, bool cast, string dimension)
+        {
+            var rows=(cast ? castingRows : machiningRows).AsEnumerable();
+            var first=group.First().Payload;
+            if (dimension=="Model") rows=rows.Where(f=>f.Payload.ModelId==first.ModelId);
+            else if (dimension=="Cavity") rows=rows.Where(f=>f.Payload.ModelId==first.ModelId && f.Payload.DieId==first.DieId);
+            else if (dimension=="Customer")
+            {
+                var name=first.ModelId is int id ? customer(id) : null;
+                rows=rows.Where(f=>f.Payload.ModelId is int m && customer(m)==name);
+            }
+            var set=rows.ToArray();
+            return set.Length==0 ? "" : cast ? CastingCoverage(set,false,idleGdc) : Coverage(set,idleMc,machiningConflicts);
+        }
         foreach(var code in new[]{Stages.Gdc,Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
         {
             bool mc=code==Stages.Machining, downstream=code is Stages.Final or Stages.PreTreatment;
@@ -121,6 +127,10 @@ public sealed partial record ManagementReport
                         d == null ? actual && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? "Check deductions" : "Missing production" :
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
                         lost > d ? "Check deductions" : cavity || downstream ? "Period comparison" : "Recorded";
+                    // R124: a stage without its own count is rated on an earlier stage's production. Say what is known to be wrong with
+                    // that production, and never let one model's count hide another's.
+                    if (!unmapped && known && !mixed && code != Stages.Gdc && (!mc || cavity))
+                        check = WithSourceGaps(check, g, actual, SourceState(g, cavity || code == Stages.PostOps, dimension));
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
                     if ((code == Stages.Gdc || (mc && !cavity)) ? g.Any(conflicts) : made.Any(conflicts))
                         check = WithConflict(check);
@@ -179,7 +189,7 @@ public sealed partial record ManagementReport
                 var actual = total.Input - (total.Gross ? used : 0);
                 var overrun = positive && actual>=0 && rejected.GetValueOrDefault(k)>actual &&
                     (gdc || f.Payload.Category==RejectCategory.MR || total.Gross && f.Payload.Category==RejectCategory.Setting);
-                var invalid=overrun || !gdc && exhausted.Contains(KeyOf(f)) || total.Gross && used>total.Input;
+                var invalid=overrun || !gdc && exhausted(f) || total.Gross && used>total.Input;
                 if (positive && !invalid && (!total.Gross || f.Payload.Category==RejectCategory.Setting || total.Input!=used)) continue;
                 var reason = invalid ? "Check deductions" : positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
                 var next=later.GetValueOrDefault(Link(f))?.FirstOrDefault(d=>d>f.ProductionDate);
@@ -190,6 +200,31 @@ public sealed partial record ManagementReport
                     Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,total.Gross ? total.Input : null,gdc ? null : used,reason,f.SubmissionId.ToString()]);
             }
         }
+        // R124: the PO, PT and FI bookings whose model has no usable production in the selection. Listed, never moved or allocated.
+        var unsupported = reconciliation.Detail("Downstream source exceptions",
+            "Day","Shift","Stage","Model / cavity","Category","Quantity","Production source","Production","Check","Booking");
+        foreach (var code in new[]{Stages.PostOps,Stages.PreTreatment,Stages.Final})
+        {
+            bool cast = code == Stages.PostOps;
+            var made = (cast ? casting : machining).ToLookup(f=>f.Payload.ModelId);
+            var used = setup.ToLookup(f=>f.Payload.ModelId);
+            foreach (var g in facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
+                RejectCategory.CountsAsRejection(f.Payload.Category)).GroupBy(f=>f.Payload.ModelId).OrderBy(g=>g.Key))
+            {
+                var counts = made[g.Key].ToArray();
+                var total = ProductionRules.Net(counts, cast ? [] : used[g.Key]);
+                var reason = ModelGap(counts, total, Qty(g), !cast);
+                if (reason == null) continue;
+                foreach (var f in g.OrderBy(f=>f.ProductionDate).ThenBy(f=>f.ShiftCode).ThenBy(f=>f.SubmissionId))
+                    unsupported.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Cavity(f.Payload),f.Payload.Category,
+                        f.Payload.Quantity,cast ? "GDC" : "MC",total,reason,f.SubmissionId.ToString()]);
+            }
+        }
+        // R124: the summary must not say Clear while this report lists exceptions of any stage. An observation alone is not one.
+        if (pending.Rows.Count + unsupported.Rows.Count > 0)
+            foreach (var row in Section("Executive summary").Breakdown.Where(t=>t.Name=="Data completeness").SelectMany(t=>t.Rows).Where(r=>r[0] is "Exceptions"))
+                row[1]="Review required";
+        definitions.Rows.Add(["Downstream source","PO, PT and FI rejects","Model production in the selection","Review only. No allocation."]);
         definitions.Rows.Add(["Output exceptions","GDC and MC only","Selected shifts","Review only. No allocation."]);
         definitions.Rows.Add(["Cavity comparison","Casting by model and cavity","Selected period","Casting date basis pending"]);
         definitions.Rows.Add(["Later output","Selected shifts","Observation only","Loss stays on detection day"]);

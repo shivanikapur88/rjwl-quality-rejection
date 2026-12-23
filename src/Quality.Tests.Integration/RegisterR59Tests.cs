@@ -240,17 +240,19 @@ public sealed partial class RegisterTests
             const string route = "qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)";   // R61
             const string effective = "qa.RegisterDecisions EffectiveSubmissionId EffectiveVersion CK_RegisterDecisions_Effective (db/25)";   // R65
             const string binding = "qa.TR_RegisterDecisions_EffectiveBinding (db/27)";   // R66; R67: db/27's text
-            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, binding, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
+            const string listing = "qa.RegisterUnresolvedBindings missing or not readable (db/27)";   // R124: and its listing
+            const string amends = "qa.RegisterSubmissions IX_RegisterSubmissions_Amends (db/29)";   // R124: and the index that keeps decisions from locking the whole register
+            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, binding, listing, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome, amends], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             // R60 (Astra R59-revised H1): readiness also names the one-outcome index until db/23 has run
-            Assert.Equal([route, effective, binding, oneOutcome], await Missing());
+            Assert.Equal([route, effective, binding, listing, oneOutcome, amends], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "23_upgrade_master_register_r60")));
             // R61 (Astra R60 H4): and the recorded route until db/24 has run
-            Assert.Equal([route, effective, binding], await Missing());
+            Assert.Equal([route, effective, binding, listing, amends], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));   // safe to run again
             // R65 (Astra R64 H4): and the rework result's binding until db/25 has run
-            Assert.Equal([effective, binding], await Missing());
+            Assert.Equal([effective, binding, listing, amends], await Missing());
             // R66 (Astra R65 M6): db/26 needs db/25 first (50260, nothing changed)
             Assert.Equal(50260, (await Assert.ThrowsAsync<SqlException>(() => SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66"))).Number);
             // R67 (Astra R66 M2): and so does db/27 (50270, nothing changed)
@@ -258,13 +260,16 @@ public sealed partial class RegisterTests
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));   // safe to run again
             // R66 (Astra R65 M6): and the binding trigger until db/26 has run
-            Assert.Equal([binding], await Missing());
+            Assert.Equal([binding, listing, amends], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));   // safe to run again
             // R67 (Astra R66 M2): db/26's trigger (walk cut at 50 links) is reported until db/27 replaces it
-            Assert.Equal([binding], await Missing());
+            Assert.Equal([binding, listing, amends], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));   // safe to run again
+            Assert.Equal([amends], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "29_upgrade_master_register_r124")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "29_upgrade_master_register_r124")));   // safe to run again
             Assert.Empty(await Missing());
             // and db/26 run again afterwards puts its own text back: reported until db/27 runs again
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));

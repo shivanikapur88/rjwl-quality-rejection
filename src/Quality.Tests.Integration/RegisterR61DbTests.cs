@@ -155,8 +155,33 @@ public sealed partial class RegisterTests
         await using var c = new SqlConnection(cs); await c.OpenAsync();
         await using var cmd = new SqlCommand(readiness, c);
         await using var rd = await cmd.ExecuteReaderAsync();
-        while (await rd.ReadAsync()) if (rd.GetString(0).Contains("(db/2", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/24)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/25)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/26)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/27)", StringComparison.Ordinal)) list.Add(rd.GetString(0)); // db/24 to db/27 are not run on these scratch databases
+        while (await rd.ReadAsync()) if (rd.GetString(0).Contains("(db/2", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/29)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/24)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/25)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/26)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/27)", StringComparison.Ordinal)) list.Add(rd.GetString(0)); // db/24 to db/27 are not run on these scratch databases
         return list;
+    }
+
+    /// <summary>R124: db/29 before the register tables exist stops (52901), changes nothing and says so; after them it completes.</summary>
+    [Fact]
+    public async Task R124_db29_says_whether_it_completed()
+    {
+        if (SqlFixture.Server is null) return;
+        var cs = await R61ScratchAsync("R124Pre", "01_master_schema", "03_seed_reference", "04_seed_phenomena", "08_upgrade_master_review_fixes", "11_upgrade_master_shifts_corrections",
+            "13_upgrade_master_production_counts", "16_upgrade_master_login_known_clients", "17_upgrade_master_phenomenon_report_class", "18_upgrade_master_analysis_datasets");
+        try
+        {
+            const string version = "SELECT COUNT(*) FROM qa.SchemaVersions WHERE Script = N'29_upgrade_master_register_r124'";
+            var script = await R61ScriptAsync("29_upgrade_master_register_r124");
+            var (errors, messages) = await R61RunContinuingAsync(cs, script);
+            Assert.Equal([52901], errors); Assert.Equal(0, await SqlFixture.Scalar<int>(cs, version));
+            Assert.Contains(messages, m => m.Contains("did NOT complete", StringComparison.Ordinal)); Assert.DoesNotContain(messages, m => m.Contains("completed. Run 15", StringComparison.Ordinal));
+            await SqlFixture.RunScripts(cs, "19_upgrade_master_shopfloor_register");
+            for (var run = 0; run < 2; run++)
+            {
+                (errors, messages) = await R61RunContinuingAsync(cs, script);
+                Assert.Empty(errors); Assert.Equal(1, await SqlFixture.Scalar<int>(cs, version));
+                Assert.Contains(messages, m => m.Contains("completed. Run 15", StringComparison.Ordinal)); Assert.DoesNotContain(messages, m => m.Contains("did NOT complete", StringComparison.Ordinal));
+            }
+        }
+        finally { await R61DropAsync(cs); }
     }
 
     /// <summary>M5: a missing db/22 stops db/23 at its prerequisite (50040), and a runner that carries on after the failed batch

@@ -128,7 +128,7 @@ public sealed partial record ManagementReport
         if (confirmedRules)
         {
             var bases = audit.Detail("Comparison inputs","Period","Basis","Coverage");
-            bases.Rows.Add(["Baseline",InputBasis(previous.Where(Basis)),old[4]]);
+            bases.Rows.Add(["Baseline",InputBasis(previous.Where(Basis)),WithExhaustion(Coverage(previous.Where(Basis)),previous.Where(Basis).Any(ExhaustedLookup(previous)))]);
             bases.Rows.Add(["Revised",InputBasis(basis),month[4]]);
         }
         var dpr = Add("DPR reconciliation","Day","MR","DPR MR","Punched","DPR production","DPR setting","Check");
@@ -183,6 +183,7 @@ public sealed partial record ManagementReport
         var state = Section("Executive summary").Detail("Data completeness","Check","State");
         var gaps = Section("Daily reconciliation").Breakdown.Single(t => t.Name == "Production checks");
         state.Rows.Add(["Production", Section("Shift comparison").Rows.Count == 0 || gaps.Rows.Any(r => !Equals(r[^1],"Zero production")) ? "Incomplete" : "Recorded"]);
+        // A register month with the confirmed rules adds its GDC and later-stage exceptions afterwards (see ApplyConfirmed).
         state.Rows.Add(["Exceptions", exceptions.Rows.Any(r => (int)r[1]! > 0) ||
             Section("HOLD and ageing").Rows.Any(r => Equals(r[^1],"Review required")) ? "Review required" : "Clear"]);
         state.Rows.Add(["Production basis","Provisional"]);

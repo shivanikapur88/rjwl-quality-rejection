@@ -1,4 +1,4 @@
-# R123 release candidate | Installation and recovery
+# R124 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -10,7 +10,7 @@
 
 ## Database sequence
 
-Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R123 adds no tables or columns over R112. It replaces the diagnostic procedure of script 27.
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -30,7 +30,7 @@ For application rollback before new writes, restore the preserved compatible API
 
 ## R116 allocation storage
 
-Read docs/register/R123_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+Read docs/register/R124_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
 
 Before the first start with a journal, sign in on each tablet that holds unsent entries and wait until all of them are sent. The journal has no assignments for a time before its first revision, so a casting entry written earlier is refused when it arrives later.
 
@@ -54,7 +54,7 @@ Publish into a new empty directory. Retain build symbols separately for authoris
 
 ## R123 diagnostic and journal checks
 
-In the isolated upgrade rehearsal, rerun script 27 on the master database even if the R67 objects already exist. It refreshes the administrator's unresolved-binding procedure and uses session-local temporary tables. No stored results are rewritten. Compare unresolved IDs and reasons before and after. Run script 15 again, as script 27 says, then check permissions and readiness. Readiness does not tell the R122 procedure from the R123 one, so keep the record of the rerun. Then run the diagnostic under the normal timeout.
+In the isolated upgrade rehearsal, rerun script 27 on the master database even if the R67 objects already exist. It refreshes the administrator's unresolved-binding procedure and uses session-local temporary tables. No stored results are rewritten. Compare unresolved IDs and reasons before and after. Run script 15 again, as script 27 says, then check permissions and readiness. From R124 readiness reports a missing or outdated procedure (see below). Then run the diagnostic under the normal timeout.
 
 If the journal head, revision directory or any part is missing or unreadable, stop publication. Preserve the complete directory and all adjacent files before recovery. Restore a verified matching head and revision set together under the single writer. Never initialise an empty journal to bypass an error. Check the last revision and dated assignments before reopening publication.
 
@@ -62,4 +62,27 @@ Keep the same protected key ring and application identity across restarts. In th
 
 For an interrupted first start there may be no backup. With the writer stopped, preserve the entire original folder. Only if the head is absent, the only part is revision zero, its original input matches, and there is independent confirmation that no publication occurred, initialise a fresh journal in a separate empty directory with that verified input. Compare all assignments before use. If any condition is uncertain, stop for recovery review.
 
-With ALLOW_SNAPSHOT_ISOLATION on, a standalone call reads one consistent set and does not hold up bookings. With it off, or when the upgrade script counts the rows, the diagnostic holds read locks until it ends and can delay writes. Run both outside active booking times. The R122 procedure fails with error 3964 when the option is on. Rerun script 27 from this release to replace it. The manifest counts the files it verifies, excluding SHA256SUMS.txt itself.
+With ALLOW_SNAPSHOT_ISOLATION on, a standalone call reads one consistent set and does not hold up bookings. With it off, or when the upgrade script counts the rows, the diagnostic holds read locks on bookings, versions and decisions until it ends, so nobody can save meanwhile (about two seconds at 60,000 bookings in the rehearsal). Up to R123 it took these locks step by step and could be cancelled by a deadlock with somebody booking. From R124 it cannot take part in such a deadlock at its own reads. Run both outside active booking times. The R122 procedure fails with error 3964 when the option is on. Rerun script 27 from this release to replace it. The manifest counts the files it verifies, excluding SHA256SUMS.txt itself.
+
+## R124 database version check
+
+`/api/health/ready` now compares the text of the listing that script 27 creates with the text this release expects. It reads the definition only. It never runs the listing. The answer names the scripts to run, in order. The names of the objects go to the restricted service log only.
+
+**This check needs the register switched on.** The release has it off, and readiness then says `"register": "off"` and `"status": "ok"` without looking at the register scripts. Before a trial, start the API on an isolated test copy of the databases with `Register__Enabled=true` and read the answer there.
+
+The order on the master database is 26, 27, 28, 29, then 15 on all three databases.
+
+| What happened | What readiness says | What to do |
+| --- | --- | --- |
+| Script 27 has not run, or the listing was removed | not ready, "Run db/27, then db/15 again" | Run 27, then 15 |
+| The listing is the R122 or R123 version or any other text | not ready, "Run db/27, then db/15 again" | Run 27, then 15 |
+| Script 26 was run again after 27 | not ready, names db/27 | Run 27, then 15. Script 26 puts its older trigger back |
+| Script 27 ran but 15 did not run after it | not ready, names db/27 and db/15 | Run 15. If the message stays, run 27, then 15 |
+| Script 29 has not run, or its index was removed or switched off | not ready, "Run db/29, then db/15 again" | Run 29, then 15 |
+| Script 27 was interrupted | as before the script (it is one transaction) | Run 27 again, then 15 |
+
+A login that may not read a definition does not see that the procedure exists, so a missing procedure and a missing right give the same message. Script 15 gives the API login `VIEW DEFINITION` on `qa.RegisterUnresolvedBindings`. The API login still cannot run the procedure. Each script can be run again without harm. Readiness reads the database again after ten seconds, so no restart is needed after a repair.
+
+**Script 29.** Every decision reads the corrections of a booking. Without this index SQL Server reads the whole bookings table and locks it until the decision ends. With 40,000 bookings and three people working at the same time, about one action in six was refused with "somebody else is working on this" and some waited five seconds. Run it outside working hours: writing to the bookings table waits while the index is built.
+
+An R123 or older API runs on the R124 database. It does not check the listing or the index. The additional right does not affect it.
