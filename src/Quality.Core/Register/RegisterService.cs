@@ -50,6 +50,13 @@ public sealed record RegisterHold(Guid Id, string Tag, string Station, DateOnly 
 public interface IRegisterStore
 {
     Task<RegisterHold?> FindHoldAsync(int shop, string tag, Guid? root);
+    /// <summary>R124: <see cref="FindHoldAsync"/> of many tags and bookings of one shop at once, each answered as that one answers it.</summary>
+    async Task<IReadOnlyDictionary<(string Tag, Guid Root), RegisterHold?>> FindHoldsAsync(int shop, IReadOnlyCollection<(string Tag, Guid Root)> asked)
+    {
+        var all = new Dictionary<(string, Guid), RegisterHold?>();
+        foreach (var a in asked.Distinct()) all[a] = await FindHoldAsync(shop, a.Tag, a.Root);
+        return all;
+    }
     Task<IReadOnlyList<Station>> GetStationsAsync();
     Task<IReadOnlyList<string>> GetUserStationsAsync(int userId);
     /// <summary>The defect options of every stage (db/19 qa.RegisterDefects), in sheet order.</summary>
@@ -130,7 +137,7 @@ public interface IRegisterStore
     Task<DateTime?> LastReceiptAsync(int shopId, DateOnly date, string shift);
     /// <summary>Ends the user's open attendance records (at <paramref name="at"/>) and adds the new one, in one transaction.</summary>
     Task LockAttendanceAsync(int userId);
-    Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today);
+    Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today, bool renew = false);
     Task<int> EndAttendanceAsync(int userId, DateTime at);
     Task<IReadOnlyList<ShiftAttendance>> ListAttendanceAsync(int? userId, int? shopId, DateOnly date, string? shift);
     /// <summary>B3 (Astra H4/H8): runs <paramref name="work"/> in one transaction holding the shop-shift's exclusive lock, so a
@@ -1036,6 +1043,14 @@ public sealed class RegisterService
     /// <summary>R64 (Astra R63 M4): the original booking at the top of an amendment chain.</summary>
     public async Task<string?> MachineCodeForHoldAsync(int? id) =>
         id is int n ? (await _master.GetMachineAsync(n))?.MachineCode : null;
+
+    /// <summary>R124: <see cref="MachineCodeForHoldAsync"/> of many machines, each read once.</summary>
+    public async Task<IReadOnlyDictionary<int, string?>> MachineCodesForHoldAsync(IEnumerable<int> ids)
+    {
+        var codes = new Dictionary<int, string?>();
+        foreach (var id in ids.Distinct()) codes[id] = await MachineCodeForHoldAsync(id);
+        return codes;
+    }
 
     public async Task<bool> IssuePlaceValidAsync(StationContext st, DateOnly date, string shift, string? machine)
     {
@@ -2717,7 +2732,7 @@ public sealed class RegisterService
     }
 
     /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
-    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null, Guid? expectedAttendanceId = null)
+    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null, Guid? expectedAttendanceId = null, bool renew = false)
     {
         await BindAllocationClockAsync();
         var role = RoleOf(u);
@@ -2764,7 +2779,7 @@ public sealed class RegisterService
             if (role == RegisterRoles.Operator && _options.SupervisedTrial && !await ReadyForTrialAsync(date, stamp))
                 return Fail<ShiftAttendance>(ErrorKind.Conflict, "trial_not_ready", TrialNotReady);
             var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, stamp, null);
-            var active = await _store.StartAttendanceAsync(a, expectedAttendanceId, today);
+            var active = await _store.StartAttendanceAsync(a, expectedAttendanceId, today, renew);
             return active is null
                 ? Fail<ShiftAttendance>(ErrorKind.Conflict, "stint_changed", "The active shift changed. Refresh and check your shift before starting again.")
                 : ServiceResult<ShiftAttendance>.Ok(active);

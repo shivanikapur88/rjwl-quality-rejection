@@ -643,7 +643,7 @@
       // B7 (Astra H7): the register is switched off on this server, or limited to the people of a supervised trial
       if (REGISTER_SWITCH.has(e.code)) { try { sessionStorage.removeItem(SKEY); } catch { } resetPersonState(); showLogin(e.message); return; }
       // B3 (Astra M5): offline after a reload: an operator carries on from the shift kept on this tablet (at most 16 hours old)
-      const kept = e.network ? await Outbox.getContext(owner()).catch(() => null) : null;
+      const kept = e.network || e.status >= 500 ? await Outbox.getContext(owner()).catch(() => null) : null;
       if (!here()) return;
       if (kept && kept.value && kept.value.ctx && kept.value.ctx.registerRole === 'Operator' && kept.value.ctx.userId === S.session.userId) {
         // R54 (Astra H3): a stint this tablet handed over is never restored as open (the Close retires it in the kept context too;
@@ -1126,7 +1126,7 @@
       // B9 (Astra H1): an entry an earlier version of the app sent and the server refused as out of date was not stored: it is sent
       // again, as stored, under its own number, by this version
       // B10 (Astra H1): never an entry inherited from B8 or older, held for a person to check
-      const old = items.filter(o => o.state === 'refused' && o.code === 'app_out_of_date' && !o.held);
+      const old = items.filter(o => o.state === 'refused' && o.code === 'app_out_of_date' && !o.held && o.refusedApp !== APP_N);   // R124: once for each app version, not at every wake
       if (old.length) { for (const o of old) await Outbox.requeue(o.id, Outbox.revOf(o), own).catch(() => false); try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; } }
       for (const queued of items) {
         if (!mine()) break;
@@ -1198,7 +1198,7 @@
           await update(it.id, x => { x.sending = null; x.lastError = T('{0} It is sent again automatically; do not enter it again.', problem(r)); });
           if (mine()) scheduleRetry(); break;
         }
-        else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) {
+        else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && ['shift_busy', 'concurrent_change'].includes(r.body.code))) {   // R124: a database conflict stored nothing and is not a refusal
           // B5 (Astra H1): a server error (a 502 from a proxy after the server stored it, a 503) does not say the entry was not
           // stored: it stays uncertain, with its own id, and is sent again
           await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; });
@@ -1227,7 +1227,7 @@
           }
           await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
             lastError: found === 'mismatch' ? 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' : problem(r),
-            code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code }));
+            code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code, refusedApp: APP_N }));
           if (mine()) toast('An entry was not accepted. Open it to correct it.');
         }
       }
@@ -1450,7 +1450,7 @@
   function notSavedCard(only) {
     const list = only || notSavedHere();
     if (!list.length) return null;
-    const placeOf = x => { const st = stationOf(x.stationCode); return T('{0} · {1} · shift {2}', st ? st.name : idText(x.stationCode || ''), fmtDate(x.productionDate), idText(x.shiftCode || '')); };
+    const placeOf = x => { const st = stationOf(x.stationCode); return T('{0} · {1} · shift {2}', st ? tr(st.name) : idText(x.stationCode || ''), fmtDate(x.productionDate), idText(x.shiftCode || '')); };
     const done = x => x.why === 'changed' ? 'I have checked my entries' : x.fix ? 'I have corrected it again' : 'I have entered it again';
     return el('section', { class: 'card', 'aria-labelledby': 'notSavedTitle' },
       el('h2', { id: 'notSavedTitle', text: Tn(list.length, 'An entry was not saved', '{0} entries were not saved') }),
@@ -1752,7 +1752,7 @@
       }
       if (same()) { await operatorHome(); if(same()) toast('Wheel placed on HOLD'); }
     } catch (e) {
-      if ([400,409].includes(e.status)) {
+      if ([400,409].includes(e.status) || e.status===403 && e.code==='issue_station') {
         try { await Outbox.releaseRefusedHold(own,id,body.id); }
         catch { if(same()) toast(deskFailure); return; }
         if (same()) { await operatorHome(); if(same()) toast(HOLD_REFUSED); }
@@ -1790,7 +1790,7 @@
           if (r?.id !== body.id) return deskFailure;
           if (hold) await Outbox.finishDraft(guard.owner,guard.id);
         } catch (e) {
-          if (hold && held && [400,409].includes(e.status)) {
+          if (hold && held && ([400,409].includes(e.status) || e.status===403 && e.code==='issue_station')) {
             await Outbox.releaseRefusedHold(guard.owner, guard.id, held.id);
             held = null;
             return HOLD_REFUSED;
@@ -2175,7 +2175,8 @@
       const result=await send();
       if (changing) {
         // Do not release the fence if recording the completed change fails.
-        if (!visitPreview()) localStorage.setItem(endedKey(previous),'changed');
+        // R124: a Start that kept the same attendance (an older server) ended nothing.
+        if (!visitPreview() && result?.id!==previous) localStorage.setItem(endedKey(previous),'changed');
       }
       uncertain=false;
       return result;
@@ -2261,7 +2262,7 @@
       el('h2',{text:'Earlier drafts'}),
       el('p',{class:'note warn',text:'Read only. Check these entries with the Quality Manager before entering anything again.'}),rows) : null;
   }
-  const START_WAIT = 'Shift change not confirmed. Open Change station and start the intended new shift again before entering anything.';
+  const START_WAIT = 'Shift change not confirmed. Open Change station and start the shift you want again, the new one or this one, before entering anything.';
   const HOLD_WAIT = 'A HOLD is waiting for confirmation. Check the pending HOLD before continuing.';
   const HOLD_REFUSED = 'HOLD was refused. Check the tag and model, then try again.';
   const CHECK_HOLD = 'Check pending HOLD';
@@ -2558,20 +2559,25 @@
           }
         }
         const os = S.ctx.openShift;
+        const chosenOpen = os && os.stationCode === station.code && os.productionDate === fd.get('date') &&
+            os.shiftCode === fd.get('shift') && (!machinesAtStart() ||
+              (os.machineIds?.length === machines.length && machines.every(id=>os.machineIds.includes(id))));
         if (now && previousId!==os?.id) {
           rememberEnd(previousId);
           await keepContext();
-          if (same()) { await operatorHome(); toast(SHIFT_ENDED); }
+          // R124: a Start whose answer was lost did arrive: this is the shift that was asked for.
+          if (same()) { await operatorHome(); toast(chosenOpen ? 'Shift started.' : SHIFT_ENDED); }
           return;
         }
-        if (os && os.stationCode === station.code && os.productionDate === fd.get('date') &&
-            os.shiftCode === fd.get('shift') && (!machinesAtStart() ||
-              (os.machineIds?.length === machines.length && machines.every(id=>os.machineIds.includes(id))))) {
+        // R124: staying after a change that got no answer takes a new attendance for this same shift, so that the unanswered change is
+        // refused if it still arrives. Nothing is entered before the server says so.
+        const stay = chosenOpen && moving(draftPrefix(shiftKey())) === 'start';
+        if (chosenOpen && !stay) {
           await operatorHome();
           return;
         }
         const start = () => call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines,
-          expectedAttendanceId: os?.id || '00000000-0000-0000-0000-000000000000', app: APP_N } });
+          expectedAttendanceId: os?.id || '00000000-0000-0000-0000-000000000000', app: APP_N, ...(stay ? { renew: true } : {}) } });
         if (os) {
           const result = await withDraftGate(shiftKey(),DRAFT_MOVE,start);
           if (result?.draftError) throw Error(tr(result.draftError));
@@ -2789,7 +2795,7 @@
     const shiftMachines = (station.machines || []).filter(m => os.machineIds.includes(m.id));
     const head = el('section', { class: 'card' },
       el('div', { class: 'row between' },
-        el('div', {}, el('h2', { text: T('{0} · Shift {1}', station.name, k.shift) }),
+        el('div', {}, el('h2', { text: T('{0} · Shift {1}', tr(station.name), k.shift) }),
           el('p', { class: 'muted', text: shiftMachines.length && machinesAtStart() ? T('{0} · started {1} · machines {2}', fmtDate(k.date), fmtTime(os.startedAt), shiftMachines.map(m => m.code).join(', ')) : T('{0} · started {1}', fmtDate(k.date), fmtTime(os.startedAt)) })),
         el('div', { class: 'row' },
           el('button', { type: 'button', class: 'btn', text: machinesAtStart() ? 'Change station or machines' : 'Change station', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
@@ -3283,7 +3289,7 @@
       body: [el('p', { class: 'meta', text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })),
         el('p', { class: 'meta', text: T('Booked at {0}', placeText(s.stationCode, s.productionDate, s.shiftCode)) }),
         pending ? el('p', { class: 'note warn', role: 'status', text: T('Your request to book this again at {0} got no answer from the server. Keep that place to send the same request again; the server says whether it was booked.', placeText(pending.body.stationCode, pending.body.productionDate, pending.body.shiftCode)) }) : null,
-        el('label', { for: sid, text: 'Station' }), el('select', { id: sid, name: 'station' }, stations.map(st => el('option', { value: st.code, text: st.name ? `${st.code} · ${st.name}` : st.code, selected: st.code === at.stationCode }))),
+        el('label', { for: sid, text: 'Station' }), el('select', { id: sid, name: 'station' }, stations.map(st => el('option', { value: st.code, text: st.name ? `${st.code} · ${tr(st.name)}` : st.code, selected: st.code === at.stationCode }))),
         el('label', { for: did, text: 'Production day' }), el('input', { id: did, name: 'date', type: 'date', value: at.productionDate, max: S.cal && S.cal.productionDate ? addDays(S.cal.productionDate, 1) : null }),
         el('label', { for: hid, text: 'Shift' }), el('select', { id: hid, name: 'shift' }, ((S.cal && S.cal.shifts) || []).map(sh => el('option', { value: sh.shiftCode, text: T('Shift {0}', sh.shiftCode), selected: sh.shiftCode === at.shiftCode }))),
         // R58 (Astra R57 L1): with one level the new entry goes for approval, not verification
@@ -3969,7 +3975,7 @@
     const finalSaid = opts.correct ? monthFinalText(opts.correct.productionDate) : opts.amend ? monthFinalText(opts.amend.target.productionDate)
       : opts.rebook ? monthFinalText(opts.rebook.s.productionDate) || monthFinalText(opts.rebook.date) : null;
     if (finalSaid) { submit.disabled = true; if (saveNext) saveNext.disabled = true; }
-    form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
+    form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', tr(station.name), fmtDate(k.date), k.shift) }),
       finalSaid ? el('p', { class: 'note bad', role: 'alert', id: 'monthFinal', text: finalSaid }) : null,
       opts.rebook && p0.detectedLocal ? el('p',{class:'note',text:'A rebooked entry keeps the time the reject was found.'}) : null,
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
@@ -4233,7 +4239,7 @@
           return;
         }
       } catch (e) {
-        const m = e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message;
+        const m = e.network && opts.correct ? 'No answer from the server. The correction may have been saved. Refresh and check this entry before sending it again.' : e.message;
         // R82 Fable check (twelfth review, finding 3): a failure after the person left the form is said where they are now
         // Astra R82 (thirteenth review) M1: the form is gone, so a failure that shows nothing was recorded says so and asks for the entry
         // again, on the screen and in a note that stays on the shift and Start screens until the person says it was entered again
@@ -4659,7 +4665,7 @@
     let left; try { left = (await Outbox.forOwner(owner0)).filter(o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations)); } catch { left = null; }
     if (!live()) return;
     if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
-    const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }));
+    const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', tr(station.name), fmtDate(k.date), k.shift) }));
     // R52 (Fable UI/UX F01): the outcome of the last Close press stays here, beside the button, until the card is drawn again.
     // R53 (Astra H2): only the note of this visit and this stint
     let h = null;
@@ -4826,7 +4832,7 @@
         // closed by pressing "Close my shift" again (a new Close). R53 (Astra L1): the shop as the Close recorded it
         case 'earlier': {
           const m = res.mark;
-          const here0 = (stationOf(k.station) || {}).name || '';
+          const here0 = tr((stationOf(k.station) || {}).name || '');
           say(T(res.settled === 'closed' ? 'An earlier Close on this tablet ({0}, {1}, shift {2}) is settled: it was done. Your shift at {3} is still open: press "Close my shift" again to close it.'
             : 'An earlier Close on this tablet ({0}, {1}, shift {2}) is settled: it was not done and is cancelled. Your shift at {3} is still open: press "Close my shift" again to close it.', closeShop(m), fmtDate(m.productionDate), m.shiftCode, here0), 'warn', m);
           redraw(); return;
@@ -4996,7 +5002,7 @@
             plan = {...body,preview:diff.preview};
             publish.hidden = !(diff.added.length || diff.removed.length);
           } catch (error) {
-            changes.append(el('p',{role:'alert',text:allocationMessage(error) || tr('Check the reason, date, columns and IDs. Reload the list if it changed.')}));
+            changes.append(el('p',{role:'alert',text:allocationMessage(error) || tr(error.network ? 'No answer from the server. Nothing was published. Preview again when the tablet is online.' : 'Check the reason, date, columns and IDs. Reload the list if it changed.')}));
           } finally { busy(false); }
         };
         function allocationMessage(error) {
@@ -8192,11 +8198,12 @@
     }
     if (!values) return;
     if (await groupFirst()) return;
+    const shown = S.view, visit0 = S.visit;
     try {
       await call(`/api/register/submissions/${s.submissionId}/decision`, { method: 'POST', body: { version: s.currentVersion, decision, note: (values.note || '').trim() || null, duplicateOf: values.dup || null } });
       toast(decision === 'Approve' ? 'Approved and signed.' : decision === 'Return' ? (s.amendsSubmissionId ? 'Returned to the Quality Manager who raised it.' : 'Returned to the operator.') : 'Voided as duplicate.');
     } catch (e) { toast(e.code === 'decided_meanwhile' || e.code === 'already_decided' || e.code === 'stale_version' ? T('{0} The list is refreshed.', tr(e.message)) : e.message); }
-    go(S.view);
+    if (S.view === shown && S.visit === visit0) go(shown);   // R124: a form opened meanwhile (Amend) keeps its values
   }
 
   // Authorise each local reference against attendance returned by the handover
@@ -8317,7 +8324,7 @@
     const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
       return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
-        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.production === null ? 'Count missing' : 'No production' }),
+        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? 'Count missing' : 'No production' }),
         el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
         r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,

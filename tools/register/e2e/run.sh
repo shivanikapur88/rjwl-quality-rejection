@@ -9,6 +9,7 @@
 # same way) with one booking per review-row page for r77_rehearsal.js (R77: the page-52 confirmation and the failed migration),
 # then (R83) the plant-profile screens on QRR83_* (r83_plant.js), and stops the API. R78 (Astra R77 L2): the rehearsal no longer adds bookings to the R59 evidence day of QRREG_*.
 set -euo pipefail
+# Build first: dotnet build src/Quality.Api src/Quality.Tests.ClockHost (one after the other).
 if [[ $(git -C "$(dirname "$0")" rev-parse --is-shallow-repository) == true ]]; then
   echo "B9–B14 need historical builds. Run git fetch --unshallow before starting this suite." >&2
   exit 1
@@ -84,12 +85,14 @@ unset Register__HistoricalFixture
 # MR and CRAM rejects, and no machine list at Start (r83_plant.js).
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
 unset Register__ReviewRows__RowPage Register__ReviewRows__ReadPage R77_DATABASE
-for profile in legacy trace; do
-if [ "$profile" = trace ]; then
+# R124: the strict profile runs twice, in S1 and in S2, whatever the time is now: the same API behind a test clock (10:00 and 22:00 IST).
+BASE_OUT="$OUT"
+for profile in legacy trace-S1 trace-S2; do
+if [ "$profile" != legacy ]; then
   kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
-  prefix=QRR90
+  prefix=QRR90${profile#trace-S}
   export Register__StageTraceability=true
-  OUT="$OUT/trace"
+  OUT="$BASE_OUT/trace"; [ "$profile" = trace-S2 ] && OUT="$BASE_OUT/trace_s2"
   mkdir -p "$OUT"
 else
   prefix=QRR83
@@ -103,13 +106,23 @@ export Register__OneWheelPerPunch=true Register__CavityRequired=true Register__U
 # R83 follow-up (Astra R83 L2): the documented section S settings too: the month closes on the 1st, the HOD corrects until the 2nd,
 # and the S1/S2 cutover (30 days back, so the run's own days are S1/S2 days and A/B/C are history); r83_plant.js asserts them
 export Register__MonthEndLockDays=0 Register__MonthEndHodDays=2 Register__ShiftCutover="$(date -u -d '-30 days' +%F)"
-(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r83.log" 2>&1) & API=$!
+if [ "$profile" = legacy ]; then
+  unset QR_TEST_CLOCK_MINUTES QR_TEST_SHIFT
+  (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r83.log" 2>&1) & API=$!
+else
+  export QR_TEST_SHIFT="${profile#trace-}"
+  hour=10; [ "$QR_TEST_SHIFT" = S2 ] && hour=22
+  export QR_TEST_CLOCK_MINUTES=$(( hour * 60 - (10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M)) ))
+  (cd "$ROOT/src/Quality.Tests.ClockHost" && exec dotnet bin/Debug/net10.0/Quality.Tests.ClockHost.dll 5091 "$QR_TEST_CLOCK_MINUTES" > "$OUT/api_r83.log" 2>&1) & API=$!
+fi
 for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
 done
 node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r83.json"
 eval "$SQLCMD" -b -d ${prefix}_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
-node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE" "--$profile"
+node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE" "--${profile%%-*}"
+# R124: every role's screens in English and Hindi, at six sizes, on the entries the plant screens just made. It books nothing.
+if [ "$profile" = trace-S1 ]; then PRACTICE_AXE="$AXE" node "$ROOT/tools/register/practice/r124-roles.cjs" http://127.0.0.1:5091; fi
 
 # Use the existing disposable legacy profile after the scored screens. These
 # checks change the synthetic operator's attendance. Leave trace mode isolated.

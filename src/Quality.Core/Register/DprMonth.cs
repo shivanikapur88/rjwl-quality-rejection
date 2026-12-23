@@ -178,6 +178,9 @@ public static class RegisterDpr
                     _ => null,
                 };
                 rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage });
+                // R124: the day's total deducts every setting wheel. A model whose own row cannot carry its setting makes the rows differ from the day.
+                if (usage > 0 && processed is null && days[^1].MachiningProduction != null)
+                    notes.Add($"{date:d MMM yyyy} · {model}: {usage} setting wheels have no sufficient machining count of this model. The day's production deducts them; the model rows do not add up to the day.");
             }
             foreach (var f in day.Where(f => f.Kind == RegisterKinds.Rework))
                 rework.Add(new DprReworkRow(date, f.Payload.ReworkStage ?? "", f.Payload.ReworkOperation ?? "", string.IsNullOrWhiteSpace(f.Payload.Defect) ? null : f.Payload.Defect, f.Payload.Operations ?? 0));

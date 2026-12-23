@@ -23,6 +23,7 @@ Use synthetic data only. The register stays disabled in the release with two app
 ## Corrections from the last code check
 
 13. **Analysis of a published register month.** A stage with few rejects was rated only over the days between its first and last reject. One PT reject on one day in a month of 3,100 pieces showed 1.00% instead of 0.03%. The rate now covers every day on which the register records that stage. Uploaded workbooks keep their existing rule (A11 in BUSINESS_DECISIONS.md, to be confirmed with the plant).
+    *Clarified in R124:* the test month has 31 days of 100 machined pieces, 3,100 in all. Its hand-made PT figures leave day 31 blank, so PT covers 30 days, 30 × 100 = 3,000, and the rate is 1 ÷ 3,000. The 100 pieces are an uncovered day. They are not rejects or setting of an earlier stage, and MR is never deducted from this production.
 14. **HOLD age in the management report.** An open HOLD older than one day now shows "Review age". The report read the setting before it was applied.
 15. **Defect and model lists on the tablet.** If a list could not be read at start, the tablet replaced its good offline copy with an empty one. The last good list now stays.
 16. **Double taps and late answers.** "Correct Entry" and "Start my shift" send one request. A late answer to Close shift, Confirm handover or a review decision no longer moves the person to another screen.

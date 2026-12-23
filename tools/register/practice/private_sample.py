@@ -8,7 +8,27 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 
-def build(kit, staged, output, template=None):
+def supplied_defects(path, known):
+    """The casting and post operations headings of the plant's booking sheet, in its order. A trailing CR only marks the sheet's stage:
+    a heading the register already has keeps the register's name. Headings with CR and without a register row keep their text without CR."""
+    book = load_workbook(path, data_only=True, read_only=True, keep_links=False)
+    names = {' '.join(n.upper().split()): n for n in known}
+    def read(title):
+        sheet = next(s for s in book if s.title.upper().startswith(title))
+        row = next(r for r in sheet.iter_rows(min_row=1, max_row=12, values_only=True) if any(str(v or '').strip().upper().startswith('OTHERS') for v in r))
+        out = []
+        for v in row[2:]:
+            name = ' '.join(str(v or '').split())
+            if not name or name.upper() in ('TOTAL', 'WARM-UP'): continue
+            if name.upper().endswith(' CR'): name = name[:-3].strip()
+            name = names.get(name.upper(), name)
+            if name.upper() in (x.upper() for x in out): raise ValueError('A defect heading is repeated in ' + title)
+            out.append(name)
+        return out
+    return {'GDC': read('GDC'), 'PO': read('POST')}
+
+
+def build(kit, staged, output, template=None, sequence=None):
     if output.suffix != '.html' or any((p/'.git'/'HEAD').exists() or (p/'.git').is_file() for p in output.resolve().parents):
         raise ValueError("Use a new private HTML file outside source control")
     if kit.resolve() in output.resolve().parents:
@@ -39,6 +59,13 @@ def build(kit, staged, output, template=None):
             for die in model['dies']:
                 die['mrMatch'] = status[key(model['modelName']), key(die['cavityNo'])]
         fixture['mrCompared'] = True
+    if sequence is not None:
+        known = [d['name'] for d in fixture['catalogue']['GDC-CAST'] if d['category'] == 'Casting']
+        fixture['suppliedDefects'] = supplied_defects(sequence, known)
+        lost = [n for n in known if n not in fixture['suppliedDefects']['GDC']]
+        if lost: raise ValueError(f'{len(lost)} casting defects of the register are not on the supplied sheet')
+        new = [n for n in fixture['suppliedDefects']['GDC'] if n not in known]
+        print(f"Supplied casting list: {len(known)} known, {len(new)} without a register row; post operations: {len(fixture['suppliedDefects']['PO'])}")
     day = date.fromisoformat(fixture['context']['date'])
     counts = Counter()
     cells = {}
@@ -81,7 +108,7 @@ def build(kit, staged, output, template=None):
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
     if 'castingCells:data.reviewCells' not in page or 'm.reviewCell===v.castingCell' not in page:
-        raise ValueError('Rebuild the R123 practice template with cell validation')
+        raise ValueError('Rebuild the R124 practice template with cell validation')
     if 'const cellMachines = ()' not in page or 'm.reviewCell===p.castingCell' not in page:
         raise ValueError('Rebuild the practice template with roster filtering')
     page = page.replace('s87.qr.', 'private104.qr.').replace('sam87-practice-', 'private104-practice-')
@@ -91,7 +118,7 @@ def build(kit, staged, output, template=None):
         raise ValueError('Unexpected practice template')
     page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
     page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
-    if 'R123 ·' not in page: raise ValueError('Use the R123 practice template')
+    if 'R124 ·' not in page: raise ValueError('Use the R124 practice template')
     page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
     page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
     page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')

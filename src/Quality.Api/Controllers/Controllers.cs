@@ -120,6 +120,13 @@ public sealed class HealthController : ControllerBase
                 AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id AND e.type_desc IN (N'INSERT', N'UPDATE')) = 2
                 AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id) = 2)
         UNION ALL
+        -- R124: db/27's listing for the HOD, by its text as above. Only its definition is read (VIEW DEFINITION, db/15); it is never run here.
+        -- A login that may not read it does not see it at all, so a missing listing and a missing right give the same line.
+        SELECT CASE WHEN OBJECT_ID(N'qa.RegisterUnresolvedBindings', N'P') IS NULL THEN N'qa.RegisterUnresolvedBindings missing or not readable (db/27)'
+                    ELSE N'qa.RegisterUnresolvedBindings of another version (db/27)' END
+        WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND ISNULL(HASHBYTES('SHA2_256', REPLACE(OBJECT_DEFINITION(OBJECT_ID(N'qa.RegisterUnresolvedBindings', N'P')), NCHAR(13), N'')), 0x) <> 0x532E0520163E912F0FD2D4E6A34974C894C30D5546C2CB05ADF5769B2205694D
+        UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
@@ -153,7 +160,25 @@ public sealed class HealthController : ControllerBase
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_VersionDecision (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_VersionDecision' AND i.is_unique = 1 AND i.has_filter = 0 AND i.is_disabled = 0
                 AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo,Decision')
+        UNION ALL
+        -- R124 (db/29): the index that finds a booking's corrections. Without it every decision reads and locks the whole table.
+        SELECT N'qa.RegisterSubmissions IX_RegisterSubmissions_Amends (db/29)' WHERE OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal = 1 JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                WHERE i.object_id = OBJECT_ID(N'qa.RegisterSubmissions') AND i.name = N'IX_RegisterSubmissions_Amends' AND i.is_disabled = 0 AND i.has_filter = 0 AND c.name = N'AmendsSubmissionId')
         """;
+
+    /// <summary>R124: the scripts to run, in order, for what readiness found missing. The answer is anonymous: it names scripts of this
+    /// package only. The objects themselves go to the server log.</summary>
+    public static string RegisterAdvice(IReadOnlyCollection<string> missing)
+    {
+        var issues = missing.Any(m => m.Contains("RegisterIssue", StringComparison.Ordinal));
+        if (issues && missing.All(m => m.Contains("RegisterIssue", StringComparison.Ordinal))) return "RegisterIssue is unavailable. Apply db/28 to Master and repeat db/15 with the API login.";
+        var scripts = missing.Select(m => System.Text.RegularExpressions.Regex.Match(m, @"\((db/\d+)\)$")).Where(m => m.Success).Select(m => m.Groups[1].Value)
+            .Concat(issues ? ["db/28"] : []).Distinct().Order(StringComparer.Ordinal).ToList();
+        var rights = missing.Any(m => !m.Contains("RegisterIssue", StringComparison.Ordinal) && (!m.EndsWith(')') || !m.Contains("(db/", StringComparison.Ordinal)));
+        var text = rights ? "register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook)." : "register: the database is not at this release's version.";
+        return scripts.Count == 0 ? text : text + (rights ? " If this message stays, run " : " Run ") + string.Join(", ", scripts) + ", then db/15 again" + (rights ? "." : " (see the database runbook).");
+    }
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
     /// turn a healthy database into a cached "unavailable" for everybody (third full review).</summary>
@@ -224,7 +249,7 @@ public sealed class HealthController : ControllerBase
                 components["register"] = missing.Count == 0 ? "ok" : "unavailable";
                 if (missing.Count > 0)
                 {
-                    warnings.Add(missing.Any(m => m.Contains("RegisterIssue")) ? "RegisterIssue is unavailable. Apply db/28 to Master and repeat db/15 with the API login." : "register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
+                    warnings.Add(RegisterAdvice(missing));
                     HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError("Readiness: register schema or grants missing: {Missing}", string.Join(", ", missing));
                 }
             }
@@ -599,7 +624,7 @@ public sealed class RegisterController : ApiControllerBase
     private readonly Quality.Data.EfRegisterStore _store;
     public RegisterController(Quality.Core.Register.RegisterService svc, Quality.Data.EfRegisterStore store) { _svc = svc; _store = store; }
 
-    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null, Guid? ExpectedAttendanceId = null);
+    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null, Guid? ExpectedAttendanceId = null, bool Renew = false);
     /// <param name="AttendanceId">B11 (Astra H4): the stint the operator's Close is for (taken when Close was pressed).</param>
     /// <param name="CloseId">B11 (Astra H3): this Close's own number, chosen on the tablet; a repeat is answered, never done twice.</param>
     public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0, Guid? AttendanceId = null, Guid? CloseId = null, int? App = null);
@@ -653,7 +678,7 @@ public sealed class RegisterController : ApiControllerBase
         await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
 
     [HttpPost("shift/start")]
-    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App, b.ExpectedAttendanceId));
+    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App, b.ExpectedAttendanceId, b.Renew));
 
     [HttpPost("shift/end")]
     public async Task<IActionResult> EndShift() => Map(await _svc.EndShiftAsync(Me));

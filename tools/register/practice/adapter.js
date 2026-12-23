@@ -8,12 +8,18 @@ for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspect
  if(stage!=='PT'){
   data.stations.push(station);
   const choices = data.catalogue[pt.code].filter(d=>d.category==='CRAM');
-  const names = stage==='PO' ? ['Post-op fault 1','Post-op fault 2','Post-op fault 3','Post-op fault 4','Post-op other'] : choices.map(d=>d.name);
-  data.catalogue[code]=names.map((name,i)=>({...choices[i],stage,id:10000+id+i,stableKey:'SYN-'+stage+'-'+(i+1),
-   category:stage==='PO'?'Casting':'CRAM',name,heading:name,sourceSheet:stage,requiresRemark:stage==='PO'?i===4:choices[i].requiresRemark}));
+  // R124: FI has its own list, as the register does (script 22): no run-out, three paint defects. Not the PT list.
+  const names = stage==='PO' ? data.suppliedDefects?.PO || ['Post-op fault 1','Post-op fault 2','Post-op fault 3','Post-op fault 4','Post-op other']
+   : choices.map(d=>d.name).filter(n=>n!=='RUN OUT').flatMap(n=>n==='GAS BLOCK' ? ['OVER DIE COAT',n] : /^OTHERS/.test(n) ? ['PAINT PEEL OFF','OVER DFT',n] : [n]);
+  data.catalogue[code]=names.map((name,i)=>({...choices[0],stage,id:10000+id+i,stableKey:'SYN-'+stage+'-'+(i+1),
+   category:stage==='PO'?'Casting':'CRAM',name,heading:name,sourceSheet:stage,requiresRemark:/oth/i.test(name)}));
  }
  station.machines=[{id,code:'SYN-'+stage+'1',name:'Synthetic '+stage}];
  station.kinds=station.kinds.filter(k=>k!=='Production');
+}
+if(data.suppliedDefects){   // private review only: the casting list of the plant's own sheet; a name the register has keeps its row
+ const st=data.stations.find(s=>s.stage==='GDC'),was=data.catalogue[st.code],casting=was.filter(d=>d.category==='Casting');
+ data.catalogue[st.code]=[...was.filter(d=>d.category!=='Casting'),...data.suppliedDefects.GDC.map((name,i)=>casting.find(d=>d.name===name)||{...casting[0],id:10700+i,name,heading:name,stableKey:'REVIEW-GDC-'+(i+1)})];
 }
 if(data.makerOperations){
  c.makerWorkflow=true;
@@ -37,8 +43,8 @@ const msg=(en,hi)=>hindi?hi:en;
 $('reviewProfile').textContent = [
  msg('Offline practice · Simulated handover','ऑफ़लाइन अभ्यास · शिफ्ट सौंपने का अभ्यास'),
  data.reviewCells ? msg('Private static roster','निजी स्थिर सूची') : msg('Sample roster','नमूना सूची'),
- msg('No daily assignments. PO, PT and FI machines and defect options are examples.',
-     'दैनिक सूची उपलब्ध नहीं है। PO, PT और FI की मशीनें और डिफ़ेक्ट विकल्प उदाहरण हैं।'),
+ msg('No daily assignments. PO, PT and FI machines are examples.','दैनिक सूची उपलब्ध नहीं है। PO, PT और FI की मशीनें उदाहरण हैं।')
+  + (data.suppliedDefects ? '' : msg(' PO defect options are examples.',' PO के डिफ़ेक्ट विकल्प उदाहरण हैं।')),
  msg('Practice totals update here until reload. Excel downloads and PDFs are fixed examples.',
      'पेज फिर खोलने तक अभ्यास के कुल यहाँ बदलते हैं। एक्सेल और पीडीएफ स्थिर उदाहरण हैं।')
 ].join(' · ');
@@ -211,6 +217,16 @@ function stageRates(idle, conflicts=conflictingMachines()){
    }
    output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0?percentage(count,units)+'%':null,check]);
 
+ }
+ // R124, as in the report: a stage without its own count says what is known to be wrong with the production it uses,
+ // and one model's count never hides another's.
+ const gaps=[msg('Missing production','उत्पादन दर्ज नहीं है'),msg('Check deductions','कटौती जाँचें'),msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट')];
+ const clash=msg('Conflicting counts','गिनती में अंतर है'), rowOf=(stage,dim,label)=>output.find(r=>r[0]===stage&&r[1]===dim&&r[2]===label);
+ for(const dim of ['Model','Customer','Cavity'])for(const row of output.filter(r=>r[1]===dim && r[0]!=='GDC' && (r[0]!=='MC'||dim==='Cavity'))){
+   const own=dim!=='Customer'?[]:data.models.filter(m=>(m.customer||'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[m.modelName]||'3'))===row[2]).map(m=>rowOf(row[0],'Model',m.modelName));
+   const states=[row,rowOf(dim==='Cavity'||row[0]==='PO'?'GDC':'MC',dim,row[2]),...own].filter(Boolean).map(r=>r[6]);
+   const found=gaps.filter(g=>states.some(s=>s.includes(g)));
+   if(found.length)row[6]=[...row[6].includes(clash)?[clash]:[],...found].join(' · ');
  }
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);
 }
