@@ -237,12 +237,17 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
             MonthEndLockDays != 0 || MonthEndHodDays != 2 || MachinesAtStart || UnreadableCavityAllowed ||
             CastingCells is not { Length: > 0 } || CastingCells.Any(x => x.Length > 40 || x.Any(char.IsControl))) ?
             "ConfirmedRules requires two levels, automatic detection, one wheel, 366 days, month locks 0/2, station roster, readable cavities and configured casting cells." :
+        ConfirmedRules && WeakenedRule() is { } weak ? $"ConfirmedRules cannot run with Register:{weak} switched off. Remove the setting or set it to true." :
         RequireDailyAssignments && Maker == null ? "Check the maker matrix and daily casting assignments." :
         Maker != null && !Maker.Valid(this) ? "Check the maker matrix and daily casting assignments." :
         HoldBookingDays < 0 ? "HoldBookingDays cannot be negative." :
         MonthEndLockDays is < 0 ? "Register:MonthEndLockDays is 0 or more (leave it unset for no month-end lock)."
         : MonthEndHodDays is int h && (h < 0 || MonthEndLockDays is not int l || h < l)
             ? "Register:MonthEndHodDays needs Register:MonthEndLockDays, and may not be before it (0 or more, at least the lock days)." : null;
+    /// <summary>R125: the plant's confirmed rules that an older switch could still turn off. A failed leak test is never tested again, MR and
+    /// CRAM name the cavity and the casting date, one weld is one booking, and every entry keeps its casting trace.</summary>
+    private string? WeakenedRule() => !LeakNoRetest ? "LeakNoRetest" : !CavityRequired ? "CavityRequired" : !OneWeldPerBooking ? "OneWeldPerBooking" :
+        !CastingDateAtMachining ? "CastingDateAtMachining" : StageTraceabilitySetting == false ? "StageTraceability" : null;
     public DateOnly? FinalFrom(DateOnly productionDate) => MonthEndHodDays is int n && n >= 0
         ? new DateOnly(productionDate.Year, productionDate.Month, 1).AddMonths(1).AddDays(n) : null;
     /// <summary>R75 (Astra R74 H2): the selected-review rows' paging (<c>Register:ReviewRows</c>).</summary>
@@ -1793,12 +1798,16 @@ public sealed class RegisterService
         if (note1 is not null && GroupNoteForm.IsMatch(note1)) return Fail<SubmissionView>(ErrorKind.Validation, "note_group_form", "A note cannot start with the word Group followed by a group number: that form is kept for group decisions.");
         // R61 (Astra R60 H5): approving a leak-test amendment checks its wheel again under the wheel's lock, in the decision's transaction
         if (IsLeakAmendment(s) && r.Decision == Decisions.Approve)
+        {
+            var leakRoot = await RootOfAsync(s);
             return await _store.InTransactionAsync(async () =>
             {
+                // R65 (Astra R64 leak race): the chain's lock first (shared with corrections of its amendments), then the wheel's.
+                // R125: before anything is read, as in the branches below. This transaction keeps what it reads locked, so reading first
+                // and waiting for the chain afterwards could stop the correction that holds it, and the approval ended as "shift_busy".
+                await _store.HoldKeyAsync(ChainKey(leakRoot.SubmissionId));
                 var (e2, d2, st2) = await CheckDecisionAsync(u, s, r, Now, note1);
                 if (e2 is not null) return ServiceResult<SubmissionView>.Fail(e2);
-                // R65 (Astra R64 leak race): the chain's lock first (shared with corrections of its amendments), then the wheel's
-                await HoldChainOfAsync(s);
                 if (await AmendmentLeakAsync(s, locked: true) is { } leakNow) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leakNow);
                 if (!await _store.TryDecideAsync(id, s.Status, s.CurrentVersion, d2!, st2!))
                 {
@@ -1807,6 +1816,7 @@ public sealed class RegisterService
                 }
                 return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
             });
+        }
         // R64 (Astra R63 M4): approving an amendment or reversal of a rework booking changes the booking a PASS/FAIL is recorded
         // against: it takes the chain's lock, so a result is never recorded against an amendment that stopped being in force meanwhile
         // R65 (Astra R64 leak race): so does approving a reversal of a leak test (it also changes the wheel in force)

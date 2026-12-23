@@ -1,5 +1,7 @@
 # R124 requirements traceability
 
+The current matrix is [R125_TRACEABILITY.md](R125_TRACEABILITY.md).
+
 Rules only. Every model, machine, person and figure in the repository is synthetic. The plant's workbooks, replies and master values stay outside Git; a private copy of this matrix carries the master-data comparison.
 
 **Status**
@@ -20,7 +22,7 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 | S03 | Reply | The machine is chosen on the entry, from the machines of that station | Implemented | `RegisterService.cs` | Entry form | `R93_machine_counts_reconcile_across_runs`, `r103-cells.cjs` | – |
 | S04 | Maker file | Models follow the signed-in maker; a machine can serve several makers | Implemented | `MakerFlow.cs` | Entry form | `R101_maker_rework_is_stage_bound_and_preserves_the_cast`, `r101-connected.cjs` | Confirm the final maker file |
 | S05 | Reply 7 Dec | One rejection booking is one wheel | Implemented | `RegisterRules.cs` | Entry form | `R59rev_one_punch_is_one_wheel_and_MR_and_CRAM_need_the_cavity` | – |
-| S06 | Reply | Setting usage, and rework other than welding, keep their own quantity | Implemented | `RegisterRules.cs` | Entry form | `New_welding_work_is_one_operation_and_other_rework_keeps_its_number`, `R60_correct_and_rebook_cannot_turn_setting_usage_into_a_several_wheel_MR_reject_without_a_cavity` | – |
+| S06 | Reply (text corrected in R125) | With the confirmed rules every booking counts one: one wheel for each rejection of any category, machine setting included, and one operation for each rework booking of any kind, welding or not. Only the earlier profile lets setting usage and rework other than welding keep a quantity, and an older record keeps the quantity it had | Implemented | `RegisterRules.cs` (`PunchRules`) | Entry form | `L1_with_the_confirmed_rules_every_rejection_is_one_wheel_whatever_its_category`, `Every_rework_operation_and_cause_belongs_to_its_own_stage_and_is_one_operation`, `New_welding_work_is_one_operation_and_other_rework_keeps_its_number` (earlier profile) | – |
 | S07 | Reply | Casting date, casting shift and a readable cavity are mandatory for new rejections at all five stages | Implemented | `RegisterRules.cs`, `RegisterService.cs` | Entry form | `R89_each_stage_requires_trace`, `r123_workflow.js` | – |
 | S08 | Reply | Detection date, time and shift are set by the register and never typed; a correction keeps the original detection | Implemented | `RegisterService.cs` | Entry form, history | `R92_detection_is_required_and_immutable_in_both_profiles` | – |
 | S09 | Reply | The form clears after Save; Save and repeat keeps the entry on purpose | Implemented | `register.js` | Entry form | `r59_workflow.js`, `r96.cjs`, `r124_offline.js` (`double_presses`) | – |

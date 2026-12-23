@@ -7,12 +7,14 @@ public sealed record AnalysisHeaderDto(string Source, Guid Revision, DateOnly Pe
     DateTime PublishedAtUtc, DateOnly From, DateOnly To, string? InventoryStatus, IReadOnlyList<string> Missing, IReadOnlyList<string> Notes);
 
 // ---------------- Model & Defect ----------------
+/// <summary>R125: PeriodRate is every reject of the row over every counted wheel of the period, as the management report rates it. Given only for a
+/// register month whose rate leaves rejects out, so the two percentages can be read together.</summary>
 public sealed record ModelDefectRowDto(string? Model, string Stage, string StageLabel, string Defect, int Rejected, double ShareOfRejects,
     long? Denominator, string DenominatorBasis, string DenominatorLabel, double? Rate, string RateLabel, string? RateUnavailable, bool LowVolume,
-    string? ConfirmedCause, int RateNumerator, int ExcludedFromRate);
+    string? ConfirmedCause, int RateNumerator, int ExcludedFromRate, double? PeriodRate = null, long? PeriodDenominator = null);
 public sealed record ModelTotalDto(string? Model, int Rejected, double ShareOfRejects, IReadOnlyDictionary<string, int> ByStage, long? Cast, long? MachiningPieces,
     int GdcRejected, double? GdcRate, int LaterRejected, double? LaterPerMachiningPiece, int GdcInRate = 0, int LaterInRate = 0, bool GdcLowVolume = false, bool LaterLowVolume = false,
-    string? GdcRateNote = null, string? LaterRateNote = null);
+    string? GdcRateNote = null, string? LaterRateNote = null, int PostOpsRejected = 0, double? PostOpsRate = null, int PostOpsInRate = 0, string? PostOpsRateNote = null, long? PostOpsCast = null);
 public sealed record SummaryCheckDto(string Sheet, string Heading, int SummaryQuantity, int GdcStageQuantity, int WarmUpTotal, bool EqualsWarmUp, string Explanation);
 public sealed record ModelDefectDto(AnalysisHeaderDto Header, string Mode, string? Stage, string? Model, int TotalRejects, int ExcludedWarmUp, int ExcludedSetting,
     IReadOnlyList<ModelDefectRowDto> Rows, IReadOnlyList<ModelTotalDto> Models, IReadOnlyList<SummaryCheckDto> SummaryChecks, IReadOnlyList<string> AvailableModels,

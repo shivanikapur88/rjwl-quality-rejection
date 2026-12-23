@@ -64,6 +64,9 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, long? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
     public int SettingUsage { get; init; }
+    /// <summary>R125: of a GDC Stage row's casting defects, those found at Post Operations. The plant's workbook has one sheet for both stages, so
+    /// <see cref="Defects"/> keeps the total; this keeps the stage each one was found at.</summary>
+    public IReadOnlyDictionary<string, int> PostOps { get; init; } = new Dictionary<string, int>();
     public int Rejected => Defects.Values.Sum() + (Sheet == DprSheets.Gdc ? WarmUp : 0);
 }
 
@@ -103,8 +106,10 @@ public static class RegisterDpr
     /// </summary>
     public static DprMonth ForLayout(DprMonth m, DprLayout layout)
     {
+        static Dictionary<string, int> Renamed(IReadOnlyDictionary<string, int> defects, IReadOnlyDictionary<string, string> a) =>
+            defects.GroupBy(kv => a.TryGetValue(DprReconcile.Norm(kv.Key), out var h) ? h : kv.Key).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value));
         var rows = m.Rows.Select(r => layout.Aliases.TryGetValue(r.Sheet, out var a) && r.Defects.Keys.Any(k => a.ContainsKey(DprReconcile.Norm(k)))
-            ? r with { Defects = r.Defects.GroupBy(kv => a.TryGetValue(DprReconcile.Norm(kv.Key), out var h) ? h : kv.Key).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value)) }
+            ? r with { Defects = Renamed(r.Defects, a), PostOps = Renamed(r.PostOps, a) }
             : r).ToList();
         bool Unmapped(DprReworkRow x) => BookingPoints.IsReworkGroup(x.Stage) && !layout.Rework.Any(c => c.Stage == x.Stage && c.Operation == x.Operation);
         var notes = new List<string>(m.Notes);
@@ -177,7 +182,9 @@ public static class RegisterDpr
                     DprSheets.Mr or DprSheets.CramMc => ProductionRules.Net(mcProd.Where(Mine), rej.Where(Mine)),
                     _ => null,
                 };
-                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage });
+                var later = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.Casting && f.Payload.DetectionStage == Stages.PostOps)
+                    .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0)) : [];
+                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage, PostOps = later });
                 // R124: the day's total deducts every setting wheel. A model whose own row cannot carry its setting makes the rows differ from the day.
                 if (usage > 0 && processed is null && days[^1].MachiningProduction != null)
                     notes.Add($"{date:d MMM yyyy} · {model}: {usage} setting wheels have no sufficient machining count of this model. The day's production deducts them; the model rows do not add up to the day.");
@@ -185,6 +192,9 @@ public static class RegisterDpr
             foreach (var f in day.Where(f => f.Kind == RegisterKinds.Rework))
                 rework.Add(new DprReworkRow(date, f.Payload.ReworkStage ?? "", f.Payload.ReworkOperation ?? "", string.IsNullOrWhiteSpace(f.Payload.Defect) ? null : f.Payload.Defect, f.Payload.Operations ?? 0));
         }
+        // R125: one sheet of the plant's workbook holds both stages; say how much of it was found after casting
+        if (rows.Sum(r => (long)r.PostOps.Values.Sum()) is > 0 and var found)
+            notes.Add($"GDC Stage: {found} of the {rows.Where(r => r.Sheet == DprSheets.Gdc).Sum(r => (long)r.Defects.Values.Sum())} casting defects were found at Post Operations. The analysis shows them as Post Operations.");
         if (rows.Any(r => r.Model == NoModel)) notes.Add("Some entries name no model; they are on rows called \"(no model)\".");
         rework = rework.GroupBy(r => (r.Date, r.Stage, r.Operation, r.Cause)).Select(g => g.First() with { Operations = g.Sum(x => x.Operations) }).OrderBy(r => r.Date).ThenBy(r => r.Key, StringComparer.Ordinal).ToList();
         // the default day states (the service gives the exact ones): exported days complete, left-out days open, others no entries

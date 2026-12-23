@@ -59,7 +59,7 @@ def check(kit, work):
             expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
             assert [m['code'] for m in station['machines']]==[expected]
     assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
-    assert 'PRIVATE · R124 · OFFLINE' in html
+    assert 'PRIVATE · R125 · OFFLINE' in html
     assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
     for invalid in ['SYN-G123','Machine','7']:
         sheet.append(['SYN','SYN-LINE',invalid])
@@ -72,7 +72,7 @@ def check(kit, work):
         else:
             raise AssertionError(invalid)
         sheet.delete_rows(7,2)
-    # R124: the headings of a booking sheet. A known heading keeps its register row, a new one is added in the sheet's order.
+    # R125: the headings of a booking sheet. A known heading keeps its register row, a new one is added in the sheet's order.
     known=[d['name'] for d in data['catalogue']['GDC-CAST'] if d['category']=='Casting']
     order=Workbook(); order.remove(order.active)
     for title,extra in [('GDC (SYN)',['Warm-Up']),('Post operations (SYN)',[])]:

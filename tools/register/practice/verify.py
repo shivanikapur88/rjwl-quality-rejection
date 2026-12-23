@@ -7,7 +7,7 @@ subprocess.run(["node", str(Path(__file__).with_name("r111-hindi.cjs")), "report
 for test in ['r118_daily_test.py','r104_masters_test.py']:
  subprocess.run([sys.executable,str(Path(__file__).with_name(test))],check=True)
 subprocess.run(['node',str(Path(__file__).with_name('r111-output.cjs'))],check=True)
-with ZipFile('Register-R124-Browser-Kit.zip') as z:
+with ZipFile('Register-R125-Browser-Kit.zip') as z:
  assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  with tempfile.TemporaryDirectory() as temp:
@@ -31,7 +31,7 @@ with ZipFile('Register-R124-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  for tab in ['Read me','Shift reconciliation']:
-  assert w[tab]['A1'].value.startswith('R124 '), tab
+  assert w[tab]['A1'].value.startswith('R125 '), tab
  assert w['Rej. Trends (day)']['G2'].value==196
  assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
@@ -51,7 +51,7 @@ with ZipFile('Register-R124-Browser-Kit.zip') as z:
  print('PASS 40 files, 33 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Register-R124-Browser-Kit.zip') as z:
+with ZipFile('Register-R125-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert w.sheetnames[:18]==[t['name'] for t in data['tables']]
  assert w.sheetnames[-1]=='Report index'
@@ -74,7 +74,8 @@ with ZipFile('Register-R124-Browser-Kit.zip') as z:
   if ' | ' in table['name']: assert table['name'].split(' | ')[0] in scope.split(' • '),(sh.title,scope)
   else: assert scope=={'Stage performance':'All stages','Calculation definitions':'All stages','All stages by station':'All stages',
    'Approved rework by casting':'All stages','Received after shift close':'All shops','Casting production':'GDC',
-   'Downstream link review':'PO • PT • FI','Downstream source exceptions':'PO • PT • FI','Output exceptions':'GDC • MC',
+   'Downstream link review':'PO • PT • FI','Downstream source exceptions':'PO • PT • FI','Cavity source exceptions':'MC • PO • PT • FI',
+   'Rate comparison':'All stages','Rejects outside the analysis rate':'All stages','Output exceptions':'GDC • MC',
    'Later positive output in selection':'GDC • MC'}.get(table['name'],'Machine Shop'),(sh.title,scope)
   assert table['name'] in sh['A1'].value
   for i,row in enumerate([table['columns']]+table['rows'],6):
@@ -112,7 +113,7 @@ with ZipFile('Register-R124-Browser-Kit.zip') as z:
  assert any(row[:7]==(200,10,4,196,6,190,3.06) for tab in w for row in tab.values)
  assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Register-R124-Browser-Kit.zip') as z:
+with ZipFile('Register-R125-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)

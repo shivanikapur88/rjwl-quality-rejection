@@ -33,6 +33,13 @@ public sealed partial class RegisterTests
             object Body(bool publish, DailyCell[] list, int version=0,int? restore=null,string? preview=null) =>
                 new { day,version,reason="SYN-change",rows=list,restore,publish,preview };
             Assert.Equal(HttpStatusCode.Forbidden,(await op.GetAsync(get)).StatusCode);
+            // R125: the state of the list is visible before any change. A cell or a machine without a row is named; the day after has none
+            var state=await qm.GetFromJsonAsync<JsonElement>(get);
+            Assert.Equal(["SYN-2"],state.GetProperty("missing").EnumerateArray().Select(x=>x.GetString()!));
+            Assert.DoesNotContain(f.G1,state.GetProperty("uncovered").EnumerateArray().Select(x=>x.GetInt32()));
+            var tomorrow=await qm.GetFromJsonAsync<JsonElement>(url+"?day=2036-09-27");
+            Assert.Empty(tomorrow.GetProperty("rows").EnumerateArray()); Assert.Equal(2,tomorrow.GetProperty("missing").GetArrayLength());
+            Assert.Contains(f.G1,tomorrow.GetProperty("uncovered").EnumerateArray().Select(x=>x.GetInt32()));
             Assert.Equal(HttpStatusCode.Forbidden,(await op.PostAsJsonAsync(url,Body(true,rows))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0],rows[0]]))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await qm.PostAsJsonAsync(url,Body(true,[rows[0] with { MachineId=-1 }]))).StatusCode);
@@ -73,6 +80,8 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.OK,(await qm.PostAsJsonAsync(url,Body(true,[],1,0,restoreToken))).StatusCode);
             var result=await qm.GetFromJsonAsync<JsonElement>(get);
             Assert.Equal(3,result.GetProperty("history").GetArrayLength());
+            Assert.Equal([(2,0,1),(1,1,0),(0,1,0)],result.GetProperty("history").EnumerateArray().Select(x=>
+                (x.GetProperty("version").GetInt32(),x.GetProperty("added").GetInt32(),x.GetProperty("removed").GetInt32())));
             Assert.Single(result.GetProperty("rows").EnumerateArray());
             f.Clock.Now=f.Clock.Now.AddSeconds(1);
             var retry=await qm.PostAsJsonAsync(url,Body(false,rows,2));

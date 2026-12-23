@@ -81,6 +81,13 @@ Set the other connection strings, `Jwt:Key` and the `Bootstrap:*` values the sam
 ```bash
 dotnet publish src/Quality.Api -c Release -o out/api
 ```
+To hand over a complete release (the API, the plant's database scripts, the guides and their checksums), build it from a commit and check it:
+```bash
+python3 tools/register/verify.py package ../release-folder
+```
+```bash
+python3 tools/register/verify.py release ../release-folder
+```
 Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel as a Windows service). Set `ASPNETCORE_ENVIRONMENT=Production`. `Directory.Build.props` sets `UseAppHost=false`, so there is no `.exe`; IIS and `dotnet Quality.Api.dll` work, or remove that line.
 3. Check: `GET /api/health` → 200; `GET /api/health/ready` → 200 with every component `ok` (`register` reads `off` while `Register:Enabled` is not set; when it is set, `ok` only if the API login holds the register's grants); `https://<server>/dashboard/` shows the sign-in page.
 4. Sign in as the bootstrap administrator in the app, create the real users, then remove the `Bootstrap:*` settings and restart.

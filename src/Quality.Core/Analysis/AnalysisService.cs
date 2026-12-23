@@ -89,8 +89,8 @@ public static class AnalysisValidator
             if (!InPeriod(r.Date)) Bad("stageDefects", n, "Date outside the period.");
             if (!AnalysisStages.All.Contains(r.Stage)) Bad("stageDefects", n, $"Unknown stage '{r.Stage}' ({string.Join(", ", AnalysisStages.All)}).");
             if (!DefectClasses.All.Contains(r.DefectClass)) Bad("stageDefects", n, $"Unknown defectClass '{r.DefectClass}'.");
-            if (r.DefectClass == DefectClasses.CastingDefect && r.Stage != AnalysisStages.Gdc) Bad("stageDefects", n, "Casting defects are read from the GDC Stage sheet (stage GDC).");
-            if (r.DefectClass == DefectClasses.Cram && r.Stage == AnalysisStages.Gdc) Bad("stageDefects", n, "CRAM rows are found after casting: at MACHINING, PT or FINAL.");
+            if (r.DefectClass == DefectClasses.CastingDefect && !AnalysisStages.OnCasting(r.Stage)) Bad("stageDefects", n, "Casting defects are read from the GDC Stage sheet (stage GDC, or POSTOPS when found at Post Operations).");
+            if (r.DefectClass == DefectClasses.Cram && AnalysisStages.OnCasting(r.Stage)) Bad("stageDefects", n, "CRAM rows are found after casting: at MACHINING, PT or FINAL.");
             // Fable check (r4): each class belongs to the sheet that records it (a misplaced class would land in the wrong figure).
             if (r.DefectClass == DefectClasses.MachiningDefect && r.Stage != AnalysisStages.Machining) Bad("stageDefects", n, "Machining defects (MR) are read from the Machining Stage sheet (stage MACHINING).");
             if (r.DefectClass == DefectClasses.WarmUp && r.Stage != AnalysisStages.Gdc) Bad("stageDefects", n, "Warm-up is read from the GDC Stage sheet (stage GDC).");

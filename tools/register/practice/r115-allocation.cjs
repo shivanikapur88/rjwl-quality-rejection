@@ -9,8 +9,8 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
   const state={errors:[]}, calls=[];
   const {page}=await reviewerPage(browser,base,state,'QualityManager',42,{
    allocations:route=>{
-    if(route.request().method()==='GET') return route.fulfill({json:{version:1,rows:[],history:[
-     {version:0,actor:0,count:1,atUtc:date+'T03:00:00Z'}]}});
+    if(route.request().method()==='GET') return route.fulfill({json:{version:1,rows:state.rows||[],missing:state.missing||['A','B'],uncovered:state.uncovered||[17],gaps:[],history:[
+     {version:1,actor:42,reason:'SYN-first',count:1,added:1,removed:2,atUtc:date+'T04:00:00Z'},{version:0,actor:0,count:1,added:1,removed:0,atUtc:date+'T03:00:00Z'}]}});
     const body=route.request().postDataJSON();
     if(body.reason==='SYN-incomplete')return route.fulfill({json:{blocked:true,added:[],removed:[],missing:[],uncovered:[17],rosterGaps:[{station:"SYN-ROSTER",shift:"S1"}],gaps:[{station:'SYN-GDC',shift:'S2'}]}});
     if(body.reason.startsWith('SYN-refuse-'))
@@ -26,6 +26,16 @@ const {reviewerPage,date}=require('../e2e/r58_workflow.js').helpers;
   await page.getByText(/Daily GDC allocations/i).click();
   const click = name=>page.getByRole('button',{name}).click();
   await click(/Load allocation history/i);
+  // R125: the day's list is judged before anything is changed
+  const shown=page.locator('#allocationState');
+  assert.match(await shown.innerText(),/No list is published for this day/);
+  state.rows=[{day:date,cell:'A',machineId:1,modelId:2,dieId:3}]; state.missing=['B'];
+  await click(/Load allocation history/i);
+  await page.waitForFunction(()=>/Cells without published rows.*B[^]*Unassigned machine IDs.*17/i.test(document.querySelector('#allocationState')?.innerText||''));
+  state.missing=[]; state.uncovered=[];
+  await click(/Load allocation history/i);
+  await page.waitForFunction(()=>/Every cell and machine/i.test(document.querySelector('#allocationState')?.innerText||''));
+  assert.match(await page.locator('#app ol').first().innerHTML(),/\+1 −2/);
   const file=page.locator('#allocationFile'),reason=page.locator('#allocationReason');
   await reason.fill('SYN-rehearsal');
   await click(/Preview changes/i);

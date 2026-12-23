@@ -48,8 +48,20 @@ public sealed partial class RegisterTests
             await SqlFixture.Exec(c, "EXEC (N'ALTER PROCEDURE qa.RegisterUnresolvedBindings AS SELECT 1 AS Stale;');");
         }
         await SqlFixture.RunScriptMessages(F.MasterCs, "27_upgrade_master_register_r67");
+        // R125: a listing made anew has no rights yet, so db/15 follows db/27 as the guide says. Without it every later test of this database
+        // that reads readiness finds the register unavailable, depending on the order of the tests.
+        Assert.Equal("unavailable", await RegisterReadyAsync());
+        await RegisterR124DbTests.Rights(F);
+        Assert.Equal("ok", await RegisterReadyAsync());
         var def = await SqlFixture.Scalar<string>(F.MasterCs, "SELECT OBJECT_DEFINITION(OBJECT_ID(N'qa.RegisterUnresolvedBindings'))");
         Assert.Contains("res.Id <= 0", def, StringComparison.Ordinal);
         Assert.Equal(new Dictionary<Guid, string> { [drift] = R67Reason.OrderUnclear }, await UnresolvedAsync(drift, plain));
+    }
+
+    /// <summary>R125: what a newly started API says of the register (an answer is kept for some seconds, so each reading has its own).</summary>
+    private async Task<string> RegisterReadyAsync()
+    {
+        await using var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:Enabled"] = "true", ["Register:SyntheticData"] = "true" });
+        return (await Get(app.CreateClient(), "/api/health/ready")).Body.GetProperty("components").GetProperty("register").GetString()!;
     }
 }

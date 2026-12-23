@@ -4938,7 +4938,7 @@
         for (const h of current.history) {
           const line = '#' + h.version + ' · ' + new Date(h.atUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST · ' +
             h.count + ' · ' + (h.actor ? '#' + h.actor + ' · ' + h.reason : tr('Starting list')) +
-            (h.restore == null ? '' : ' ← #' + h.restore);
+            (h.restore == null ? '' : ' ← #' + h.restore) + (h.added || h.removed ? ' · +' + (h.added || 0) + ' −' + (h.removed || 0) : '');
           if (h.count > 0 && h.version < current.version) source.append(el('option',{value:String(h.version)},raw('#'+h.version)));
           history.append(el('li',{},raw(line)));
         }
@@ -4953,7 +4953,19 @@
           section.append(data);
           return section;
         }
-        content.append(list('Published rows',current.rows),
+        // R125: the state of the day's list before anything is changed. Yesterday's rows never count.
+        const gaps = el('div',{id:'allocationState'});
+        if (current.missing) {
+          const warn = (text, value) => gaps.append(el('p',{class:'warn'},tr(text),' · ',raw(value)));
+          if (!current.rows.length) gaps.append(el('p',{class:'warn',text:'No list is published for this day.'}));
+          else {
+            if (current.missing.length) warn('Cells without published rows',current.missing.join(', '));
+            if (current.uncovered?.length) warn('Unassigned machine IDs',current.uncovered.join(', '));
+            for (const g of current.gaps || []) warn('No usable assignment',g.station+' / '+g.shift);
+            if (!gaps.childElementCount) gaps.append(el('p',{class:'note',text:'Every cell and machine of this day has a published row.'}));
+          }
+        }
+        content.append(gaps,list('Published rows',current.rows),
           el('details',{},el('summary',{text:'Version, time, rows, reviewer and reason'}),history),
           el('label',{for:'allocationSource',text:'Upload or restore a version'}),source,
           el('label',{for:'allocationFile',text:'CSV file with these five columns'}), el('p',{},raw(header)),file,

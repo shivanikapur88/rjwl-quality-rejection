@@ -13,11 +13,13 @@ namespace Quality.Core.Analysis;
 /// <summary>Stage where a defect was FOUND (never its confirmed cause).</summary>
 public static class AnalysisStages
 {
-    public const string Gdc = "GDC", Machining = "MACHINING", Pt = "PT", Final = "FINAL";
-    public static readonly string[] All = [Gdc, Machining, Pt, Final];
+    public const string Gdc = "GDC", Machining = "MACHINING", PostOps = "POSTOPS", Pt = "PT", Final = "FINAL";
+    public static readonly string[] All = [Gdc, Machining, PostOps, Pt, Final];
+    /// <summary>R125: stages whose rejects are rated on wheels cast.</summary>
+    public static bool OnCasting(string stage) => stage is Gdc or PostOps;
     public static string Label(string stage) => stage switch
     {
-        Gdc => "GDC stage (casting)", Machining => "Machining stage", Pt => "PT (pressure / leak test)", Final => "Final inspection", _ => stage,
+        Gdc => "GDC stage (casting)", Machining => "Machining stage", PostOps => "Post Operations", Pt => "PT (pressure / leak test)", Final => "Final inspection", _ => stage,
     };
 }
 

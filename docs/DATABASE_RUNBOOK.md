@@ -16,7 +16,7 @@
 | `02c_entries_schema_PRE_FINAL.sql` | QualityMasterDB | yes | no | PRE + FINAL entries table |
 | `03_seed_reference.sql` | QualityMasterDB | yes | (re-run harmless) | roles, 4 shops, 4 stages, mappings |
 | `04_seed_phenomena.sql` | QualityMasterDB | yes | **only with a plan** | 145 phenomena; inserts only missing ones, never renames |
-| `05_DEV_ONLY_placeholder_machines.sql` | QualityMasterDB | **development only** | **never** | fake `DEV-*` machines |
+| `05_DEV_ONLY_placeholder_machines.sql` | QualityMasterDB | **development only** | **never** | fake `DEV-*` machines. Kept in the repository only: a release package does not contain it (R125) |
 | `06_migration_four_shops.sql` | QualityMasterDB | no | only from the old two-shop layout | then re-run 03 (**not** 05) |
 | `07_migration_add_quantity.sql` | every entry DB with an old table | no | only if `Quantity` is missing | old rows get quantity **1: an assumption to confirm** |
 | `08_upgrade_master_review_fixes.sql` | QualityMasterDB | **yes** | **yes** | review fixes Q2/Q3/Q5/Q6, version columns |

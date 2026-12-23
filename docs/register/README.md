@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R125
+
+Read the [R125 review guide](R125_REVIEW.md), the [calculations](R125_CALCULATIONS.md) and the [requirements with the open plant decisions](R125_TRACEABILITY.md). This round corrects the seven findings of the independent R124 review: safeguards that a setting could switch off, cavity warnings the summary missed, two rates shown without an explanation, Post Operations under GDC, checks that passed without testing, the development-only script in the release, and two wrong quantities in the requirements. No plant rule changes.
+
 ## Round R123
 
 Read the [R123 review guide](R123_REVIEW.md). This round corrects the unresolved-binding diagnostic under snapshot isolation, states the shop or stages on each sheet of the management report, corrects the tablet and report faults found by two independent checks, and makes the older test helpers read complete queues. No plant rule changes.

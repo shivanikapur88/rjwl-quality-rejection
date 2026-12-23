@@ -36,9 +36,17 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         Response.Headers.CacheControl="no-store";
         var history=options.Allocations!.History;
         var current=history[^1];
-        return Ok(new { current.Version, rows=AllocationJournal.ForDay(history,day),
-            history=history.Where(x=>x.Version==0 || x.Day==day).Reverse().Select(x=>new {
-                x.Version,x.AtUtc,x.Actor,x.Reason,x.Restore,count=x.Rows.Count(r=>r.Day==day) }) });
+        var rows=AllocationJournal.ForDay(history,day);
+        // R125: what is still uncovered is shown before any change is prepared. Only published rows count, never yesterday's.
+        var inspection=await register.InspectCandidateAsync(day,rows);
+        // Each version against the one it replaced, so that a replacement can be read without opening two files.
+        var own=history.Where(x=>x.Version==0 || x.Day==day).ToArray();
+        DailyCell[] Of(int i) => i<0 ? [] : own[i].Rows.Where(r=>r.Day==day).ToArray();
+        return Ok(new { current.Version, rows,
+            missing=options.CastingCells!.Except(rows.Select(r=>r.Cell)).ToArray(), uncovered=inspection.MissingMachineIds, gaps=inspection.AssignmentGaps,
+            history=own.Select((x,i)=>new {
+                x.Version,x.AtUtc,x.Actor,x.Reason,x.Restore,count=Of(i).Length,
+                added=Of(i).Except(Of(i-1)).Count(),removed=Of(i-1).Except(Of(i)).Count() }).Reverse() });
     }
 
     [HttpPost, RequestSizeLimit(1024*1024)]
