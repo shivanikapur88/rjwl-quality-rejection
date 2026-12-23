@@ -10,7 +10,9 @@ public sealed partial class RegisterTests
     {
         ["Register:ConfirmedRules"]="true", ["Register:CastingCells"]="SYN-1,SYN-2",
         ["Register:MonthEndLockDays"]="0", ["Register:MonthEndHodDays"]="2",
-        ["Register:HistoricalFixture"]="false"
+        ["Register:HistoricalFixture"]="false",
+        // R125: the confirmed rules refuse to start with a safeguard switched off, as the older fixtures have it
+        ["Register:CastingDateAtMachining"]="true"
     };
 
     [Fact]

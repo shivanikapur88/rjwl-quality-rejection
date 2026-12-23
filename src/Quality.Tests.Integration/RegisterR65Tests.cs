@@ -254,10 +254,15 @@ public sealed partial class RegisterTests
         await using var fl = await FloorAsync(D, "R65F", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
         RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
-        var root = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R65-WA", "Fail"));
+        // R125: the amendment's number comes just before the booking's. The approval read the booking before it waited for the chain's lock
+        // and so kept the place locked where the correction writes its next version: each waited for the other, and SQL Server ended the
+        // approval ("shift_busy"). With numbers drawn at random this happened now and then.
+        string near = Guid.NewGuid().ToString("D")[..34]; Guid root = Guid.Parse(near + "11"), amend = Guid.Parse(near + "10");
+        var booked = await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R65-WA", "Fail"), id: root);
+        Assert.True(booked.Status == HttpStatusCode.Created, booked.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, root, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, root, 1, Decisions.Approve)).Status);
-        var toB = await Submit(fl.SupA, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R65-WB", "Fail"), amends: root, reason: "wheel number misread");
+        var toB = await Submit(fl.SupA, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R65-WB", "Fail"), amends: root, reason: "wheel number misread", id: amend);
         Assert.True(toB.Status == HttpStatusCode.Created, toB.ToString());
         var toE = await Submit(fl.SupB, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R65-WE", "Fail"), amends: root, reason: "another reading");
         Assert.True(toE.Status == HttpStatusCode.Created, toE.ToString());

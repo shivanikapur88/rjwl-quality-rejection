@@ -80,6 +80,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         "Received after shift close" => "All shops",
         "Casting production" => Stages.Gdc,
         "Downstream link review" or "Downstream source exceptions" => "PO • PT • FI",
+        "Cavity source exceptions" => "MC • PO • PT • FI",
+        "Rate comparison" or "Rejects outside the analysis rate" => "All stages",
         "Later positive output in selection" or "Output exceptions" => "GDC • MC",
         _ => name.Contains(" | ") ? name[..name.IndexOf(" | ",StringComparison.Ordinal)] : "Machine Shop"
     };

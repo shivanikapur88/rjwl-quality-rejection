@@ -1,4 +1,4 @@
-"""R124 private review workbook generator. See README for required inputs."""
+"""R125 private review workbook generator. See README for required inputs."""
 from pathlib import Path
 from openpyxl import Workbook,load_workbook
 from openpyxl.styles import Font,Alignment,PatternFill
@@ -17,7 +17,7 @@ out=d/'for-review'
 src=load_workbook(d/'stage.xlsx')
 m=load_workbook(sys.argv[2],keep_links=False)
 cross=compare(src['Model cavities'],m.active)
-# R124: every count below comes from the staged master itself, so a different reference set cannot be described by old figures.
+# R125: every count below comes from the staged master itself, so a different reference set cannot be described by old figures.
 only=sum(x[0]=='Master only' for x in cross); pairs=list(src['Model cavities'].values)[2:]; machines=list(src['Machines'].values)[2:]
 models=len({' '.join(str(r[1]).upper().split()) for r in pairs}); casting=sum(r[0]=='GDC' and bool(r[3]) for r in machines); machining=sum(r[0]=='MC' and bool(r[3]) for r in machines)
 if any((out/f).exists() for f in ['03-Feedback.xlsx','05-Machine-links.xlsx']):
@@ -37,9 +37,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R124   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R125   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R124     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R125     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):

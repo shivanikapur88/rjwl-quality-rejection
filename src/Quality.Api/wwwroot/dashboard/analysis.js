@@ -337,6 +337,8 @@
   // =====================================================================================================================
   // Model & Defect
   // =====================================================================================================================
+  // R125: the management report counts every reject on the day it was found, over the whole period. Show that figure beside this one.
+  const both = x => x.periodRate === null || x.periodRate === undefined ? '' : `with them: ${pct(x.periodRate, 2)} (${fmt(x.rejected)} ÷ ${fmt(x.periodDenominator)}), as the management report counts`;
   async function showModel(p, mine, focus) {
     const { body, h1 } = frame('model', p);
     const q = new URLSearchParams(); for (const k of ['from', 'to', 'stage', 'model', 'mode']) if (p.get(k)) q.set({ from: 'fromDate', to: 'toDate' }[k] || k, p.get(k));
@@ -349,7 +351,7 @@
     body.append(filters([
       { name: 'from', label: 'From', type: 'date', value: h.from, min: h.periodFrom, max: h.periodTo },
       { name: 'to', label: 'To', type: 'date', value: h.to, min: h.periodFrom, max: h.periodTo },
-      { name: 'stage', label: 'Found at', type: 'select', value: state.stage, auto: true, options: [['', 'All stages'], ['GDC', 'GDC stage'], ['MACHINING', 'Machining'], ['PT', 'PT'], ['FINAL', 'Final']] },
+      { name: 'stage', label: 'Found at', type: 'select', value: state.stage, auto: true, options: [['', 'All stages'], ['GDC', 'GDC stage'], ['MACHINING', 'Machining'], ['POSTOPS', 'Post Operations'], ['PT', 'PT'], ['FINAL', 'Final']] },
       { name: 'model', label: 'Model', type: 'select', value: state.model, auto: true, options: [['', 'All models'], ...r.availableModels.map(m => [m, m])] },
     ], v => set(v)));
     const chips = make('div', 'chips');
@@ -376,7 +378,7 @@
       tone: x.lowVolume ? 'low' : mode === 'rate' && x.rate === null ? 'none' : '', sub: x.stageLabel + (x.lowVolume ? ` · low volume (${fmt(x.denominator)} pieces)` : ''),
       title: `${x.model || 'Model not recorded'}, ${x.defect}, found at ${x.stageLabel}: ${fmt(x.rejected)} rejected (${pct(x.shareOfRejects)} of rejects in view)`
         + (x.rate === null ? `; no rate: ${x.rateUnavailable}` : `; ${x.rateLabel}: ${pct(x.rate, 2)} = ${fmt(x.rateNumerator)} ÷ ${fmt(x.denominator)} ${x.denominatorLabel}`)
-        + (x.excludedFromRate ? `; ${fmt(x.excludedFromRate)} rejects on dates with no recorded ${x.denominatorLabel} are left out of the rate` : '') + (x.lowVolume ? '; low volume' : ''),
+        + (x.excludedFromRate ? `; ${fmt(x.excludedFromRate)} rejects on dates with no recorded ${x.denominatorLabel} are left out of the rate${both(x) && '; ' + both(x)}` : '') + (x.lowVolume ? '; low volume' : ''),
       onClick: x.model && !r.model ? () => set({ model: x.model }) : null, key: `${x.model}|${x.stage}|${x.defect}`,
     })), { empty: 'No rejects in this selection.',
       // Fable check: in rate mode the scale comes from rows with enough volume, so one low-volume row cannot flatten the rest.
@@ -391,19 +393,22 @@
       for (const c of r.summaryChecks) box.append(make('p', 'warning small', `${c.sheet} “${c.heading}”: ${fmt(c.summaryQuantity)}. ${c.explanation}`));
       body.append(box);
     }
+    const po = r.models.some(m => m.postOpsRejected);   // only a register month knows this stage
     if (!r.model) body.append(card('Models', make('p', 'muted small note', 'Select a model for its defects.'),
-      table(['Model', 'Rejected', 'Share', 'GDC rejects ÷ wheels cast', 'Later rejects per machining piece'], r.models.map(m => ({
+      table(['Model', 'Rejected', 'Share', 'GDC rejects ÷ wheels cast', ...(po ? ['Post Operations rejects ÷ wheels cast'] : []), 'Later rejects per machining piece'], r.models.map(m => ({
         cells: [m.model || 'Model not recorded', fmt(m.rejected), pct(m.shareOfRejects),
           m.gdcRate === null ? (m.gdcRateNote || '–') : `${pct(m.gdcRate, 2)} (${fmt(m.gdcInRate)} ÷ ${fmt(m.cast)})` + (m.gdcRejected > m.gdcInRate ? ` · ${fmt(m.gdcRejected - m.gdcInRate)} excl.` : '') + (m.gdcLowVolume ? ' · low volume' : ''),
+          ...(po ? [!m.postOpsRejected ? '–' : m.postOpsRate === null ? (m.postOpsRateNote || '–') : `${pct(m.postOpsRate, 2)} (${fmt(m.postOpsInRate)} ÷ ${fmt(m.postOpsCast)})` + (m.postOpsRejected > m.postOpsInRate ? ` · ${fmt(m.postOpsRejected - m.postOpsInRate)} excl.` : '')] : []),
           m.laterPerMachiningPiece === null ? (m.laterRateNote || '–') : `${pct(m.laterPerMachiningPiece, 2)} (${fmt(m.laterInRate)} ÷ ${fmt(m.machiningPieces)})` + (m.laterRejected > m.laterInRate ? ` · ${fmt(m.laterRejected - m.laterInRate)} excl.` : '') + (m.laterLowVolume ? ' · low volume' : '')],
         onClick: m.model ? () => set({ model: m.model }) : null, label: m.model ? 'Show defects of ' + m.model : null,
-      })), { num: [1, 2, 3, 4], stack: true })));
+      })), { num: po ? [1, 2, 3, 4, 5] : [1, 2, 3, 4], stack: true })));
     body.append(card(r.model ? `All defects of ${r.model}` : 'All rows', make('p', 'muted small note', `${fmt(r.totalRejects)} rejects. Found at = where found, not the cause.`),
       table(['Model', 'Found at', 'Defect', 'Rejected', 'Share of rejects', 'Denominator', 'Rate', 'Note'], r.rows.map(x => ({
         cells: [x.model || 'Model not recorded', x.stageLabel, x.defect, fmt(x.rejected), pct(x.shareOfRejects),
           x.denominator === null ? '–' : `${fmt(x.denominator)} ${x.denominatorLabel}`,
           { text: x.rate === null ? 'no rate' : `${pct(x.rate, 2)} (${fmt(x.rateNumerator)} ÷ ${fmt(x.denominator)})`, title: x.rateLabel },
           [x.lowVolume ? 'Low volume' : '', x.rate === null ? x.rateUnavailable : x.rateLabel, x.excludedFromRate ? `${fmt(x.excludedFromRate)} rejects left out of the rate (no recorded quantity those days)` : '',
+            both(x),
             x.confirmedCause ? 'Confirmed cause: ' + x.confirmedCause : ''].filter(Boolean).join(' · ')],
         onClick: x.model && !r.model ? () => set({ model: x.model }) : null, label: x.model ? 'Show defects of ' + x.model : null, key: `${x.model}|${x.stage}|${x.defect}`,
       })), { num: [3, 4, 6], cls: 'dense', stack: true })));

@@ -40,7 +40,12 @@ public static class RegisterAnalysis
             };
             var model = r.Model == RegisterDpr.NoModel ? null : r.Model;
             foreach (var (defect, q) in r.Defects.Where(x => x.Value > 0).OrderBy(x => x.Key, StringComparer.Ordinal))
-                defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = stage, Defect = defect, DefectClass = cls, Quantity = q, Sheet = Stage });
+            {
+                // R125: a casting defect found at Post Operations is on the GDC Stage sheet, but it was not found at GDC
+                var later = r.PostOps.GetValueOrDefault(defect);
+                if (q > later) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = stage, Defect = defect, DefectClass = cls, Quantity = q - later, Sheet = Stage });
+                if (later > 0) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = AnalysisStages.PostOps, Defect = defect, DefectClass = cls, Quantity = later, Sheet = Stage });
+            }
             if (r.WarmUp > 0) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = AnalysisStages.Gdc, Defect = "Warm-up shots", DefectClass = DefectClasses.WarmUp, Quantity = r.WarmUp, Sheet = Stage });
             if (r.Setting > 0) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = AnalysisStages.Machining, Defect = "Machine setting", DefectClass = DefectClasses.MachineSetting, Quantity = r.Setting, Sheet = Stage });
             // volumes: wheels cast (GDC), and machining pieces NET of setting (as the register and "Rej. Trends" count them)

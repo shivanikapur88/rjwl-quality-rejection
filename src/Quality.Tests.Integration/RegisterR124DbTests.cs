@@ -26,7 +26,7 @@ public sealed class RegisterR124DbTests
         return (state, string.Join(" ", body.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Where(w => w!.StartsWith("register", StringComparison.OrdinalIgnoreCase))));
     }
 
-    static async Task Rights(SqlFixture own)
+    internal static async Task Rights(SqlFixture own)
     {
         var text = (await File.ReadAllTextAsync(Path.Combine(SqlFixture.DbDir, "15_api_permissions.sql"))).Replace("N'qr_api'", $"N'{own.ApiLogin}'");
         await using var c = new SqlConnection(own.MasterCs); await c.OpenAsync();

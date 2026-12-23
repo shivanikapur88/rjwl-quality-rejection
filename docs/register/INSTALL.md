@@ -1,4 +1,4 @@
-# R124 release candidate | Installation and recovery
+# R125 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -10,7 +10,9 @@
 
 ## Database sequence
 
-Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. The package holds only the scripts meant for a plant database. The runbook also names a development-only script for placeholder machines, which is never run at the plant and is not supplied.
+
+R125 adds no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -19,6 +21,8 @@ Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R124 adds n
 ## Configuration gate
 
 Ship with Register disabled, SyntheticData false and ApprovalLevels explicitly 2. Omitting ApprovalLevels selects two levels. An invalid value prevents the entire API from starting even when the register is disabled. Explicit one-level mode is only for isolated legacy exercises. Never substitute that workflow for an outstanding decision. Two levels alone do not activate confirmed rules.
+
+With ConfirmedRules the safeguards LeakNoRetest, CavityRequired, OneWheelPerPunch, OneWeldPerBooking, CastingDateAtMachining and StageTraceability are on and cannot be switched off. From R125 the service does not start when one of them is set to false, and the message names it. Remove the setting or set it to true. Search the site configuration and the environment for these names before the upgrade.
 
 For a separately authorised isolated synthetic trial, set Register Enabled, SyntheticData, ConfirmedRules, SupervisedTrial, StageTraceability, OneWheelPerPunch, CavityRequired and RequireDailyAssignments true. Use ApprovalLevels 2, MachinesAtStart and UnreadableCavityAllowed false, CastingDateMaxAgeDays 366, MonthEndLockDays 0 and MonthEndHodDays 2. Supply validated CastingCells, MakerFlowPath, independent ApprovedMakerFlowPath and trial customer configuration. Validate the roster, 16 operations, 56 causes, dated assignments and approved reference in the trial check. Never enable SupervisedTrial on a live database. Keep AllowPreviousAllocation false. Section Incharge updates the dated list between 09:00 and 10:00 IST. No carry is authorised.
 
@@ -30,7 +34,7 @@ For application rollback before new writes, restore the preserved compatible API
 
 ## R116 allocation storage
 
-Read docs/register/R124_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+Read docs/register/R125_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
 
 Before the first start with a journal, sign in on each tablet that holds unsent entries and wait until all of them are sent. The journal has no assignments for a time before its first revision, so a casting entry written earlier is refused when it arrives later.
 
@@ -86,3 +90,7 @@ A login that may not read a definition does not see that the procedure exists, s
 **Script 29.** Every decision reads the corrections of a booking. Without this index SQL Server reads the whole bookings table and locks it until the decision ends. With 40,000 bookings and three people working at the same time, about one action in six was refused with "somebody else is working on this" and some waited five seconds. Run it outside working hours: writing to the bookings table waits while the index is built.
 
 An R123 or older API runs on the R124 database. It does not check the listing or the index. The additional right does not affect it.
+
+## R125 upgrade from R124
+
+Replace the application only. Then publish each register month again that the analysis already shows, so that defects found at Post Operations appear under their own stage. Until then the older publication keeps them under GDC. An R124 API reads the same databases, but it does not know the Post Operations stage of a month published by R125 and counts those defects with the later stages. After a rollback publish that month again with R124.

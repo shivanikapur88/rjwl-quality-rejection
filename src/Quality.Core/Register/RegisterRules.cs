@@ -292,7 +292,8 @@ public static class ReworkRules
 /// A reject is punched at the stage of the station (a PT inspector punches PT's list); "Others" needs a remark.
 /// </summary>
 /// <summary>R59 revised (plant rules, 7 Dec): what a punch may hold under the plant workflow. An ordinary rejection punch is ONE
-/// wheel; rework is counted in operations; machine-setting usage is an operational count and keeps its quantity. MR and CRAM need the
+/// wheel; rework is counted in operations. With the confirmed rules every rejection, machine setting included, is one wheel, and every rework
+/// booking is one operation. Only the earlier profile lets setting usage and rework other than welding keep a quantity. MR and CRAM need the
 /// die (cavity). A correction of an older record (<paramref name="before"/>) keeps the quantity and the missing cavity it already had.</summary>
 public static class PunchRules
 {
@@ -337,7 +338,8 @@ public static class PunchRules
 /// <summary>R74 (plant rule, per-weld booking): each welding operation is its own booking. The Section Incharge records PASS or FAIL
 /// per operation, so the same wheel welded twice is two punches, each with its own result. Welding is the matrix operation codes of
 /// <c>Register:WeldingOperations</c> (the synthetic catalogue's <c>WELD</c> in groups 1–2, 3B–4 and 5, RCM welding included) or the
-/// earlier stages' "Welding" operation. Other rework keeps its number of operations. New welding work (a punch, a correction or a
+/// earlier stages' "Welding" operation. Other rework keeps its number of operations in the earlier profile only: with the confirmed rules every
+/// rework booking is one operation (<see cref="PunchRules"/>). New welding work (a punch, a correction or a
 /// rebook to welding, an amendment that books welding) is ONE operation; an earlier record of several welds in one booking keeps
 /// its count when it is corrected, rebooked or amended (never split after the fact), and may be corrected to one weld; any other
 /// count is refused. On with the plant workflow unless <c>Register:OneWeldPerBooking</c> says otherwise.</summary>

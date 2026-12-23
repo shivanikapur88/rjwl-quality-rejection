@@ -67,13 +67,14 @@ public static class AnalysisCalculator
         HashSet<DateOnly> Dates(string? m, string basis, Func<DateOnly, bool> covered) => m is null ? [] : vols.Where(v => v.Basis == basis && Same(v.Model, m) && covered(v.Date)).Select(v => v.Date).ToHashSet();
         long VolOn(string m, string basis, HashSet<DateOnly> dates) => vols.Where(v => v.Basis == basis && Same(v.Model, m) && dates.Contains(v.Date)).Sum(v => (long)v.Quantity);
         var keysInView = spans.Keys.Where(k => stage is null || k.Stage == stage).ToList();
-        var gdcKeys = keysInView.Where(k => k.Stage == AnalysisStages.Gdc).ToList(); var laterKeys = keysInView.Where(k => k.Stage != AnalysisStages.Gdc).ToList();
+        var gdcKeys = keysInView.Where(k => k.Stage == AnalysisStages.Gdc).ToList(); var poKeys = keysInView.Where(k => k.Stage == AnalysisStages.PostOps).ToList();
+        var laterKeys = keysInView.Where(k => !AnalysisStages.OnCasting(k.Stage)).ToList();
         (long? Denominator, string Basis, string Label, string RateLabel, string? Unavailable) DenominatorFor(string? m, string st)
         {
             if (m is null) return (null, "", "—", "—", "Model not recorded on these rows: no denominator.");
             switch (st)
             {
-                case AnalysisStages.Gdc:
+                case AnalysisStages.Gdc or AnalysisStages.PostOps:
                 {
                     var v = Vol(m, VolumeBases.Cast);
                     return (v, VolumeBases.Cast, VolumeBases.Label(VolumeBases.Cast), "Rejects ÷ wheels cast",
@@ -113,10 +114,13 @@ public static class AnalysisCalculator
                 // Fable check (r4): every reject on a date without a count is no evidence of a clean 0% (never ranked as 0).
                 if (den is > 0 && covered == 0 && qty > 0) { den = null; unavailable = $"All {N(qty)} rejects are on dates without a {label} count."; }
                 double? rate = den is > 0 ? (double)covered / den.Value : null;
+                // R125: the management report counts these rejects on their detection day, over the same wheels. Neither rule changes; both figures are given.
+                var apart = recorded is not null && rate is not null && covered < qty && total0 is > 0;
                 var causes = g.Select(r => r.ConfirmedCause).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().ToList();
                 return new ModelDefectRowDto(g.Key.Model, g.Key.Stage, AnalysisStages.Label(g.Key.Stage), g.Key.Defect, qty, total > 0 ? (double)qty / total : 0,
                     den, basis, label, rate, rateLabel, rate is null ? unavailable : null, den is > 0 and < LowVolumeThreshold, causes.Count == 0 ? null : string.Join("; ", causes),
-                    rate is null ? 0 : covered, rate is null ? 0 : qty - covered);
+                    rate is null ? 0 : covered, rate is null ? 0 : qty - covered,
+                    apart ? (double)qty / total0!.Value : null, apart ? total0 : null);
             }).ToList();
         rows = mode == "rate"
             ? rows.OrderBy(r => r.Rate is null).ThenByDescending(r => r.Rate ?? 0).ThenByDescending(r => r.Rejected).ThenBy(r => r.Model, StringComparer.Ordinal).ThenBy(r => r.Defect, StringComparer.Ordinal).ToList()
@@ -128,12 +132,17 @@ public static class AnalysisCalculator
             var castDates = Dates(g.Key, VolumeBases.Cast, d => CoveredBy(gdcKeys, d)); var machDates = Dates(g.Key, VolumeBases.MachiningProcessed, d => CoveredBy(laterKeys, d));
             long? cast = g.Key is null || Vol(g.Key, VolumeBases.Cast) is null || castDates.Count == 0 ? null : VolOn(g.Key, VolumeBases.Cast, castDates);
             long? mach = g.Key is null || Vol(g.Key, VolumeBases.MachiningProcessed) is null || machDates.Count == 0 ? null : VolOn(g.Key, VolumeBases.MachiningProcessed, machDates);
-            var gdc = byStage.GetValueOrDefault(AnalysisStages.Gdc); var later = g.Where(r => r.Stage != AnalysisStages.Gdc).Sum(r => r.Quantity);
+            var gdc = byStage.GetValueOrDefault(AnalysisStages.Gdc); var later = g.Where(r => !AnalysisStages.OnCasting(r.Stage)).Sum(r => r.Quantity);
             var gdcCovered = g.Where(r => r.Stage == AnalysisStages.Gdc && castDates.Contains(r.Date)).Sum(r => r.Quantity);
-            var laterCovered = g.Where(r => r.Stage != AnalysisStages.Gdc && machDates.Contains(r.Date)).Sum(r => r.Quantity);
+            var laterCovered = g.Where(r => !AnalysisStages.OnCasting(r.Stage) && machDates.Contains(r.Date)).Sum(r => r.Quantity);
+            // R125: Post Operations is rated on wheels cast too, in a column of its own
+            var po = byStage.GetValueOrDefault(AnalysisStages.PostOps); var poDates = Dates(g.Key, VolumeBases.Cast, d => CoveredBy(poKeys, d));
+            var poCovered = g.Where(r => r.Stage == AnalysisStages.PostOps && poDates.Contains(r.Date)).Sum(r => r.Quantity);
+            long? poCast = g.Key is null || Vol(g.Key, VolumeBases.Cast) is null || poDates.Count == 0 ? null : VolOn(g.Key, VolumeBases.Cast, poDates);
+            var poRate = po > 0 && poCovered > 0 && poCast is > 0 ? (double)poCovered / poCast.Value : (double?)null;
             var all = defects.Sum(r => r.Quantity);
             // Fable check: with a stage filter, a column outside it has no rate (never a false 0%).
-            var gdcIn = stage is null || stage == AnalysisStages.Gdc; var laterIn = stage != AnalysisStages.Gdc;
+            var gdcIn = stage is null || stage == AnalysisStages.Gdc; var laterIn = stage is null || !AnalysisStages.OnCasting(stage);
             // Fable check (r4): no rate when every reject of the column falls on dates without a count.
             var gdcRate = gdcIn && cast is > 0 && !(gdcCovered == 0 && gdc > 0) ? (double)gdcCovered / cast.Value : (double?)null;
             var laterRate = laterIn && mach is > 0 && !(laterCovered == 0 && later > 0) ? (double)laterCovered / mach.Value : (double?)null;
@@ -144,14 +153,15 @@ public static class AnalysisCalculator
                 gdc, gdcRate, later, laterRate, gdcCovered, laterCovered,
                 cast is > 0 and < LowVolumeThreshold, mach is > 0 and < LowVolumeThreshold,
                 gdcRate is null ? Why(gdcIn, cast, g.Key is null ? null : Vol(g.Key, VolumeBases.Cast), gdcCovered, gdc, castDates.Count) : null,
-                laterRate is null ? Why(laterIn, mach, g.Key is null ? null : Vol(g.Key, VolumeBases.MachiningProcessed), laterCovered, later, machDates.Count) : null);
+                laterRate is null ? Why(laterIn, mach, g.Key is null ? null : Vol(g.Key, VolumeBases.MachiningProcessed), laterCovered, later, machDates.Count) : null,
+                po, poRate, poRate is null ? 0 : poCovered, po > 0 && poRate is null ? Why(true, poCast, g.Key is null ? null : Vol(g.Key, VolumeBases.Cast), poCovered, po, poDates.Count) : null, poRate is null ? null : poCast);
         }).OrderByDescending(m => m.Rejected).ThenBy(m => m.Model, StringComparer.Ordinal).ToList();
 
         // The old Defect Summary sheet is checked against GDC Stage and the warm-up total, never counted.
         var periodWarm = b.StageDefects.Where(r => r.DefectClass == DefectClasses.WarmUp).Sum(r => r.Quantity);
         var checks = b.DefectSummary.Select(s =>
         {
-            var gdc = b.StageDefects.Where(r => r.Stage == AnalysisStages.Gdc && r.DefectClass == DefectClasses.CastingDefect && Same(r.Defect, s.Heading)).Sum(r => r.Quantity);
+            var gdc = b.StageDefects.Where(r => AnalysisStages.OnCasting(r.Stage) && r.DefectClass == DefectClasses.CastingDefect && Same(r.Defect, s.Heading)).Sum(r => r.Quantity);
             var eqWarm = s.Quantity == periodWarm && periodWarm > 0;
             var expl = s.Quantity == gdc ? "Agrees with GDC Stage."
                 : eqWarm ? $"Differs from GDC Stage ({N(gdc)}) and equals the warm-up total: this heading reads the warm-up column. Counts use GDC Stage."
@@ -462,7 +472,7 @@ public static class AnalysisCalculator
 
     private static int? Recorded(RegisterDay r, string stage, string cls) => (stage, cls) switch
     {
-        (AnalysisStages.Gdc, DefectClasses.CastingDefect) => r.CastingDefects,
+        (AnalysisStages.Gdc or AnalysisStages.PostOps, DefectClasses.CastingDefect) => r.CastingDefects,
         (AnalysisStages.Machining, DefectClasses.MachiningDefect) => r.MrRegister,
         (AnalysisStages.Machining, DefectClasses.Cram) => r.CramMachining,
         (AnalysisStages.Pt, DefectClasses.Cram) => r.CramPt,
