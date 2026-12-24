@@ -33,6 +33,9 @@ public class RegisterR124MonthTests
                     for (int k = 0; k < (machine <= 3 ? 2 : day % 5 == 0 ? 3 : 1); k++)
                         Add("MC", day, shift, RegisterKinds.Rejection, basic with { Quantity = 1, DieId = die, Category = RejectCategory.MR, DetectionStage = "MC", SourceStage = "MC", Defect = Defects[(day * 7 + machine * 3 + k) % Defects.Length], CastingDate = cast, CastingShift = "S1" });
                 }
+        // R126: on day 17 model 1 has no machining count. Rejects of it found that day at the later stages are left out of the analysis rate.
+        foreach (var stage in new[] { "PT", "FI" })
+            Add(stage, 17, "S1", RegisterKinds.Rejection, new RegisterPayload { MachineId = 3, ModelId = 1, DieId = 11, Quantity = 1, Category = RejectCategory.CRAM, DetectionStage = stage, SourceStage = "GDC", Defect = "DENT MR" });
         return (facts, stages);
     }
 

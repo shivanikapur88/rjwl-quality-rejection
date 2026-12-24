@@ -9,7 +9,7 @@ public class RegisterR125Tests
 {
     static readonly ModelInfo[] Models = [new(1, "SYN-A", true, [new(11, 1, "1", true), new(12, 1, "2", true)]), new(2, "SYN-B", true, [new(21, 2, "1", true)])];
     static readonly Dictionary<int, string> Machines = new() { { 1, "SYN-M1" }, { 2, "SYN-M2" } };
-    static readonly string[] Issues = ["Missing production", "Check deductions", "Rejects at zero", "Conflicting counts", "Mixed basis"];
+    static readonly string[] Issues = ["Missing production", "Check deductions", "Rejects at zero", "Conflicting counts", "Mixed basis", "No count on some days"];   // the last one since R126
 
     static ManagementReport Report(params (PostedFact Fact, string Stage)[] rows)
     {

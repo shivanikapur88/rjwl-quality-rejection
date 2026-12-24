@@ -19,6 +19,12 @@ section('Other activity since baseline').rows=[['SYN-B','Rework operations',1,2,
 section('Movement reconciliation').rows=[['MR',0,0,0,'Matched'],['MR',1,2,1,'Review']];
 const counts=report.tables.flatMap(t=>t.breakdown||[]).find(t=>t.name==='MC | Approved counts');
 counts.rows=['Missing production','Zero production','Mixed basis'].map(v=>['Model','SYN',1,0,null,v,'']);
+// R126: rejects on a day without a count, in the summary and in the state of the stage
+const summary=report.tables.find(t=>t.name==='Executive summary').breakdown;
+summary.find(t=>t.name==='Data completeness').rows=[['Exceptions','Review required'],['Production on reject days','Incomplete']];
+summary.find(t=>t.name==='Rejects on days without a count').rows=[['2036-09-02','S1','PO','SYN-LATE / 1','Casting',1,'No count that day','SYN-BOOKING-1'],
+ [null,null,null,null,null,3,'3 more bookings. See Rejects outside the analysis rate.',null]];
+report.tables.find(t=>t.name==='Stage performance').rows=[['PO',2,200,null,1,'No count on some days']];
 const body=html.slice(0,start)+JSON.stringify(report)+html.slice(end);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
@@ -51,6 +57,11 @@ const body=html.slice(0,start)+JSON.stringify(report)+html.slice(end);
      assert(!headings.includes(key),'Untranslated '+key);
     assert((await detail.textContent()).includes('रिजेक्ट · संशोधन'));
    }
+   const late=root.locator('tr').filter({hasText:'SYN-LATE / 1'}).locator('td');
+   assert.deepEqual([await late.nth(6).textContent(),await late.nth(7).textContent()],[hi?'उस दिन की गिनती नहीं है':'No count that day','SYN-BOOKING-1']);
+   for(const text of hi?['कुछ दिनों की गिनती नहीं है','अधूरा']:['No count on some days','Incomplete'])
+    assert(await root.locator('td.mgWarning').filter({hasText:text}).count()>0,'Not marked: '+text);
+   const more=await root.locator('td').filter({hasText:hi?'3 और बुकिंग':'3 more bookings'}).count(); assert.equal(more,1);
    assert.deepEqual(errors,[]);
    console.log('PASS report headings, combined warnings, totals and raw reason',hi?'Hindi':'English');
    await page.close();

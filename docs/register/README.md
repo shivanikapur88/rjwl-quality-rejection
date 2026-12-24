@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R126
+
+Read the [R126 review guide](R126_REVIEW.md), the [calculations](R126_CALCULATIONS.md) and the [requirements with the open plant decisions](R126_TRACEABILITY.md). This round corrects a lock conflict between decisions and makers' saves, names the rejects on days without a count in the summary, and adds a comparison of a private review page with the plant's lists. No plant rule changes.
+
 ## Round R125
 
 Read the [R125 review guide](R125_REVIEW.md), the [calculations](R125_CALCULATIONS.md) and the [requirements with the open plant decisions](R125_TRACEABILITY.md). This round corrects the seven findings of the independent R124 review: safeguards that a setting could switch off, cavity warnings the summary missed, two rates shown without an explanation, Post Operations under GDC, checks that passed without testing, the development-only script in the release, and two wrong quantities in the requirements. No plant rule changes.

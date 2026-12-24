@@ -33,6 +33,10 @@ const I18N = (() => {
     'Days left out':'छोड़े गए दिन',
     'Different days':'अलग दिन',
     'No count that day':'उस दिन की गिनती नहीं है',
+    'No usable count that day':'उस दिन की गिनती इस्तेमाल के लायक नहीं है',
+    'No count on some days':'कुछ दिनों की गिनती नहीं है',
+    'Rejects on days without a count':'बिना गिनती वाले दिनों के रिजेक्ट',
+    'Production on reject days':'रिजेक्ट वाले दिनों का उत्पादन',
     'Warm-up shown apart':'वॉर्म-अप अलग दिखाया गया है',
     'Cavity source':'कैविटी के उत्पादन का आधार',
     'MC MR, PO, PT and FI rejects':'MC MR, PO, PT और FI रिजेक्ट',
@@ -2449,6 +2453,7 @@ const I18N = (() => {
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), against amendment ([0-9a-f-]{36}) version (\d+)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}, संशोधन ${m[3]} वर्ज़न ${m[4]} पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
     [/^(\d+) bookings? \((\d+) wheels, (\d+) operations\) of shifts with no agreed S1\/S2 mapping are reported as Unresolved\.$/, m => `${m[1]} बुकिंग (${m[2]} व्हील, ${m[3]} ऑपरेशन) ऐसी शिफ्ट की हैं जिनकी S1/S2 मैपिंग तय नहीं: 'अनसुलझा' में दिखाई गईं।`],
     [/^Bookings under an old shift code on or after the S1\/S2 cutover \((.+)\) are listed for review\.$/, m => `S1/S2 कटओवर (${m[1]}) के बाद पुराने शिफ्ट कोड वाली बुकिंग जाँच के लिए दिखाई गई हैं।`],
+    [/^(\d+) more bookings\. See Rejects outside the analysis rate\.$/, m => `${m[1]} और बुकिंग। "विश्लेषण की दर से बाहर रिजेक्ट" देखें।`],
     [/^Live approved register entries \(cutover (.+)\)$/, m => `रजिस्टर की लाइव मंज़ूर एंट्री (कटओवर ${m[1]})`],
   ];
 
@@ -2458,7 +2463,7 @@ const I18N = (() => {
     // Only compose known report statuses. Never split a name or a remark.
     if (s.includes(' · ')) {
       const labels = s.split(' · ');
-      if (labels.every(x => ['Conflicting counts','Missing production','Check deductions','Rejects at zero','Mixed basis','Mapping pending','Basis pending'].includes(x)))
+      if (labels.every(x => ['Conflicting counts','Missing production','Check deductions','Rejects at zero','Mixed basis','Mapping pending','Basis pending','Includes zero','Zero production','No count on some days'].includes(x)))
         return labels.map(x => HI[x]).join(' · ');
     }
     for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) { const out = f(m); if (out) return out; } }

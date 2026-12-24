@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R124, R125. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
+"""R124 to R126. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
 
   verify.py fast                      build, unit tests, tablet bundle, wording and Hindi ids        (development, about 2 minutes)
   verify.py focus NAME [NAME ...]     the unit and SQL tests whose class or method contains a NAME   (while correcting something)
@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UNIT, SQL = (ROOT / f'src/Quality.Tests.{n}/bin/Debug/net10.0/Quality.Tests.{n}.dll' for n in ('Unit', 'Integration'))
 HEAVY = ('R79_M2_', 'R63_M7_', 'R67_M2_', 'R124_measure', 'R123_review_helpers', 'R123_listing_runs', 'R124_no_step', 'R77_', 'R78_M3', 'R76_H2')
-CALC = ('R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R109', 'R107', 'R106', 'R105', 'R104', 'WorkedShift', 'AnalysisCalc')
+CALC = ('R126', 'R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R109', 'R107', 'R106', 'R105', 'R104', 'WorkedShift', 'AnalysisCalc')
 BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
     ('wording', 'node tools/register/i18n_check.js'), ('hindi ids', 'node tools/register/hindi_review.js'), ('bundle', 'node tools/register/bundle.js --check'), ('this runner', 'python3 tools/register/verify_test.py'),
     ('stage masters', 'python3 tools/register/stage_masters_check.py'), ('masters', 'python3 tools/register/practice/r104_masters_test.py'),
@@ -45,6 +45,7 @@ KIT = [   # name, command; {k} is the kit folder, {h} its page
     *((n, f'node tools/register/practice/{n}.cjs {{h}}') for n in ('r96', 'r108', 'r116_screens', 'r118-hold')),
     ('r117 catalogue', 'node tools/register/practice/r117_catalogue.cjs {h} {k}/choices.json'), ('r111 hindi', 'node tools/register/practice/r111-hindi.cjs {k}/report.json'),
     ('private sample', 'python3 tools/register/practice/private_sample_check.py {k}'),
+    ('private lists', 'python3 tools/register/practice/private_package_test.py {k}'),
 ]
 PRINT = threading.Lock()
 
@@ -229,7 +230,7 @@ def ordered(install):
     return sorted(names)
 
 GUIDES = ('BUILD_AND_DEPLOY.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', 'R125_REVIEW.md', 'R125_TRACEABILITY.md', 'R125_CALCULATIONS.md', 'R124_REVIEW.md', 'R124_CALCULATIONS.md', 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R126_REVIEW.md', 'R126_TRACEABILITY.md', 'R126_CALCULATIONS.md', 'R125_REVIEW.md', 'R125_TRACEABILITY.md', 'R125_CALCULATIONS.md', 'R124_REVIEW.md', 'R124_CALCULATIONS.md', 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')

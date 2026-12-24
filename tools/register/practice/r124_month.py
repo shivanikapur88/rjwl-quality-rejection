@@ -27,9 +27,13 @@ pdf = fitz.open(work / 'Management-review.pdf'); squeeze = lambda x: re.sub(r'\s
 printed = squeeze(''.join(p.get_text() for p in pdf))
 detail = next(t for t in tables if t['name'] == 'MR detail')
 for t in tables:
-    if t['name'] not in ('MR detail', 'Bookings behind production checks', 'Output exceptions', 'Daily movement'): continue
+    if t['name'] not in ('MR detail', 'Bookings behind production checks', 'Output exceptions', 'Daily movement', 'Rejects outside the analysis rate', 'Rejects on days without a count'): continue
     for value, count in Counter(str(r[0]) + str(r[1]) + str(r[2]) for r in t['rows']).items():
         if printed.count(squeeze(value)) < count: bad.append(f"PDF: {t['name']}: {value} printed {printed.count(squeeze(value))} times, {count} rows")
+# R126: the bookings the summary names are printed in full, and the month has some
+named = next(t for t in tables if t['name'] == 'Rejects on days without a count')['rows']
+if not {'MC', 'PT', 'FI'} <= {r[2] for r in named}: bad.append('No reject on a day without a count: this month no longer tests it')
+bad += [f'PDF: booking {r[7]} is not printed' for r in named if r[7] and squeeze(r[7]) not in printed]
 rows = Counter(squeeze(''.join('' if v is None else str(v) for v in r)) for r in detail['rows'])
 for row, count in rows.items():
     if printed.count(row) != count: bad.append(f'PDF: rejection {row} printed {printed.count(row)} times, {count} rows')

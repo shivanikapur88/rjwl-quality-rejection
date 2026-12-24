@@ -75,6 +75,10 @@ public sealed partial record ManagementReport
             var set=rows.ToArray();
             return set.Length==0 ? "" : cast ? CastingCoverage(set,false,idleGdc) : Coverage(set,idleMc,machiningConflicts);
         }
+        // R126: a reject of a model on a day without a usable count of that model, by the same rule at all five stages.
+        var castDays=DailyProduction(casting,[]); var machinedDays=DailyProduction(machining,setup);
+        bool MissesDay(PostedFact f, bool cast) => f.Kind==RegisterKinds.Rejection && f.Payload.Category is not (RejectCategory.Setting or RejectCategory.WarmUp) &&
+            f.Payload.ModelId is int id && (cast ? castDays : machinedDays).GetValueOrDefault(id)?.ContainsKey(f.ProductionDate)!=true;
         // R125: what the cavity rates of every stage are known to lack, for the summary
         var cavityStates=new List<string>(); bool unresolved=false;
         foreach(var code in new[]{Stages.Gdc,Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
@@ -136,7 +140,9 @@ public sealed partial record ManagementReport
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
                     if ((code == Stages.Gdc || (mc && !cavity)) ? g.Any(conflicts) : made.Any(conflicts))
                         check = WithConflict(check);
+                    // A cavity is compared with its casting over the whole period, not by the day.
                     if (cavity) cavityStates.Add(check);
+                    else if (!unmapped && g.Any(f=>MissesDay(f,code is Stages.Gdc or Stages.PostOps))) check=WithMissingDay(check);
                     if (!known && lost>0 && dimension is "Model" or "Cavity") unresolved=true;
                     // R112 (Sonnet review L7): PT and FI show the setting deducted from their machining denominator (gross counts only).
                     if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
@@ -240,14 +246,15 @@ public sealed partial record ManagementReport
                     cavityGaps.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Cavity(f.Payload),f.Payload.Category,
                         f.Payload.Quantity,total,reason,f.SubmissionId.ToString()]);
             }
-        CompareRates(reconciliation, facts, casting, machining, setup, Model, Cavity);
+        var left=CompareRates(reconciliation, facts, casting, machining, setup, castDays, machinedDays, Model, Cavity);
         foreach (var completeness in Section("Executive summary").Breakdown.Where(t=>t.Name=="Data completeness"))
         {
             completeness.Rows.Insert(1,["Casting production", castingRows.Length==0 ? "No entries" : Completeness([CastingCoverage(castingRows,false,idleGdc)])]);
             completeness.Rows.Insert(2,["Cavity production", cavityStates.Count==0 ? "No entries" : Completeness(cavityStates)]);
         }
+        NameMissingDays(left, facts.Any(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category!=RejectCategory.Setting));
         // R125: the summary says Clear only when no table of this report shows a gap, whichever stage, model or cavity it is in.
-        if (unresolved || pending.Rows.Count + unsupported.Rows.Count + cavityGaps.Rows.Count > 0 || ShowsGap())
+        if (unresolved || left.Rows.Any(r=>r[6] is not "Warm-up shown apart") || pending.Rows.Count + unsupported.Rows.Count + cavityGaps.Rows.Count > 0 || ShowsGap())
             foreach (var row in Section("Executive summary").Breakdown.Where(t=>t.Name=="Data completeness").SelectMany(t=>t.Rows).Where(r=>r[0] is "Exceptions"))
                 row[1]="Review required";
         definitions.Rows.Add(["Downstream source","PO, PT and FI rejects","Model production in the selection","Review only. No allocation."]);

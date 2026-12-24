@@ -8537,7 +8537,7 @@
   }
   const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
     'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
-    'Basis pending','Includes zero','Zero production']);
+    'Basis pending','Includes zero','Zero production','No count on some days']);
   function managementPanel(report) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
     const ist = utc => {
@@ -8701,7 +8701,8 @@
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up'].includes(label) ? tr(value) : value));
+            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up'].includes(label) ||
+              label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));

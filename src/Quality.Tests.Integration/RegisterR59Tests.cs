@@ -57,8 +57,10 @@ public sealed partial class RegisterTests
         Assert.Equal(1, await Live(b));
     }
 
+    // R126: the read passes an open change only with snapshot reading on, so the test makes its database that way whatever the run uses
     [Fact]
-    public async Task R59_Q1_the_earlier_page_warning_is_decided_by_commit_not_by_the_clock()
+    public Task R59_Q1_the_earlier_page_warning_is_decided_by_commit_not_by_the_clock() => WithSnapshotAsync(true, t => t.EarlierPageWarningAsync());
+    private async Task EarlierPageWarningAsync()
     {
         var D = new DateOnly(2034, 1, 3);
         await using var fl = await FloorAsync(D, "R59B", levels: 2);
