@@ -369,4 +369,97 @@ public class RegisterR127DprTests
         var dent = Enumerable.Range(5, 27).Single(c => gdc.Text(2, c) == "Dent"); Assert.Equal((5d, 5d), (gdc[4, dent], gdc[4, Enumerable.Range(5, 40).Single(c => gdc.Text(2, c) == "Rej. Qty")]));
         Assert.Null(wb.Sheet(DprSheets.Trends)[46, DprLayout.TCr]); Assert.Empty(Read(file).Controls);
     }
+
+    // ---------------------------------------------------------------------------------------------- recheck of the third review
+    private static PostedFact Fact(string kind, string stage, DateOnly d, RegisterPayload p) => new(Guid.NewGuid(), kind, stage is Stages.Gdc or Stages.PostOps ? Gdc : Cnc, d, "S1", p, new DateTime(2031, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+    private static PostedFact Made(string stage, int model, int? n, DateOnly d, bool? gross = null) => Fact(RegisterKinds.Production, stage, d, new() { MachineId = stage == Stages.Gdc ? 1 : 2, ModelId = model, Produced = n, GrossMachining = gross });
+    private static PostedFact Lost(string stage, string category, int model, int n, DateOnly d, string? defect = null) => Fact(RegisterKinds.Rejection, stage, d, new() { MachineId = 1, ModelId = model, Quantity = n, Category = category, DetectionStage = stage, Defect = defect });
+    private static DprMonth Built(params PostedFact[] f) => RegisterDpr.Build("2031-05", f, f.Select(x => x.ProductionDate).ToHashSet(), new HashSet<int> { Gdc }, new HashSet<int> { Cnc }, id => $"SYN-M{id}");
+
+    /// <summary>Recheck, A: older counts are without setting. Setting wheels of a model without a count are not taken off them, and the correct workbook gives no alarm.</summary>
+    [Theory]
+    [InlineData(null, 100)]
+    [InlineData(true, 97)]
+    public void Setting_wheels_of_a_model_without_a_count_give_no_false_alarm(bool? gross, int made)
+    {
+        var m = Built(Made(Stages.Machining, 1, 100, D1, gross), Lost(Stages.Machining, RejectCategory.Setting, 2, 3, D1)); Assert.Equal(made, m.Days[0].MachiningProduction);
+        Assert.Equal(gross == true, m.Notes.Any(n => n.Contains("deducts them"))); Assert.Empty(Read(New(m)).Controls);
+    }
+
+    /// <summary>Recheck, B and C: a model on two rows, with one row on a later sheet, or with the setting wheels on one of its rows only.</summary>
+    [Fact]
+    public void Two_rows_of_a_model_are_taken_together()
+    {
+        void Mr(Dictionary<string, Xlsx.SheetBuilder> x, int a, int sa, int b, int sb)
+        {
+            x[DprSheets.Mr].Set(4, 2, "SYN-M1").Set(4, 3, a).Set(4, 4, sa).Set(5, 2, "SYN-M1").Set(5, 3, b).Set(5, 4, sb).Set(5, 6, 0);
+            foreach (var n in new[] { DprSheets.CramMc, DprSheets.Pt, DprSheets.Fi, DprProfile.CramAll }) x[n].Set(4, 3, a);
+        }
+        // one row on the later sheets, although machining has two
+        Assert.DoesNotContain(Faults(ReadPlant(x => Mr(x, 625, 20, 300, 5))), c => c.Where.EndsWith("!D5"));
+        // 922 with 20 and 3 with 5: 925 and 25 together, so 900 can be used
+        var m = ReadPlant(x => Mr(x, 922, 20, 3, 5)); Assert.DoesNotContain(Faults(m), c => c.What.Contains("setting") || c.Where.EndsWith("!D5") || c.Where == "Rej. Trends!G46");
+        Assert.Equal(900, m.Rows.Where(r => r.Sheet == DprSheets.Mr).Sum(r => r.Processed ?? 0)); Assert.Equal(900, m.Rows.Where(r => r.Sheet == DprSheets.CramMc).Sum(r => r.Processed ?? 0));
+        Assert.Contains(Faults(ReadPlant(x => Mr(x, 10, 20, 3, 5))), c => c.Where == "Machine shop MR!D5" && c.What.Contains("setting"));
+    }
+
+    /// <summary>Recheck, D.</summary>
+    [Theory]
+    [InlineData("Machining prod. w/o setting", false)]
+    [InlineData("Machining prod. after setting", false)]
+    [InlineData("Machining prod. not incl. setting", false)]
+    [InlineData("Actual machining production incl. setting", true)]
+    [InlineData("Machining production (including setting)", true)]
+    public void Other_words_for_with_and_without_setting(string heading, bool read)
+    {
+        void Try() => ReadPlant(x => x[DprSheets.Mr].Set(2, 3, heading));
+        if (read) Try(); else Assert.StartsWith("Machine shop MR!D3:", Assert.Throws<InvalidDataException>(Try).Message);
+    }
+
+    /// <summary>Recheck, E and F: a formula that shows 0 for CR on a day with machining only, and a production cleared in our own export.</summary>
+    [Fact]
+    public void Zero_without_a_casting_entry_and_a_cleared_production()
+    {
+        var register = Built(Made(Stages.Machining, 1, 50, D1, true)); var sheet = Read(New(register));
+        var plant = sheet with { Days = [sheet.Days[0] with { CrRecorded = 0, WarmUp = 0 }] };
+        Assert.DoesNotContain(DprReconcile.Compare(register, plant).Lines, l => l.Status != "Agree");
+        Assert.Contains(DprReconcile.Compare(register, plant with { Days = [plant.Days[0] with { CrRecorded = 1 }] }).Lines, l => l.Status == "Sheet only" && l.Sheet == 1);
+        var cleared = Read(New(register with { Days = [register.Days[0] with { MachiningProduction = null }], Official = null })); Assert.Contains(cleared.Notes, n => n.StartsWith("Rej. Trends!G46:") && n.Contains("50"));
+        Assert.Contains(DprReconcile.Compare(register, cleared).Lines, l => l.Status == "Register only" && l.Register == 50);
+    }
+
+    /// <summary>Recheck, G and H.</summary>
+    [Fact]
+    public void Equal_names_of_the_list_share_a_column_and_a_casting_count_without_a_number_is_named()
+    {
+        var layout = DprLayout.FromOptions([.. Options, new(8, "MC", "CRAM", null, "syn-cram-a", 2, "Machine shop CRAM", "F", false, null)]);
+        var m = Built(Made(Stages.Gdc, 1, 100, D1), Made(Stages.Gdc, 1, null, D1), Made(Stages.Machining, 1, 80, D1, true), Lost(Stages.Machining, RejectCategory.CRAM, 1, 2, D1, "SYN-CRAM-A"), Lost(Stages.Machining, RejectCategory.CRAM, 1, 3, D1, "syn-cram-a"));
+        var (file, notes, problems) = DprWorkbook.Write(m, layout, "x", profile: DprProfile.StageWise); Assert.Empty(problems); Assert.Equal(5d, Open(file).Sheet(DprSheets.CramMc)[4, 4]);
+        Assert.Contains(notes, n => n.Contains("SYN-M1") && n.Contains("100") && n.Contains("casting")); Assert.Empty(DprWorkbook.Read(Open(file), layout).Controls);
+    }
+
+    /// <summary>Our own export of any month is read back without an alarm, with the quantities that were written. Counts are missing, 0, older, below their setting
+    /// wheels or on two bases; names differ in case or are not in the plant's list.</summary>
+    [Fact]
+    public void Two_hundred_random_months_are_read_back_without_an_alarm()
+    {
+        var rnd = new Random(127342); string[] names = ["Dent", "DENT", "Hub Crack", "SYN-CAST-A", "SYN-OTHER"];
+        for (var k = 0; k < 200; k++)
+        {
+            var facts = new List<PostedFact>(); var mode = rnd.Next(3);   // machining counts with setting, older ones, or both
+            for (var day = 1; day <= 6; day++)
+                for (var model = 1; model <= 4; model++)
+                {
+                    var d = new DateOnly(2031, 5, day); bool P(int of) => rnd.Next(of) == 0; int? Count() => P(12) ? null : P(8) ? 0 : rnd.Next(1, 300);
+                    if (!P(3)) facts.Add(Made(Stages.Gdc, model, Count(), d)); if (P(5)) facts.Add(Made(Stages.Gdc, model, Count(), d));
+                    if (!P(3)) facts.Add(Made(Stages.Machining, model, Count(), d, mode == 0 || mode == 2 && P(2) ? true : null)); if (P(5)) facts.Add(Made(Stages.Machining, model, Count(), d, mode == 1 ? null : true));
+                    if (P(3)) facts.Add(Lost(Stages.Machining, RejectCategory.Setting, model, rnd.Next(1, P(6) ? 400 : 9), d)); if (P(3)) facts.Add(Lost(Stages.Gdc, RejectCategory.WarmUp, model, rnd.Next(1, 9), d));
+                    foreach (var (stage, category) in new[] { (Stages.Gdc, RejectCategory.Casting), (Stages.PostOps, RejectCategory.Casting), (Stages.Machining, RejectCategory.MR), (Stages.Machining, RejectCategory.CRAM), (Stages.PreTreatment, RejectCategory.CRAM), (Stages.Final, RejectCategory.CRAM) })
+                        for (var n = rnd.Next(3); n > 0; n--) facts.Add(Lost(stage, category, model, rnd.Next(1, 9), d, names[rnd.Next(names.Length)]));
+                }
+            var m = Built([.. facts]); var back = Read(New(m));
+            Assert.True(back.Controls.Count == 0, $"month {k}: {string.Join(" / ", back.Controls.Take(3))}");
+            foreach (var sheet in DprSheets.Stage) Assert.Equal((m.Rows.Where(r => r.Sheet == sheet).Sum(r => r.Rejected), m.Rows.Where(r => r.Sheet == sheet).Sum(r => r.SettingUsage)), (back.Rows.Where(r => r.Sheet == sheet).Sum(r => r.Rejected), back.Rows.Where(r => r.Sheet == sheet).Sum(r => r.SettingUsage)));
+        }
+    }
 }

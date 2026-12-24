@@ -97,7 +97,7 @@ public static class DprWorkbook
         if (!stageWise && m.LeftOut.Values.Sum() is int lo && lo > 0)
             notes.Add($"{lo} rejects are booked but left out of the rejection rate (a machine-shift with no production count), as on the morning screen; they are in Rej. Trends column {Xlsx.ColName(DprLayout.TLeftOut)}, not in CR, MR or the stage sheets.");
         var sheets = new List<Xlsx.SheetBuilder> { trends };
-        if (stageWise) notes.AddRange(m.Rows.Where(x => x.Unusable is not null).Select(x => $"{x.Date:d MMM yyyy} · {x.Model}: {x.Unusable}. There is no machining production without setting and no rate for this model on that day."));
+        if (stageWise) notes.AddRange(m.Rows.Where(x => x.Unusable is not null).Select(x => $"{x.Date:d MMM yyyy} · {x.Model}: {x.Unusable}. There is no {(x.Sheet == DprSheets.Gdc ? "casting production" : "machining production without setting")} and no rate for this model on that day."));
         // R127: the new layout has a sheet of its own for Post Operations; the earlier one books them on GDC Stage
         var stageRows = !stageWise ? m.Rows : m.Rows.Select(x => x.PostOps.Count == 0 ? x : x with { Defects = x.Defects.Select(d => (d.Key, Left: d.Value - x.PostOps.GetValueOrDefault(d.Key))).Where(d => d.Left > 0).ToDictionary(d => d.Key, d => d.Left) })
             .Select(x => x.Sheet == DprSheets.Mr ? x with { Setting = x.SettingUsage } : x)
@@ -111,6 +111,7 @@ public static class DprWorkbook
         IReadOnlyList<(string Heading, int Col)> Heads(string sheet)
         {
             IReadOnlyList<(string Heading, int Col)> own = layout.Stage.TryGetValue(sheet is DprProfile.PostOps ? DprSheets.Gdc : sheet is DprProfile.CramAll ? DprSheets.CramMc : sheet, out var found) ? found : [];
+            if (stageWise) own = [.. own.DistinctBy(x => DprReconcile.Norm(x.Heading))];   // two names of the list that differ in case or spaces only share a column: the reader takes a heading once
             if (!stageWise || sheet is not (DprSheets.Gdc or DprProfile.PostOps)) return own;
             var plant = DprProfile.CastingHeads.Select((h, i) => (Heading: h, Col: DprLayout.GdcFirstDefect + i)).ToList(); var known = plant.Select(x => DprReconcile.Norm(x.Heading)).ToHashSet();
             return [.. plant, .. own.Where(x => known.Add(DprReconcile.Norm(x.Heading))).Select((x, i) => (x.Heading, DprLayout.GdcFirstDefect + plant.Count + i))];
@@ -475,7 +476,7 @@ public static class DprWorkbook
         var dayset = days.Select(d => d.Date).ToHashSet();
 
         var rows = new List<DprStageRow>();
-        var combined = new Dictionary<(DateOnly, string), (int Row, int Qty, long Total, Dictionary<string, (long Q, int Col)> By)>(); var machined = new Dictionary<(DateOnly, string), (long Gross, long? Net)>();
+        var combined = new Dictionary<(DateOnly, string), (int Row, int Qty, long Total, Dictionary<string, (long Q, int Col)> By)>(); var machined = new Dictionary<(DateOnly, string), (long Gross, long? Net, List<(int Row, long Gross, long Net)> Rows)>();
         var own = DprProfile.IsMarked(tr); var read = new HashSet<string>();
         foreach (var name in stageWise && book.HasSheet(DprProfile.CramAll) ? [.. profile.StageSheets, DprProfile.CramAll] : profile.StageSheets)
         {
@@ -485,7 +486,7 @@ public static class DprWorkbook
             var hdr = Enumerable.Range(0, DprLayout.MaxCol).Select(c => g.Text(2, c)).ToArray();
             var rq = gdc && !stageWise ? DprLayout.GdcRejQty : Array.FindIndex(hdr, h => h.Contains("REJ", StringComparison.OrdinalIgnoreCase) && h.Contains("QTY", StringComparison.OrdinalIgnoreCase));
             if (rq < 0) { Grid(g, DprLayout.StageFirstRow, int.MaxValue, _ => true); Control(DprControl.Missing, name, null, "no Rej. Qty column; the sheet is not compared"); continue; }
-            read.Add(name); var repeats = new Dictionary<(DateOnly, string), List<(int Row, long D)>>();
+            read.Add(name); var repeats = new Dictionary<(DateOnly, string), List<(int Row, long D)>>(); var counts = new Dictionary<(DateOnly Date, string Model), List<(int Row, long? D, int Setting, int At)>>();
             Grid(g, DprLayout.StageFirstRow, stageWise ? DprProfile.SummaryRow - 1 : int.MaxValue, c => c <= rq, dayBlocks: stageWise);
             var from = gdc ? DprLayout.GdcFirstDefect : 4;
             var stageOnly = new List<int>(); var helpers = new List<(int Row, int Col)>(); var byModel = new Dictionary<string, long[]>(StringComparer.Ordinal); var summary = new Dictionary<string, (int Row, long?[] Sum)>(StringComparer.Ordinal);
@@ -546,13 +547,8 @@ public static class DprWorkbook
                     {
                         if (gdc) return d;
                         if (name != DprSheets.Mr) { var again = !repeats.TryAdd((date, model), []); if (d > 0) repeats[(date, model)].Add((r, d.Value)); return name == DprSheets.CramMc && !again && machined.TryGetValue((date, model), out var mc) ? mc.Net : null; }
-                        if (d is null) return null;
-                        void Bad(string what, long? want) => Control(DprControl.Fails, $"{name}!D{r + 1}", date, what, d?.ToString(CultureInfo.InvariantCulture), want?.ToString(CultureInfo.InvariantCulture));
-                        long? left = Math.Max(0, d.Value - setting);   // a count of 0 with setting wheels: a stopped day
-                        if (setting > d && d > 0) { left = null; if (own) notes.Add($"{name}!D{r + 1}: more setting wheels ({setting}) than wheels machined ({d}); there is no production without setting."); else Bad("more setting wheels than wheels machined", setting); }
-                        // a model can stand on more than one row of a day: its rows are added
-                        var had = machined.TryGetValue((date, model), out var before);
-                        machined[(date, model)] = had ? (before.Gross + d.Value, before.Net + left) : (d.Value, left); return left;
+                        if (!counts.TryGetValue((date, model), out var all)) counts[(date, model)] = all = [];
+                        all.Add((r, d, setting, rows.Count)); return d is long wheels ? Math.Max(0, wheels - setting) : null;   // a count of 0 with setting wheels: a stopped day
                     }
                     for (var c = 3; c <= rq; c++) colSum[c] += Cell(c);
                     if (stageWise) { if (!byModel.TryGetValue(model, out var mine)) byModel[model] = mine = new long[rq + 1]; for (var c = 3; c <= rq; c++) mine[c] += Cell(c); }
@@ -568,12 +564,22 @@ public static class DprWorkbook
                     rows.Add(new DprStageRow(date, name, model, processed, warm, defects, stageWise ? 0 : setting) { SettingUsage = stageWise ? setting : 0 });
                 }
             }
-            // the production that the plant repeats on the later sheets: the rows of a model together, or the whole on each of its rows
+            // a model can stand on more than one row of a day: its counts and its setting wheels are added before one is taken from the other
+            foreach (var ((date, model), all) in counts.Where(x => x.Value.Any(y => y.D is not null)))
+            {
+                var with = all.Where(x => x.D is not null).ToList(); long gross = with.Sum(x => x.D!.Value), setting = all.Sum(x => (long)x.Setting); long? net = gross > 0 && setting > gross ? null : Math.Max(0, gross - setting);
+                machined[(date, model)] = (gross, net, [.. with.Select(x => (x.Row, x.D!.Value, Math.Max(0, x.D!.Value - x.Setting)))]);
+                if (net is null && own) notes.Add($"{name}!D{with[0].Row + 1}: more setting wheels ({setting}) than wheels machined ({gross}); there is no production without setting.");
+                else if (net is null) Control(DprControl.Fails, $"{name}!D{with[0].Row + 1}", date, "more setting wheels than wheels machined", N(gross), N(setting));
+                if (net is null || with.Sum(x => rows[x.At].Processed ?? 0) != net) for (var i = 0; i < with.Count; i++) rows[with[i].At] = rows[with[i].At] with { Processed = i == 0 ? net : null };
+            }
+            // the production that the plant repeats on the later sheets: the rows of a model together, the whole on each of its rows, or that of one of its rows
             foreach (var ((date, model), at) in repeats.Where(x => x.Value.Count > 0))
             {
-                var post = name == DprProfile.PostOps; var cast = post ? rows.Where(x => x.Date == date && x.Model == model && x.Sheet == DprSheets.Gdc).Select(x => x.Processed).ToList() : [];
-                var made = !post && machined.TryGetValue((date, model), out var mc) ? mc : ((long Gross, long? Net)?)null; long?[] right = post ? [cast.All(x => x is null) ? null : cast.Sum()] : [made?.Net, made?.Gross];
-                if (right.Any(x => x is not null && (at.Sum(y => y.D) == x || at.All(y => y.D == x)))) continue;
+                var post = name == DprProfile.PostOps; var cast = post ? rows.Where(x => x.Date == date && x.Model == model && x.Sheet == DprSheets.Gdc && x.Processed is not null).Select(x => x.Processed!.Value).ToList() : [];
+                var known = machined.TryGetValue((date, model), out var mc); long?[] right = post ? [cast.Count == 0 ? null : cast.Sum()] : known ? [mc.Net, mc.Gross] : [null];
+                long[] single = post ? [.. cast] : known ? [.. mc.Rows.Select(x => x.Net), .. mc.Rows.Select(x => x.Gross)] : [];
+                if (right.Any(x => x is not null && (at.Sum(y => y.D) == x || at.All(y => y.D == x))) || at.All(y => single.Contains(y.D))) continue;
                 Control(DprControl.Fails, $"{name}!D{at[0].Row + 1}", date, $"not the {(post ? "casting" : "machining")} production of this model on {(post ? DprSheets.Gdc : DprSheets.Mr)}", N(at.Sum(y => y.D)), right[0]?.ToString(CultureInfo.InvariantCulture));
             }
             foreach (var day in stageOnly) Control(DprControl.Missing, $"{DprSheets.Trends}", first.AddDays(day - 1), $"{name} has entries on {first.AddDays(day - 1):d MMM} but Rej. Trends has no figures for that day");
@@ -652,9 +658,17 @@ public static class DprWorkbook
                 Same(DprLayout.TWarm, d.WarmUp, Of(DprSheets.Gdc, x => x.WarmUp), "warm-up", DprSheets.Gdc); Same(DprLayout.TCr, d.CrRecorded, Of(DprSheets.Gdc, x => x.Rejected) + Of(DprProfile.PostOps, x => x.Rejected), "consolidated CR", DprSheets.Gdc, DprProfile.PostOps);
                 Same(DprLayout.TMr, d.Mr, Of(DprSheets.Mr, x => x.Rejected), "actual MR", DprSheets.Mr); Same(DprProfile.SettingWheels, d.SettingUsage, Of(DprSheets.Mr, x => x.SettingUsage), "the count of setting wheels", DprSheets.Mr);
                 Same(DprLayout.TCram, d.CramRecorded, Of(DprSheets.CramMc, x => x.Rejected) + Of(DprSheets.Pt, x => x.Rejected) + Of(DprSheets.Fi, x => x.Rejected), "consolidated CRAM", DprSheets.CramMc, DprSheets.Pt, DprSheets.Fi);
-                // our own export leaves a day's production blank when one model's count cannot be used, and says so
-                if (d.GdcProduction is not null || !own) Same(DprLayout.TGdc, d.GdcProduction, Of(DprSheets.Gdc, x => x.Processed ?? 0), "casting production", DprSheets.Gdc);
-                if (d.MachiningProduction is not null || !own) Same(DprLayout.TMc, d.MachiningProduction, Math.Max(0, machined.Where(x => x.Key.Item1 == d.Date).Sum(x => x.Value.Gross) - Of(DprSheets.Mr, x => x.SettingUsage)), "machining production without setting", DprSheets.Mr);
+                // our own export leaves a day's production blank when one model's count cannot be used: there the blank is noted, not failed
+                void Repeated(int c, long? day, long stage, string what, string sheet)
+                {
+                    if (day is not null || !own) Same(c, day, stage, what, sheet);
+                    else if (stage > 0 && read.Contains(sheet)) notes.Add($"{DprSheets.Trends}!{Xlsx.ColName(c)}{trRow[d.Date] + 1}: no {what}, while {sheet} has {N(stage)}.");
+                }
+                Repeated(DprLayout.TGdc, d.GdcProduction, Of(DprSheets.Gdc, x => x.Processed ?? 0), "casting production", DprSheets.Gdc);
+                // setting wheels of a model without a count: taken off the day's production when the counts include setting, and not when they are older counts without
+                // it. The workbook does not say which, so both are right.
+                var made = machined.Where(x => x.Key.Item1 == d.Date).Select(x => x.Value).ToList(); var less = Math.Max(0, made.Sum(x => x.Gross) - Of(DprSheets.Mr, x => x.SettingUsage));
+                Repeated(DprLayout.TMc, d.MachiningProduction, d.MachiningProduction == made.Sum(x => x.Net ?? 0) ? d.MachiningProduction!.Value : less, "machining production without setting", DprSheets.Mr);
             }
         if (stageWise && !own)
             // the plant's formula over empty cells shows 0: without a count on the stage sheet, the day's production is missing, not zero (our own export leaves the cell blank)

@@ -93,7 +93,7 @@ The stage sheets of this layout:
 | Sheet | Columns | Notes |
 |---|---|---|
 | GDC Stage, Post Operation | D production, E warm-up (GDC only), F to AF 27 casting defects, AG Rej. Qty, AH rate | Two crack columns are new in L and M. Everything after them stands two columns further right than on the earlier sheet, so a defect is found by its name, never by its column. Warm-up must stand in E under its own heading |
-| Machine shop MR | D production with the setting wheels, J setting, Y Rej. Qty without setting, Z rate | The rate is Y ÷ (D − J). D shows what was counted, also when it is below the setting wheels; that day has no rate and a note names it. A workbook whose D is already without setting is refused, because J would be taken off twice |
+| Machine shop MR | D production with the setting wheels, J setting, Y Rej. Qty without setting, Z rate | The rate is Y ÷ (D − J). D shows what was counted, also when it is below the setting wheels; an older count without setting is shown with its setting wheels added, so that D − J is right; that day has no rate and a note names it. A workbook whose D is already without setting is refused, because J would be taken off twice |
 | Machine shop CRAM, PT, FI | D production without setting, E to AL 34 defects, AM Rej. Qty, AN rate | A count in D is never a second production count |
 | CRAM+PT+FI | The three sheets together, by model and day | A check. When a workbook is read, its rejects are never added again |
 | Warm-Up shot details, CRAM by day | Warm-up by model and day; the three later stages by day | The second one is not in the sample |
@@ -121,7 +121,7 @@ When the register reads a sheet made like the sample, it reads the table only. I
 * the production that the plant repeats on the later sheets;
 * each figure of "Rej. Trends", and its total row with the rates.
 
-A model on two rows of one day is added. The sheets "Warm-Up shot details" and "CRAM by day" of our own export repeat other sheets and are not read back.
+A model on two rows of one day is added, its counts and its setting wheels first. Where a day's production is blank in our own export, the reader notes what the stage sheet has. The sheets "Warm-Up shot details" and "CRAM by day" of our own export repeat other sheets and are not read back.
 
 The cavity sheet uses the plant's column order too, also where the register's own list is shorter or in another order. A recorded name without a column is counted under "Other defects", and the report's table shows its own name. "RUN OUT" and "RUN OUT (FLATNESS NG)" are not treated as one defect.
 

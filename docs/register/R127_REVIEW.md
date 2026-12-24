@@ -73,6 +73,19 @@ The separate reviewer read that version too. It compared 1.6 million figures of 
 | 39 | A day with machining only showed a consolidated CR of 0 in the new layout | A blank |
 | 40 | "Rej. Trends" was not compared with the stage sheets, and the combined sheet only by its totals | Every figure is compared, the combined sheet also by defect |
 
+It then checked this correction with 839,268 more figures of 150 new months. Again no quantity in the export was wrong. The new comparison had one false alarm, and seven small gaps were left. These are corrected too:
+
+| No. | In the correction | Now |
+|---|---|---|
+| 41 | A false alarm on our own export: older machining counts, and setting wheels of a model without a count | No alarm. The note about that day is written only when the setting is really deducted |
+| 42 | A false alarm when a model has two rows on one sheet and one on a later sheet | The later row may be either of them, or both together |
+| 43 | A model on two rows lost its production when the setting wheels stood on the smaller one | Counts and setting wheels are added first |
+| 44 | "w/o setting" and "after setting" were read as including setting, and "actual … incl. setting" was refused | Each is understood |
+| 45 | A plant sheet with CR 0 on a day without casting differed from the register's blank | No difference. Any other figure is still named |
+| 46 | A production cleared in our own export was only named by its rate | The cell and the figure of the stage sheet are named |
+| 47 | Two names of the register's list that differ in case only gave a workbook that our own reader refused | They share a column, and their quantities are added |
+| 48 | A casting count without a number was named for the month only | The model, the day and the other counts are named |
+
 The new tests found one mistake while this was built: a machining count of 0 with setting wheels was shown as those wheels. It is shown as 0.
 
 ## One calculation
