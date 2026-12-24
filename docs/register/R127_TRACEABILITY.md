@@ -91,9 +91,9 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 | R10 | Reply | Reports by model, customer, machine, cavity and stage | Partial: the machine of a PO, PT or FI reject stays "Mapping pending" | `ConfirmedReport.cs` | Report | `R116_later_output_does_not_change_loss_date_or_infer_machine_links` | Decisions 22 and 23 |
 | R11 | Reply | Month figures are sums of quantities, never averages of percentages | Implemented | `ManagementReport.cs` | Report | `Fifteen_hundred_combinations_agree_with_an_independent_calculation` | – |
 | R12 | Reply A11 | An uploaded DPR workbook keeps its own rule | Implemented | `RegisterAnalysis.cs` | Analysis | `A_partial_denominator_covers_only_its_own_dates` | Decision 29 |
-| R13 | Plant sample | The DPR keeps its earlier layout, and the stage-wise layout can be asked for | Implemented: built from the written description, and the earlier layout stays the default | `DprProfile.cs`, `DprWorkbook.cs`, `DprMonth.cs` | DPR export | `RegisterR127DprTests`, `A10_DPR_layout_v2_uses_PT_and_FI_lists_and_v1_keeps_the_machining_headings` | Decisions 27 and 35 |
+| R13 | Plant sample | The DPR keeps its earlier layout, and the stage-wise layout can be asked for | Implemented and compared with the plant's sample. The earlier layout stays the default | `DprProfile.cs`, `DprWorkbook.cs`, `DprMonth.cs` | DPR export | `RegisterR127DprTests`, `A10_DPR_layout_v2_uses_PT_and_FI_lists_and_v1_keeps_the_machining_headings` | Decisions 27 and 35 |
 | R14 | Review | The management rate and the analysis rate of one stage and model are shown side by side, with the days, the quantity and the bookings that make the difference. Neither rule changes | Implemented | `RateComparison.cs`, `AnalysisCalculator.cs` | Report "Rate comparison" and "Rejects outside the analysis rate", analysis | `M3_the_reviewers_example_is_explained_with_the_booking_that_was_left_out`, `M3_the_comparison_always_equals_what_the_analysis_itself_calculates` | Decisions 10 and 11 |
-| R15 | Review | A defect keeps the stage that found it in the management report, the analysis and the DPR | Implemented; the DPR has no Post Operations sheet, so its total stays and a note gives the part found there | `RegisterAnalysis.cs`, `DprMonth.cs` | Report, analysis, DPR notes | `L2_post_operations_keeps_its_name_in_the_management_report_the_analysis_and_the_dpr` | Decision 27 |
+| R15 | Review | A defect keeps the stage that found it in the management report, the analysis and the DPR | Implemented; the earlier DPR layout has no Post Operations sheet, so its total stays and a note gives the part found there. The stage-wise layout has the sheet | `RegisterAnalysis.cs`, `DprMonth.cs` | Report, analysis, DPR notes | `L2_post_operations_keeps_its_name_in_the_management_report_the_analysis_and_the_dpr` | Decision 27 |
 | R16 | Review of R125 | A reject on a day without a count is named in the summary with its booking, and its stage, model, customer and machine do not read "Recorded" | Implemented; no rate changed | `ConfirmedReport.cs`, `RateComparison.cs` | Report, workbook | `RegisterR126Tests`, `r110-report.cjs`, `r124_month.py` | Decisions 10 and 11 |
 | R17 | Stage sheet | GDC rejection, consolidated CR, actual MR, overall CRAM and plant rejection follow the five confirmed formulas, in one place for every output | Implemented | `PlantRates.cs` | All reports | `The_five_confirmed_formulas_give_the_figures_worked_out_by_hand`, `The_morning_figures_and_the_management_report_are_the_same_calculation`, `The_dpr_total_and_the_management_report_have_the_same_machining_production`, `The_dashboard_states_the_plant_figure_of_the_management_report`, `A_thousand_random_selections_agree_with_an_independent_calculation`, `r127_reconcile.py` | – |
 | R18 | Brief | Four percentages that differ have four titles | Implemented | `PlantSummary.cs` | Report "Which percentage is which" | `Four_percentages_that_differ_have_four_names` | – |
@@ -101,7 +101,7 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 | R20 | Brief | A management summary by day, shift, model and customer, GDC cell and machine, defect and approval status, with exceptions and adjustments | Implemented; the machine of a PO, PT or FI reject stays pending | `PlantSummary.cs` | Report "Stage-wise calculation" | `The_summary_counts_its_exceptions_and_the_approvals_since_the_baseline`, `r127_reconcile.py` | Decisions 22 and 23 |
 | R21 | Brief | The management report of one day, beside the month | Implemented | `ManagementReport.cs`, `RegisterSheets.cs` | Report, field "Day" | `R127_the_daily_management_report_reads_one_day_of_the_month`, `The_daily_report_holds_one_day_and_its_month_to_date_equals_the_month` | – |
 | R22 | Plant sample | A cavity report: model, cavity, casting production, casting defects with warm-up, defects after machining, total and rate, with the bookings behind it | Implemented; the placing of PO, PT and FI is a proposal | `DieWise.cs` | Report "Die-wise rejection", sheet "Die-wise layout" | `The_cavity_report_keeps_every_combination_and_says_what_is_missing`, `The_plant_layout_has_the_agreed_columns_true_fractions_and_live_formulas`, `More_defect_names_than_columns_lose_no_quantity` | Decisions 14, 31 and 32 |
-| R23 | Brief | A DPR workbook is recognised by its headings and first day row. An uncertain one is refused with the sheet and cell, and an old column never gets its new meaning | Implemented | `DprProfile.cs` | DPR upload | `Uncertain_layouts_are_refused_with_sheet_and_cell`, `Plant_headings_are_recognised_without_the_registers_marker`, `New_layout_reads_back_as_the_same_month` | Decision 35 |
+| R23 | Brief | A DPR workbook is recognised by its headings and first day row. An uncertain one is refused with the sheet and cell, and an old column never gets its new meaning | Implemented | `DprProfile.cs` | DPR upload | `Uncertain_layouts_are_refused_with_sheet_and_cell`, `Plant_headings_are_recognised_without_the_registers_marker`, `New_layout_reads_back_as_the_same_month`, `Plants_own_sheet_is_read_with_its_titles_short_headings_history_and_rankings`, `Faults_in_the_plants_own_sheet_are_named`, `Mixed_moved_and_repeated_headings_of_the_plants_sheet_are_refused` | Decision 35 |
 | R24 | Brief | Printed reports keep figures whole and headings with their tables. A short print for the Plant Head leaves out booking lists and says so | Implemented | `register.css`, `register.js` | Report, "Print summary" | `r127_reconcile.py`, `r127-long.cjs`, `r124_month.py` | – |
 
 ## Tablet, language and running
@@ -126,16 +126,16 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 
 ## The five workflows, screen by screen
 
-The plant's flow presentation was not available in this round. The order below is compared with the plant's written answers.
+Compared with the plant's updated flow presentation and its written answers. The presentation shows one form after the other; the tablet has the same fields on one screen, with the casting date and shift asked before Save.
 
 | Step | Intended | On the screen | Same |
 |---|---|---|---|
 | 1. Start | Station and shift. No machine tick-list | Station, S1 or S2, Start | Yes |
 | 2. Choose the entry | Rejection, rework, production or HOLD of that station | One button for each entry of the station | Yes |
 | 3. GDC rejection | Cell, machine, model, cavity, defect. Casting date and shift | The same; the daily list limits machine, model and cavity | Yes |
-| 4. Post Operations rejection | Model, cavity, defect, casting date and shift | The same, and a machine | Decision 30 |
+| 4. Post Operations rejection | Casting date and shift, defect, model, cavity. No machine in the presentation | The same, and a machine | Decision 30 |
 | 5. Machine Shop rejection | Machine, model, cavity, MR or CRAM defect, casting date and shift | The same | Yes |
-| 6. PT and FI rejection | Model, cavity, defect, casting date and shift | The same, and a machine | Decision 30 |
+| 6. PT and FI rejection | Casting date and shift, defect, model, cavity. No machine in the presentation | The same, and a machine | Decision 30 |
 | 7. Rework, every station | One operation, then a cause allowed for it | The same | Yes |
 | 8. Setting | One wheel for each entry | The same | Yes |
 | 9. Production | GDC by cell, machine, model and cavity; machining by machine and model, gross | The same. Post Operations, PT and FI ask for no count | Yes |
@@ -175,13 +175,13 @@ Nothing in the software settles these. Where the register needs a behaviour toda
 | 21 | Who may read, print and export reports | Roles as built |
 | 22 | MR sheet crosswalk and combinations without a row | Listed, never substituted |
 | 23 | Machine links for PO, PT and FI | "Mapping pending" |
-| 24 | Final defect names, groups and order, and whether a name with an addition is the same defect | As supplied, each name on its own |
+| 24 | Final defect names, groups and order, whether a name with an addition is the same defect, and the two crack columns of the new casting sheets | As supplied, each name on its own. The two crack columns are in the export and cannot be booked yet |
 | 25 | Operators' confirmation of the Hindi | Reviewed text, not yet confirmed |
 | 26 | Stage-wise calculation sheet | **Answered**: received and built as five formulas, see [R127_CALCULATIONS.md](R127_CALCULATIONS.md) |
 | 27 | Revised blank DPR headings | The earlier layout is the default. The stage-wise layout can be exported; its blank form is not yet approved |
 | 28 | Physical tablet, printer and barcode acceptance | Not tested |
 | 29 | Rule A11 of the uploaded workbook | Unchanged: an earlier workbook keeps its own rule and is labelled so |
-| 30 | Does the maker choose a machine at PO, PT and FI? (review of R125) | With the confirmed rules a machine is required |
+| 30 | Does the maker choose a machine at PO, PT and FI? (review of R125) The plant's updated flow shows no machine there | With the confirmed rules a machine is required |
 | 31 | Do Post Operations rejects belong in the casting block of the cavity sheet, and machining CRAM, PT and FI in the block after machining? | Shown so, labelled as awaiting confirmation |
 | 32 | Does machining MR stay outside the cavity sheet's overall total? | Outside. A small table links it to the plant rejection |
 | 33 | Customer returns, trials, targets and dispatch in the reports | Not recorded. The columns stay blank |

@@ -46,6 +46,19 @@ The reviewer checked the corrections again: 1,486 synthetic months against their
 | 22 | One day with setting and no count switched off the check of the machining total | The total can be lower than the days by those setting wheels only. Anything else fails |
 | 23 | With an old casting count without a number, the dashboard still showed a plant rate | No rate, as in the report |
 
+The plant's own files arrived after that. Reading them side by side with the build showed more, and these are corrected as well:
+
+| No. | Before the files arrived | Now |
+|---|---|---|
+| 24 | The plant's real headings, "Prod." under a title and "CR+MR+CRAM", were refused | Known, with the title that gives them their meaning |
+| 25 | "GDC Stage" and "Post Operation" of the new layout had the earlier column order | The plant's 27 columns with the two crack columns. A workbook that mixes the two orders is refused |
+| 26 | The table of earlier months, the rankings and the month summary would have given false alarms | Recognised. The table of earlier months is not read; the summary is checked against the days |
+| 27 | The combined sheet was a table by day | By model and day, as the plant's, and used as a check only |
+| 28 | "Machine shop MR" showed production without setting | With the setting wheels in D and J, as the plant's. The rate is without them |
+| 29 | The cavity sheet followed the order of the register's list, two columns off after "CI Ring Crack" | The plant's order |
+
+The new tests found one mistake while this was built: a machining count of 0 with setting wheels was shown as those wheels. It is shown as 0.
+
 ## One calculation
 
 [R127_CALCULATIONS.md](R127_CALCULATIONS.md) has the five formulas, a worked example, every output before and after, and what a figure says when a count is missing. The rule is written once, in `PlantRates.cs`.
@@ -85,5 +98,5 @@ Replace the application and the tablet files. No database script, setting or pub
 ## Still open
 
 * The decisions in [R127_TRACEABILITY.md](R127_TRACEABILITY.md): 34 of 35 are open. Number 26 is answered.
-* The plant's own files did not arrive for this round: the DPR sample, the cavity sample, the updated flow and the model and cavity master. The layouts follow the plant's written description. They should be compared with the files before anyone relies on them.
+* The sample DPR has one day of figures. A complete month of the plant has not been read with the register.
 * Physical tablets, printers and barcodes, and Windows with IIS.

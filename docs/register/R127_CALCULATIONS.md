@@ -86,17 +86,37 @@ No wheel is left out because its count is missing. The summary never says "Clear
 | N | Plant rejection % | T ÷ B |
 | R, S, T | Warm-up, setting wheels, total plant rejection | Yes, T = C + H + K |
 
-A workbook is recognised by its first day row and its headings, never by its file name. One that fits neither layout is refused, with the sheet and cell. The sample itself was not available in this round, so the layout follows the plant's written description.
+A workbook is recognised by its first day row and its headings, never by its file name. One that fits neither layout is refused, with the sheet and cell. The plant's sample arrived during this round. The layout was compared with it cell by cell and corrected; the sample stays outside the repository. The reader takes the plant's short headings too: "Prod." is casting or machining production by the title above it, and is refused without one.
 
-Differences from the sample that are intended, as described to us:
+The stage sheets of this layout:
+
+| Sheet | Columns | Notes |
+|---|---|---|
+| GDC Stage, Post Operation | D production, E warm-up (GDC only), F to AF 27 casting defects, AG Rej. Qty, AH rate | Two crack columns are new in L and M. Everything after them stands two columns further right than on the earlier sheet, so a defect is found by its name, never by its column |
+| Machine shop MR | D production with the setting wheels, J setting, Y Rej. Qty without setting, Z rate | The rate is Y ÷ (D − J) |
+| Machine shop CRAM, PT, FI | D production without setting, E to AL 34 defects, AM Rej. Qty, AN rate | A count in D is never a second production count |
+| CRAM+PT+FI | The three sheets together, by model and day | A check. When a workbook is read, its rejects are never added again |
+| Warm-Up shot details, CRAM by day | Warm-up by model and day; the three later stages by day | The second one is not in the sample |
+
+Differences from the sample that are intended:
 
 | In the sample | In the register's export |
 |---|---|
-| Some supporting percentages use gross machining production | Always production without setting |
-| Some totals after machining add a subtotal again | Each wheel once |
-| The setting total ends before the other totals | All totals cover the same rows |
-| Division-by-zero errors | A blank |
+| The rates on the machining, CRAM, PT, FI and combined sheets use production with the setting wheels | Always production without setting |
+| A help column beside the CRAM sheets adds the subtotal again | Left out. Each wheel once |
+| The month's setting total ends two rows before the other totals | All totals cover the same rows |
+| Division-by-zero and reference errors | A blank |
 | Zero where production is not known | A blank |
+| The month totals of GDC Stage and Post Operation leave out the two new crack columns, so they are too low | Every column is in the total. Found when the sample was read with the register |
+| Short headings under two titles | The full name of each figure |
+| A row "Average till date" with sums | A row "Total" |
+| The months before, targets, heat treatment, dispatch, customer returns, trials, transfer and return | Not recorded in the register, so not in the export |
+| A month summary by model, rankings and charts below and beside the stage sheets | Not in the export. The management report has these figures |
+| Two casting defects the register's list does not have | Their columns are there and stay empty until the list is confirmed (decision 24) |
+
+When the register reads a sheet made like the sample, it reads the table only. It says where the months before, the rankings and the charts begin. It checks the totals above the days, the month summary by model and the combined sheet against the days, and names the cell that does not agree.
+
+The cavity sheet uses the plant's column order too, also where the register's own list is shorter or in another order. A recorded name without a column is counted under "Other defects", and the report's table shows its own name. "RUN OUT" and "RUN OUT (FLATNESS NG)" are not treated as one defect.
 
 ## Two ways to the same figure
 

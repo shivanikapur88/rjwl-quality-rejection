@@ -16,7 +16,7 @@ public class RegisterR127ExamplesTests
     static readonly DateOnly Reviewed = new(2036, 9, 29);
     static readonly ModelInfo[] Models = [.. Enumerable.Range(1, 4).Select(m => new ModelInfo(m, "DEMO WHEEL " + (char)('A' + m - 1), true, [.. Enumerable.Range(1, 3).Select(d => new DieInfo(m * 10 + d, m, "C" + d, true))]))];
     static readonly Dictionary<int, string> Machines = Enumerable.Range(1, 8).ToDictionary(m => m, m => m <= 4 ? $"DEMO GDC {m:00}" : $"DEMO MC {m - 4:00}");
-    static readonly string[] Casting = ["AIR LEAKAGE", "COLD SHUT", "POROSITY", "SHRINKAGE"], Mr = ["CHATTERING", "DENT MR", "M/C STEP", "OVALITY", "WHEEL SLIP"], Cram = ["AIR LEAKAGE", "CRACK", "POROSITY"];
+    static readonly string[] Casting = ["Cold Shot", "Gate Broken", "Hub Crack", "Shrinkage"], Mr = ["CHATTERING", "DENT MR", "M/C STEP", "OVALITY", "WHEEL SLIP"], Cram = ["AIR LEAKAGE", "CASTING CRACK", "POROSITY"];
     static readonly DefectOption[] Catalogue = [.. Options()];
 
     static IEnumerable<DefectOption> Options()
@@ -87,7 +87,7 @@ public class RegisterR127ExamplesTests
         // approved after the start of the production day on 30 September
         var (mr, wasMr) = kept[$"{Stages.Machining}/{RejectCategory.MR}/29"]; Add(Stages.Machining, 29, "S2", RegisterKinds.Rejection, wasMr with { Defect = "DENT MR" }, at: Baseline.AddHours(2), amends: mr, reason: "Wrong defect selected");
         var (casting, wasCasting) = kept[$"{Stages.Gdc}/{RejectCategory.Casting}/29"]; Add(Stages.Gdc, 29, "S2", RegisterKinds.Rejection, wasCasting, at: Baseline.AddHours(3), amends: casting, reversal: true, reason: "Booked twice");
-        Add(Stages.Final, 29, "S2", RegisterKinds.Rejection, new() { ModelId = 1, DieId = 11, Quantity = 1, Category = RejectCategory.CRAM, DetectionStage = Stages.Final, SourceStage = Stages.Gdc, Defect = "CRACK" }, at: Baseline.AddHours(4));
+        Add(Stages.Final, 29, "S2", RegisterKinds.Rejection, new() { ModelId = 1, DieId = 11, Quantity = 1, Category = RejectCategory.CRAM, DetectionStage = Stages.Final, SourceStage = Stages.Gdc, Defect = "CASTING CRACK" }, at: Baseline.AddHours(4));
         // still waiting for approval: in no figure
         for (int i = 0; i < 3; i++) Add(Stages.Machining, 29, "S1", RegisterKinds.Rejection, new() { MachineId = 5, ModelId = 1, DieId = 11, Quantity = 1, Category = RejectCategory.MR, DetectionStage = Stages.Machining, SourceStage = Stages.Machining, Defect = "OVALITY" }, approved: false);
         return ([.. all], all.ToDictionary(s => s.SubmissionId, s => s.StationCode));
@@ -145,7 +145,7 @@ public class RegisterR127ExamplesTests
         foreach (var name in new[] { "DPR-new-layout.xlsx", "DPR-earlier-layout.xlsx" })
         {
             var back = DprWorkbook.Read(Xlsx.Read(new MemoryStream(files[name])), layout); var compared = DprReconcile.Compare(dpr, back);
-            Assert.True(compared.Differ == 0 && compared.RegisterOnly == 0 && compared.SheetOnly == 0 && compared.Agree > 300, $"{name}: {compared.Agree} agree, {compared.Differ} differ, {compared.RegisterOnly} only here, {compared.SheetOnly} only there");
+            Assert.True(compared.Differ == 0 && compared.RegisterOnly == 0 && compared.SheetOnly == 0 && compared.Agree > 300, $"{name}: {compared.Agree} agree, {compared.Differ} differ, {compared.RegisterOnly} only here, {compared.SheetOnly} only there: {string.Join("; ", compared.Lines.Where(l => l.Status != "Agree").Take(5))}");
         }
         var whole = PlantRates.Of(facts, f => stage[f.SubmissionId]);
         Assert.Equal((whole.Gdc + whole.PostOps, whole.Mr, whole.Cram), (dpr.Days.Sum(d => (d.WarmUp ?? 0L) + (d.CastingDefects ?? 0)), dpr.Days.Sum(d => (long)(d.Mr ?? 0)), dpr.Days.Sum(d => (long)(d.CramMachining ?? 0) + (d.CramPt ?? 0) + (d.CramFinal ?? 0))));

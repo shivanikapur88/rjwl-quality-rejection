@@ -89,10 +89,11 @@ public class RegisterR127DprTests
     public void New_layout_shows_each_later_stage_and_Post_Operations_apart()
     {
         var book = Open(New());
-        var all = book.Sheet(DprProfile.CramAll);
+        var all = book.Sheet(DprProfile.CramDays);
         Assert.Equal(new[] { 900d, 9, 6, 3, 18 }, Enumerable.Range(1, 5).Select(c => Convert.ToDouble(all[3, c])));
         Assert.Equal(new[] { .01, 6d / 900, 3d / 900, .02 }, Enumerable.Range(6, 4).Select(c => Convert.ToDouble(all[3, c])));
-        Assert.Equal(14d, Convert.ToDouble(book.Sheet(DprProfile.WarmUps)[5, 2]));
+        // warm-up by model and day: 10 on day 1, 4 on day 2, 14 in the month
+        var warm = book.Sheet(DprProfile.WarmUps); Assert.Equal(new[] { 10d, 4, 14 }, new[] { 2, 3, 33 }.Select(c => Convert.ToDouble(warm[2, c])));
         Assert.True(book.HasSheet(DprProfile.PostOps));
         Assert.False(book.HasSheet("Transfer & Return"));
     }
@@ -155,5 +156,135 @@ public class RegisterR127DprTests
             new DprStageRow(D2, DprSheets.Gdc, "SYN-M2", null, 0, new Dictionary<string, int> { ["SYN-CAST-B"] = 7 }, 0) { PostOps = new Dictionary<string, int> { ["SYN-CAST-B"] = 7 } }] };
         var back = Read(New(only)).Rows.Single(r => r.Model == "SYN-M2" && r.Sheet == DprSheets.Gdc);
         Assert.Equal((7, 7), (back.Defects["SYN-CAST-B"], back.PostOps["SYN-CAST-B"]));
+    }
+
+    [Fact]
+    public void New_layout_has_the_plants_casting_columns_and_binds_each_defect_by_its_name()
+    {
+        // a catalogue with the earlier sheet's columns: "Spk Non-Filling" stood in L there and stands in N now, behind the two crack columns
+        DefectOption[] options = [new(1, "GDC", "Casting", null, "Bore B/H", 1, "GDC Stage", "F", false, null), new(2, "GDC", "Casting", null, "CI Ring Crack", 6, "GDC Stage", "K", false, null), new(3, "GDC", "Casting", null, "Spk Non-Filling", 7, "GDC Stage", "L", false, null),
+            new(4, "GDC", "Casting", null, "Others", 25, "GDC Stage", "AD", true, null), new(5, "GDC", "Casting", null, "SYN-EXTRA", 26, "GDC Stage", "", false, null)];
+        var layout = DprLayout.FromOptions(options); var found = new Dictionary<string, int> { ["CI Ring Crack"] = 5, ["Spk Non-Filling"] = 7, ["Others"] = 2, ["SYN-EXTRA"] = 1 };
+        var m = new DprMonth("2031-05", [new DprDay(D1, 100, 3, 15, 0, null, null, null, null, null)], [new DprStageRow(D1, DprSheets.Gdc, "SYN-M1", 100, 3, found, 0) { PostOps = new Dictionary<string, int> { ["Spk Non-Filling"] = 4 } }], [], []);
+        var (file, _, problems) = DprWorkbook.Write(m, layout, "Synthetic test", profile: DprProfile.StageWise); Assert.Empty(problems);
+        var book = Open(file); var g = book.Sheet(DprSheets.Gdc); var po = book.Sheet(DprProfile.PostOps);
+        Assert.Equal(DprProfile.CastingHeads, Enumerable.Range(5, 27).Select(c => g.Text(2, c)));
+        Assert.Equal(("Hub Crack", "Spoke Crack", "Spk Non-Filling", "Others", "SYN-EXTRA", "Rej. Qty"), (g.Text(2, 11), g.Text(2, 12), g.Text(2, 13), g.Text(2, 31), g.Text(2, 32), g.Text(2, 33)));
+        Assert.Equal((5d, null, null, 3d, 2d, 1d, 14d), (g[4, 10], g[4, 11], g[4, 12], g[4, 13], g[4, 31], g[4, 32], g[4, 33]));
+        Assert.Equal((100d, 4d, 4d), (po[4, 3], po[4, 13], po[4, 32]));
+        // the earlier layout of the same month keeps the earlier columns
+        var old = Open(DprWorkbook.Write(m, layout, "Synthetic test").File).Sheet(DprSheets.Gdc);
+        Assert.Equal(("Spk Non-Filling", 7d), (old.Text(2, 11), old[4, 11]));
+        // both are read back to the same defects
+        foreach (var f in new[] { file, DprWorkbook.Write(m, layout, "Synthetic test").File })
+        {
+            var row = Assert.Single(DprWorkbook.Read(Open(f), layout).Rows, r => r.Sheet == DprSheets.Gdc);
+            Assert.Equal(found.OrderBy(x => x.Key), row.Defects.OrderBy(x => x.Key));
+        }
+    }
+
+    [Fact]
+    public void New_stage_sheets_show_gross_machining_setting_and_the_rate_without_setting()
+    {
+        var book = Open(New()); var mr = book.Sheet(DprSheets.Mr); var cram = book.Sheet(DprSheets.CramMc); var pt = book.Sheet(DprSheets.Pt); var all = book.Sheet(DprProfile.CramAll);
+        Assert.Equal((925d, 25d, 18d, 18d), (mr[4, 3], mr[4, 4], mr[4, 5], mr[4, 6])); Assert.Equal(18d / 900, Convert.ToDouble(mr[4, 7]), 12);
+        Assert.Equal((900d, 9d, 9d), (cram[4, 3], cram[4, 4], cram[4, 5])); Assert.Equal(9d / 900, Convert.ToDouble(cram[4, 6]), 12);
+        Assert.Equal((900d, 6d), (pt[4, 3], pt[4, 5])); Assert.Equal((900d, 18d, 18d), (all[4, 3], all[4, 4], all[4, 5]));
+        Assert.Equal((1325d, 25d, 20d), (Convert.ToDouble(mr[3, 3]), Convert.ToDouble(mr[3, 4]), Convert.ToDouble(mr[3, 6])));
+    }
+
+    [Fact]
+    public void A_count_of_zero_with_setting_wheels_stays_zero_on_the_new_machining_sheet()
+    {
+        var m = new DprMonth("2031-05", [new DprDay(D1, null, null, null, 0, 0, 1, 0, null, null, SettingUsage: 2)],
+            [new DprStageRow(D1, DprSheets.Mr, "SYN-M1", 0, 0, new Dictionary<string, int> { ["SYN-MR-A"] = 1 }, 0) { SettingUsage = 2, Gross = 0 }], [], []);
+        var mr = Open(New(m)).Sheet(DprSheets.Mr); Assert.Equal((0d, 2d, 1d, ""), (mr[4, 3], mr[4, 4], mr[4, 6], mr.Text(4, 7)));
+        var back = Read(New(m)); Assert.Empty(back.Controls); Assert.Equal(0, Assert.Single(back.Rows).Processed);
+    }
+
+    /// <summary>A workbook made like the plant's own: titles over the groups, short headings, day rows, a row of month sums, the months before, a month
+    /// summary and rankings below the day blocks. Figures are synthetic.</summary>
+    private static List<Xlsx.SheetBuilder> Plant(Action<Dictionary<string, Xlsx.SheetBuilder>>? change = null)
+    {
+        var all = new Dictionary<string, Xlsx.SheetBuilder>(); Xlsx.SheetBuilder New(string n) => all[n] = new Xlsx.SheetBuilder(n);
+        var t = New(DprSheets.Trends); t.Set(43, 1, "GDC").Set(43, 6, "MC SHOP& PT & FINAL"); t.Merges.AddRange(["B44:F44", "G44:W44", "A61:U61", "B62:F62", "G62:U62"]);
+        string[] heads = ["Date", "Prod.", "CR", "CR Rej. %", "Target %", "H.T. Qty.", "Prod.", "MR", "  MR Rej. %", "Target %", "CRAM", "CRAM Rej %", "Target %", "Total Plant Rej.", "Target %", "Dispatch Qty.", "", "Warm Up", "Machine setting", "CR+MR+CRAM"];
+        for (var c = 0; c < heads.Length; c++) if (heads[c] != "") { t.Set(44, c, heads[c]); t.Set(62, c, heads[c]); }
+        void Day(int r, DateOnly d, int cast, int cr, int made, int mr, int cram, int warm, int setting)
+        {
+            t.Set(r, 0, d).Set(r, 1, cast).Set(r, 2, cr).Set(r, 3, cast > 0 ? (double)cr / cast : 0).Set(r, 4, .02).Set(r, 5, 40).Set(r, 6, made).Set(r, 7, mr).Set(r, 8, made > 0 ? (double)mr / made : 0).Set(r, 9, .003).Set(r, 10, cram).Set(r, 11, made > 0 ? (double)cram / made : 0)
+                .Set(r, 12, .027).Set(r, 13, cast > 0 ? (double)(cr + mr + cram) / cast : 0).Set(r, 14, .05).Set(r, 17, warm).Set(r, 18, setting).Set(r, 19, cr + mr + cram);
+        }
+        Day(45, D1, 1000, 60, 900, 18, 18, 10, 25); Day(46, D2, 0, 0, 0, 0, 0, 0, 0);
+        t.Set(47, 0, "Description").Set(47, 3, "Rej% = CR/Casting prod.");
+        t.Set(58, 0, "Average till date").Set(58, 1, 1000).Set(58, 2, 60).Set(58, 6, 900).Set(58, 7, 18).Set(58, 10, 18).Set(58, 17, 10).Set(58, 18, 25).Set(58, 19, 96).Set(58, 4, .02);
+        // the months before: column N is a customer return there, column S a rate
+        t.Set(60, 0, "HISTORICAL DATA").Set(61, 1, "GDC").Set(61, 6, "MC SHOP& PT & FINAL").Set(63, 0, "Apr'31").Set(63, 1, 20000).Set(63, 2, 800).Set(63, 13, 33).Set(63, 18, 286);
+        string[] casting = [.. DprProfile.CastingHeads], cram = ["SYN-CRAM-A"];
+        void Stage(string name, string? d, string? warm, string[] defects, int from, int[] row, int qtyCol)
+        {
+            var s = New(name); if (d is not null) s.Set(2, 3, d); if (warm is not null) s.Set(2, 4, warm); s.Set(2, 2, "Model /\nPart Name");
+            for (var i = 0; i < defects.Length; i++) s.Set(2, from + i, defects[i]);
+            s.Set(2, qtyCol, "Rej. Qty.").Set(2, qtyCol + 1, " Rej. %"); s.Merges.Add("A5:A43"); s.Set(4, 0, D1);
+            foreach (var r in new[] { 3, 4, DprProfile.SummaryFirst, DprProfile.SummaryFirst + 39 }) for (var i = 0; i < row.Length; i++) s.Set(r, 3 + i, row[i]);
+            for (var b = 0; b < 31; b++) for (var i = 0; i < 39; i++) s.Set(4 + 39 * b + i, 2, i == 0 ? "SYN-M1" : i == 1 ? "SYN-M2" : "---");
+            s.Set(DprProfile.SummaryFirst, 2, "SYN-M1").Set(DprProfile.SummaryFirst + 39, 2, "Total").Set(DprProfile.SummaryFirst + 40, 2, "Rej%").Set(DprProfile.SummaryFirst + 40, 4, .01);
+            s.Set(6, qtyCol + 4, 1).Set(7, qtyCol + 4, 2).Set(1270, 4, "SYN-M1").Set(1270, 5, 1000);   // rankings: numbers without a heading of the table
+        }
+        int[] Cast(int made, int warm, int a, int b, int hub) { var x = new int[30]; x[0] = made; x[1] = warm; x[2] = a; x[8] = hub; x[10] = b; x[29] = warm + a + b + hub; return x; }
+        Stage(DprSheets.Gdc, "PRODUCTION QTY.", "Warm-Up", casting, 5, Cast(1000, 10, 15, 12, 3), 32);
+        Stage(DprProfile.PostOps, "PRODUCTION QTY.", null, casting, 5, Cast(1000, 0, 20, 0, 0), 32);
+        Stage(DprSheets.Mr, "Machining prod.", null, ["SETTING", "SYN-MR-A"], 4, [925, 25, 18, 18], 6);
+        Stage(DprSheets.CramMc, null, null, cram, 4, [925, 9, 9], 5); Stage(DprSheets.Pt, null, null, cram, 4, [925, 6, 6], 5); Stage(DprSheets.Fi, null, null, cram, 4, [925, 3, 3], 5); Stage(DprProfile.CramAll, null, null, cram, 4, [925, 18, 18], 5);
+        change?.Invoke(all); return [.. all.Values];
+    }
+    private static DprMonth ReadPlant(Action<Dictionary<string, Xlsx.SheetBuilder>>? change = null) => DprWorkbook.Read(Open(Xlsx.Write(Plant(change))), Layout);
+    private static List<DprControl> Faults(DprMonth m) => [.. m.Controls.Where(c => c.Where != DprSheets.Rework)];
+
+    [Fact]
+    public void Plants_own_sheet_is_read_with_its_titles_short_headings_history_and_rankings()
+    {
+        var m = ReadPlant(); Assert.Equal(DprProfile.StageWise.Version, m.Layout); Assert.Empty(Faults(m));
+        Assert.Equal((1000L, 60, 900L, 18, 18, 10, 25), (m.Days[0].GdcProduction, m.Days[0].Cr, m.Days[0].MachiningProduction, m.Days[0].Mr, m.Days[0].Cram, m.Days[0].WarmUp, m.Days[0].SettingUsage));
+        var gdc = Assert.Single(m.Rows, r => r.Sheet == DprSheets.Gdc);
+        Assert.Equal((1000L, 10, 35, 20, 12, 3), (gdc.Processed, gdc.WarmUp, gdc.Defects["Bore B/H"], gdc.PostOps["Bore B/H"], gdc.Defects["Spk Non-Filling"], gdc.Defects["Hub Crack"]));
+        // machining is without the setting wheels, also where the later sheets repeat the count with them; PT and FI give no count of their own
+        Assert.Equal(new long?[] { 900, 900, null, null }, new[] { DprSheets.Mr, DprSheets.CramMc, DprSheets.Pt, DprSheets.Fi }.Select(n => Assert.Single(m.Rows, r => r.Sheet == n).Processed));
+        // the combined sheet is a check, not a second source
+        Assert.Equal(18, m.Rows.Where(r => r.Sheet is DprSheets.CramMc or DprSheets.Pt or DprSheets.Fi).Sum(r => r.Rejected)); Assert.DoesNotContain(m.Rows, r => r.Sheet == DprProfile.CramAll);
+        // a formula over empty cells shows 0 on the second day: that is a missing count
+        Assert.Equal((null, null), (m.Days[1].GdcProduction, m.Days[1].MachiningProduction));
+        Assert.Contains(m.Notes, n => n.StartsWith("Rej. Trends!A61:")); Assert.Contains(m.Notes, n => n.StartsWith("GDC Stage:") && n.Contains("rankings")); Assert.Contains(m.Notes, n => n.StartsWith("2 May") && n.Contains("missing"));
+    }
+
+    [Theory]
+    [InlineData("GDC Stage", 3, 32, 37, "GDC Stage!AG4")]                       // a month total that leaves the two crack columns out
+    [InlineData("GDC Stage", 1216, 5, 14, "GDC Stage!F1217")]                   // a month summary that is not its days
+    [InlineData("GDC Stage", 1217, 2, "SYN-M9", "GDC Stage!D1218")]             // a model of the summary that is on no day
+    [InlineData("Machine shop CRAM", 5, 3, 4, "Machine shop CRAM!D6")]          // a count typed over the copied one
+    [InlineData("CRAM+PT+FI", 4, 5, 19, "CRAM+PT+FI")]                          // the combined sheet does not agree with its three sheets
+    [InlineData("Machine shop MR", 4, 3, 20, "Machine shop MR!D5")]             // more setting wheels than wheels
+    [InlineData("Post Operation", 4, 3, 900, "Post Operation!D5")]              // another casting production
+    [InlineData("Rej. Trends", 58, 18, 20, "Rej. Trends!S59")]                  // a sum that misses days
+    public void Faults_in_the_plants_own_sheet_are_named(string sheet, int row, int col, object value, string cell)
+    {
+        var m = ReadPlant(x => { x[sheet].Set(row, col, value); if (value is "SYN-M9") x[sheet].Set(row, 3, 7); });
+        Assert.Contains(Faults(m), c => c.Where == cell);
+    }
+
+    [Fact]
+    public void Mixed_moved_and_repeated_headings_of_the_plants_sheet_are_refused()
+    {
+        string Why(Action<Dictionary<string, Xlsx.SheetBuilder>> change) => Assert.Throws<InvalidDataException>(() => ReadPlant(change)).Message;
+        // the earlier casting columns under the new Rej. Trends: every defect after CI Ring Crack would be read two columns off
+        Assert.StartsWith("GDC Stage!AG3:", Why(x => x[DprSheets.Gdc].Set(2, 11, "Spk Non-Filling").Set(2, 12, "Spoke Bend").Set(2, 13, "Cold Shot").Set(2, 14, "Gate Broken")));
+        Assert.StartsWith("GDC Stage!N3:", Why(x => x[DprSheets.Gdc].Set(2, 13, "bore  b/h")));
+        // "Prod." without the title over it could be either production; a title over the wrong columns decides nothing
+        Assert.StartsWith("Rej. Trends!B45:", Why(x => x[DprSheets.Trends].Set(43, 1, "")));
+        Assert.StartsWith("Rej. Trends!G45:", Why(x => x[DprSheets.Trends].Set(43, 6, "GDC")));
+        Assert.StartsWith("Rej. Trends!H45:I45:", Why(x => x[DprSheets.Trends].Merges.Add("H45:I45")));
+        // the new casting columns under the earlier Rej. Trends
+        var mixed = Assert.Throws<InvalidDataException>(() => DprWorkbook.Read(Open(Xlsx.Write([new Xlsx.SheetBuilder(DprSheets.Trends).Set(39, 0, "Date").Set(39, 1, "GDC Production").Set(40, 0, D1).Set(40, 1, 5), Plant().Single(x => x.Name == DprSheets.Gdc)])), Layout)).Message;
+        Assert.StartsWith("GDC Stage!L3:", mixed);
     }
 }

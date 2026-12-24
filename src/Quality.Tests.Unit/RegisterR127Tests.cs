@@ -350,4 +350,47 @@ public class RegisterR127Tests
         }
         Assert.True(compared > 15000 && unrated > 1000 && gapped is > 300 and < 1000, $"{compared} compared, {unrated} without a rate, {gapped} with a gap");
     }
+
+    /// <summary>The reviewer's synthetic cases, with the reviewer's expected results: every one through the shared rule and through the management report.
+    /// A missing count is null. The last case adds the quantities of the first two; its rates are not the average of theirs.</summary>
+    [Theory]
+    [InlineData("A", 1000, 10, 2, 3, 200, 4, 6, 3, 2, 2, 15, 196, 7, 28, 1.50, 3.06, 3.57, 2.80)]
+    [InlineData("B warm-up only", 250, 0, 5, 0, 100, 0, 0, 0, 0, 0, 5, 100, 0, 5, 2.00, 0.00, 0.00, 2.00)]
+    [InlineData("C Post Operations only", 400, 0, 0, 4, 100, 0, 0, 0, 0, 0, 4, 100, 0, 4, 1.00, 0.00, 0.00, 1.00)]
+    [InlineData("D CRAM is not MR", 800, 0, 0, 0, 125, 25, 0, 1, 2, 3, 0, 100, 6, 6, 0.00, 0.00, 6.00, 0.75)]
+    [InlineData("E every wheel used for setting", 100, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, null, 1, 2, 0.00, null, null, 2.00)]
+    [InlineData("F casting count of zero", 0, 0, 1, 0, 50, 0, 1, 0, 0, 0, 1, 50, 0, 2, null, 2.00, 0.00, null)]
+    [InlineData("G no casting count", null, 0, 0, 1, 50, 0, 0, 0, 1, 0, 1, 50, 1, 2, null, 0.00, 2.00, null)]
+    [InlineData("H machining count of zero", 200, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0.00, null, null, 0.50)]
+    [InlineData("I no machining count", 100, 0, 0, 0, null, 0, 0, 0, 0, 1, 0, null, 1, 1, 0.00, null, null, 1.00)]
+    [InlineData("A and B", 1250, 10, 7, 3, 300, 4, 6, 3, 2, 2, 20, 296, 7, 33, 1.60, 2.03, 2.36, 2.64)]
+    public void The_reviewers_synthetic_cases(string name, int? cast, int casting, int warm, int po, int? gross, int setting, int mr, int mc, int pt, int fi, int cr, int? net, int cram, int plant, double? crPct, double? mrPct, double? cramPct, double? plantPct)
+    {
+        var rows = new List<(PostedFact Fact, string Stage)>();
+        if (name == "A and B") rows.AddRange([Cast(1000), Cast(250, 2), Mc(200), Mc(100, 2)]);
+        else { if (cast is int c) rows.Add(Cast(c)); if (gross is int g) rows.Add(Mc(g)); }
+        foreach (var (stage, category, n) in new[] { (Stages.Gdc, RejectCategory.Casting, casting), (Stages.Gdc, RejectCategory.WarmUp, warm), (Stages.PostOps, RejectCategory.Casting, po), (Stages.Machining, RejectCategory.Setting, setting),
+                     (Stages.Machining, RejectCategory.MR, mr), (Stages.Machining, RejectCategory.CRAM, mc), (Stages.PreTreatment, RejectCategory.CRAM, pt), (Stages.Final, RejectCategory.CRAM, fi) }) if (n > 0) rows.Add(Loss(stage, category, n));
+        var stages = rows.ToDictionary(x => x.Fact.SubmissionId, x => x.Stage); var q = PlantRates.Of(rows.Select(x => x.Fact), f => stages[f.SubmissionId]);
+        Assert.Equal((cr, cram, plant), ((int)q.Cr, (int)q.Cram, (int)(q.Cr + q.Mr + q.Cram))); Assert.Equal((cast, gross), ((int?)q.Casting, (int?)q.Gross));
+        if (net is not null || gross is null) Assert.Equal(net, (int?)q.Machining);
+        var made = q.Machining; decimal? P(double? x) => x is double v ? (decimal)v : null;
+        Assert.Equal((P(crPct), P(mrPct), P(cramPct), P(plantPct)), (PlantRates.Percent(q.Cr, q.Casting), PlantRates.Percent(q.Mr, made), PlantRates.Percent(q.Cram, made), PlantRates.Percent(q.Cr + q.Mr + q.Cram, q.Casting)));
+        var r = Report(rows); (long?, decimal?) Shown(string measure) { var x = Rated(r, measure); return (x.Item1, x.Item3); }
+        Assert.Equal(((long?)cr, P(crPct)), Shown("Consolidated CR")); Assert.Equal(((long?)mr, P(mrPct)), Shown("Actual MR"));
+        Assert.Equal(((long?)cram, P(cramPct)), Shown("Overall CRAM")); Assert.Equal(((long?)plant, P(plantPct)), Shown("Plant rejection"));
+    }
+
+    [Fact]
+    public void The_cavity_sheet_keeps_the_plants_column_order_whatever_the_catalogue_has()
+    {
+        // the register's list has no crack columns and another order; one recorded name has no column on the plant's sheet
+        DefectOption O(int id, string stage, string category, string name) => new(id, stage, category, null, name, id, "", "", false, null);
+        DefectOption[] list = [O(1, "GDC", "Casting", "Spk Non-Filling"), O(2, "GDC", "Casting", "Bore B/H"), O(3, "MC", "CRAM", "Dent"), O(4, "PT", "CRAM", "SYN-NEW")];
+        (PostedFact, string)[] rows = [Cast(100), Named(Loss(Stages.Gdc, RejectCategory.Casting, 5), "Spk Non-Filling"), Named(Loss(Stages.PostOps, RejectCategory.Casting, 2), "Bore B/H"), Loss(Stages.Gdc, RejectCategory.WarmUp, 1),
+            Named(Loss(Stages.Final, RejectCategory.CRAM, 3), "DENT"), Named(Loss(Stages.Machining, RejectCategory.CRAM, 1), "Dent"), Named(Loss(Stages.PreTreatment, RejectCategory.CRAM, 4), "SYN-NEW")];
+        var g = Xlsx.Read(new MemoryStream(ReportOf(Models, rows, list).Workbook())).Sheet(DieWiseReport.SheetName); int At(string column) => Xlsx.ColIndex(column);
+        foreach (var (column, name) in new[] { ("D", "Warm-up shots"), ("E", "Bore B/H"), ("K", "Hub Crack"), ("L", "Spoke Crack"), ("M", "Spk Non-Filling"), ("AE", "Others"), ("AG", "C.I. RING UNCLEAN"), ("BB", "DENT"), ("BN", "Other defects") }) Assert.Equal(name, g.Text(5, At(column)));
+        Assert.Equal((1d, 2d, 5d, 8d), (g[6, At("D")], g[6, At("E")], g[6, At("M")], Convert.ToDouble(g[6, At("AF")]))); Assert.Equal((4d, 4d, 8d, 16d), (g[6, At("BB")], g[6, At("BN")], Convert.ToDouble(g[6, At("BO")]), Convert.ToDouble(g[6, At("BP")])));
+    }
 }

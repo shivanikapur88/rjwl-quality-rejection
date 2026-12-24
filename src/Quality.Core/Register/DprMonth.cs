@@ -64,6 +64,9 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, long? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
     public int SettingUsage { get; init; }
+    /// <summary>R127, Machine shop MR only: the wheels counted with the setting wheels, as the plant's new sheet shows them. Null when the count is not
+    /// sufficient. A count of 0 stays 0, also when wheels were used for setting.</summary>
+    public long? Gross { get; init; }
     /// <summary>R125: of a GDC Stage row's casting defects, those found at Post Operations. The plant's workbook has one sheet for both stages, so
     /// <see cref="Defects"/> keeps the total; this keeps the stage each one was found at.</summary>
     public IReadOnlyDictionary<string, int> PostOps { get; init; } = new Dictionary<string, int>();
@@ -194,7 +197,8 @@ public static class RegisterDpr
                 };
                 var later = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.Casting && f.Payload.DetectionStage == Stages.PostOps)
                     .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0)) : [];
-                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage, PostOps = later });
+                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage, PostOps = later,
+                    Gross = sheet != DprSheets.Mr || processed is null ? null : mcProd.Where(Mine).Sum(f => (long)(f.Payload.Produced ?? 0)) is var counted && ProductionRules.Classify(mcProd.Where(Mine).Select(f => f.Payload)) == ProductionRules.Basis.Gross || counted == 0 ? counted : processed + usage });
                 // R124: the day's total deducts every setting wheel. A model whose own row cannot carry its setting makes the rows differ from the day.
                 if (usage > 0 && processed is null && days[^1].MachiningProduction != null)
                     notes.Add($"{date:d MMM yyyy} · {model}: {usage} setting wheels have no sufficient machining count of this model. The day's production deducts them; the model rows do not add up to the day.");

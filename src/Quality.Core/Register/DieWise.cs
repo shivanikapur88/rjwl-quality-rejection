@@ -72,6 +72,21 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
     public const int CastingFirst = 3, CastingLast = 30, CastingTotalAt = 31, AfterFirst = 32, AfterLast = 65, AfterTotalAt = 66, OverallAt = 67, RateAt = 68, FirstRow = 6;
     public const string SheetName = "Die-wise layout";
 
+    /// <summary>The plant's columns AG to BN, the same at the Machine Shop, PT and FI.</summary>
+    public static readonly IReadOnlyList<string> AfterHeads = ["C.I. RING UNCLEAN", "C.I. RING SHIFT", "C.I. RING CRACK", "C.I. RING BROKEN", "C.I. RING BLOW HOLE", "B.H ON RIM", "RIM PROFILE UNCLEAN", "HUB BEND", "B.H. ON HUB", "PIN DEEP",
+        "LUG HEIGHT O/S /UNCLEAN", "OD UNCLEAN", "NON FILLING", "RISER CUT", "BORE SHIFT", "SPOKE B/H", "COLD SHOT", "CASTING CRACK", "BORE BLOW HOLE", "AIR LEAKAGE", "POROSITY", "DENT", "SHRINKAGE", "HARDNESS LOW", "BORE FACE U/C",
+        "RISER FACE UNCLEAN", "OVER DIE COAT", "GAS BLOCK", "CATCHING", "RUN OUT", "SPOKE BEND", "PAINT PEEL OFF", "OVER DFT", "OTHERS"];
+
+    /// <summary>The plant's own columns, each in its place, also where the register's list lacks one or has them in another order. A recorded name the
+    /// plant has no column for is counted in the last one, which then reads "Other defects"; its own name is in the report's table. A list that
+    /// shares no name with the plant's keeps its own order.</summary>
+    internal static List<string> Placed(IReadOnlyList<string> plant, IEnumerable<string> catalogue, IEnumerable<string> recorded)
+    {
+        var used = recorded.ToList(); var own = catalogue.Select(x => x.Trim()).ToList(); var known = plant.Select(DprReconcile.Norm).ToHashSet();
+        if (!own.Concat(used).Any(x => x != WarmUp && known.Contains(DprReconcile.Norm(x)))) return Headings(own, used, plant.Count);
+        return used.All(x => known.Contains(DprReconcile.Norm(x))) ? [.. plant] : [.. plant.Take(plant.Count - 1), Other];
+    }
+
     /// <summary>The headings of one block in catalogue order. Every defect recorded has a column of its own, or is counted in the last one, "Other
     /// defects", when there are more names than columns: no quantity is left out.</summary>
     internal static List<string> Headings(IEnumerable<string> catalogue, IEnumerable<string> recorded, int room)
@@ -88,8 +103,8 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
 
     public Xlsx.SheetBuilder Sheet(string title, IReadOnlyList<ModelInfo> models, IEnumerable<string> castingDefects, IEnumerable<string> afterDefects)
     {
-        var casting = Headings([WarmUp, .. castingDefects], Lines.SelectMany(x => x.Casting.Keys), CastingLast - CastingFirst + 1);
-        var after = Headings(afterDefects, Lines.SelectMany(x => x.After.Keys), AfterLast - AfterFirst + 1);
+        var casting = Placed([WarmUp, .. DprProfile.CastingHeads], [WarmUp, .. castingDefects], Lines.SelectMany(x => x.Casting.Keys));
+        var after = Placed(AfterHeads, afterDefects, Lines.SelectMany(x => x.After.Keys));
         var widths = Enumerable.Repeat(9, RateAt + 1).ToArray();
         (widths[0], widths[1], widths[2], widths[CastingTotalAt], widths[AfterTotalAt], widths[OverallAt], widths[RateAt]) = (30, 14, 14, 13, 13, 13, 13);
         // a column without a heading stays in its place, narrow and in view: nothing is hidden, and the sums of the plant's layout hold
@@ -119,7 +134,7 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
                 .Set(r, OverallAt, new XlsxFormula($"AF{n}+BO{n}", castingTotal + afterTotal))
                 .Set(r, RateAt, rated && made > 0 ? new XlsxFormula($"BP{n}/C{n}", (castingTotal + afterTotal) / (decimal)made.Value, true) : null);
         }
-        static long Value(IReadOnlyDictionary<string, long> block, IReadOnlyList<string> heads, string head) => head != Other ? block.GetValueOrDefault(head) : block.Where(x => x.Key == Other || !heads.Contains(x.Key)).Sum(x => x.Value);
+        static long Value(IReadOnlyDictionary<string, long> block, IReadOnlyList<string> heads, string head) => block.Where(x => head != Other ? DprReconcile.Norm(x.Key) == DprReconcile.Norm(head) : x.Key == Other || !heads.Any(h => DprReconcile.Norm(h) == DprReconcile.Norm(x.Key))).Sum(x => x.Value);
         for (var i = 0; i < rows.Length; i++)
         {
             var x = rows[i]; var r = FirstRow + i;

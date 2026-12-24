@@ -50,7 +50,7 @@ public class RegisterR127ReviewTests
         var book = Xlsx.Read(new MemoryStream(file)); var trends = book.Sheet(DprSheets.Trends); const int total = 75;
         double? Percent(object? v) => v is double d ? Math.Round(100 * d, 2, MidpointRounding.AwayFromZero) : null;
         Assert.Equal("Total", trends[total, 0]); Assert.Equal((double?)production, trends[total, 6] as double?); Assert.Equal((mr, cram), (Percent(trends[total, 8]), Percent(trends[total, 11]))); Assert.Equal(10d, trends[total, 18]);
-        var sheet = book.Sheet(DprProfile.CramAll); var last = Enumerable.Range(3, 5).Single(r => Equals(sheet[r, 0], "Total"));
+        var sheet = book.Sheet(DprProfile.CramDays); var last = Enumerable.Range(3, 5).Single(r => Equals(sheet[r, 0], "Total"));
         Assert.Equal(((double?)production, cram), (sheet[last, 1] as double?, Percent(sheet[last, 9])));
         Assert.Contains(notes, x => x.StartsWith("Machining production without setting:", StringComparison.Ordinal) && (production is null ? x.Contains("no total", StringComparison.Ordinal) : x.Contains("2 Sep (10)", StringComparison.Ordinal)));
 

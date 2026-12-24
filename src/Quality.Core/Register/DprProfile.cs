@@ -13,35 +13,72 @@ public sealed record DprProfile(string Version, int FirstRow)
 {
     public static readonly DprProfile Earlier = new("earlier", DprLayout.TrendsFirstRow), StageWise = new("stage-wise-1", 45);
     public bool IsStageWise => this == StageWise;
-    public const string Marker = "Layout version: ", PostOps = "Post Operation", WarmUps = "Warm-Up shot details", CramAll = "CRAM+PT+FI";
+    public const string Marker = "Layout version: ", PostOps = "Post Operation", WarmUps = "Warm-Up shot details", CramAll = "CRAM+PT+FI", CramDays = "CRAM by day", NetHead = "Machining production (excluding setting)";
 
     // columns of the new layout (0-based) that the earlier one does not have, or has with another meaning
     public const int CrRate = 3, CrTarget = 4, HeatTreated = 5, MrRate = 8, MrTarget = 9, CramRate = 11, CramTarget = 12, PlantRate = 13, PlantTarget = 14, SettingWheels = 18, PlantTotal = 19;
+
+    /// <summary>The casting defects of the plant's new sheets "GDC Stage" and "Post Operation", in the order of their columns F to AF. The earlier sheet has
+    /// neither crack column, so everything after them stands two columns further left there: a defect is always found by its heading, never by its
+    /// position.</summary>
+    public static readonly IReadOnlyList<string> CastingHeads = ["Bore B/H", "Spoke B.H", "Rim Non Filling", "Hub Non Filling", "Pin Deep", "CI Ring Crack", "Hub Crack", "Spoke Crack", "Spk Non-Filling",
+        "Spoke Bend", "Cold Shot", "Gate Broken", "Hub Bend", "Riser Cut", "Gas Block", "Casting Jam", "Hub B/H", "CI Ring Shift", "CI Ring Flash", "Rim Bend/Casting bend", "Dent", "Shrinkage", "Side Mould M/M",
+        "Riser Non Filling", "Sand Drop", "Engraving Not Visible", "Others"];
+    /// <summary>The headings that only the new casting columns have.</summary>
+    public static readonly IReadOnlyList<string> NewCasting = ["Hub Crack", "Spoke Crack"];
+    /// <summary>The five stage sheets of the layout and, in the new one, Post Operations.</summary>
+    public IReadOnlyList<string> StageSheets => IsStageWise ? [DprSheets.Gdc, PostOps, .. DprSheets.Stage.Skip(1)] : DprSheets.Stage;
+    /// <summary>The month's first 31 day blocks end here; the plant keeps its month summary by model below them, one row for each row of a day block.</summary>
+    public const int SummaryRow = DprLayout.StageFirstRow + 31 * DprLayout.DayBlock, SummaryFirst = SummaryRow + 3, StageTotalRow = 3;
 
     private const string Qty = @"(?:\s*\(?\s*(?:qty|quantity|nos\.?|pcs\.?)\s*\)?)?\.?", Pct = @"\s*(?:\(\s*%\s*\)|%|percent|percentage)\s*(?:age)?", Rej = @"rej(?:\.|ection|ections|ects)?";
     private static Regex Rx(string p) => new("^(?:" + p + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>The counted columns of the new layout: their own heading and name.</summary>
     public static readonly IReadOnlyDictionary<int, (Regex Head, string Name)> Counted = new Dictionary<int, (Regex, string)>
     {
-        [DprLayout.TGdc] = (Rx(@"(?:gdc|casting)\s+(?:production|prod\.?)" + Qty), "casting production"),
+        [DprLayout.TGdc] = (Rx(@"(?:gdc|casting)(?:\s+shop)?\s+(?:production|prod\.?)" + Qty), "casting production"),
         [DprLayout.TCr] = (Rx(@"(?:consolidated\s+|total\s+)?(?:cr|casting\s+" + Rej + ")" + Qty), "consolidated CR"),
         [DprLayout.TMc] = (Rx(@"(?:actual\s+)?(?:m/?c|machining|machine\s+shop)\s+(?:production|prod\.?)(?:\s*\(?\s*(?:net\s+of|excl(?:\.|uding)?|without)\s+setting(?:\s+wheels?)?\s*\)?)?" + Qty), "machining production excluding setting"),
         [DprLayout.TMr] = (Rx(@"(?:actual\s+)?(?:mr|machining\s+" + Rej + ")" + Qty), "actual MR"),
         [DprLayout.TCram] = (Rx(@"(?:consolidated\s+|overall\s+|total\s+)?cram(?:\s+" + Rej + ")?" + Qty), "consolidated CRAM"),
         [DprLayout.TWarm] = (Rx(@"warm[-\s]?up(?:\s+(?:shots?|" + Rej + "))?" + Qty), "warm-up rejection"),
         [SettingWheels] = (Rx(@"(?:actual\s+)?(?:machine\s+)?setting(?:\s+wheels?)?" + Qty), "setting wheels"),
-        [PlantTotal] = (Rx(@"(?:total|overall)\s+(?:plant\s+)?" + Rej + Qty), "total plant rejection"),
+        [PlantTotal] = (Rx(@"(?:total|overall)\s+(?:plant\s+)?" + Rej + Qty + @"|cr\s*\+\s*mr\s*\+\s*cram" + Qty), "total plant rejection"),
     };
     /// <summary>The other columns of the new layout: calculated, a target, or not recorded by the register.</summary>
     public static readonly IReadOnlyDictionary<int, Regex> Other = new Dictionary<int, Regex>
     {
-        [CrRate] = Rx(@"(?:consolidated\s+)?cr" + Pct), [CrTarget] = Rx(@"(?:cr\s+)?target(?:" + Pct + ")?"), [HeatTreated] = Rx(@"(?:heat[-\s]?treat(?:ed|ment)|h/?t)(?:\s+(?:production|prod\.?))?" + Qty),
-        [MrRate] = Rx(@"(?:actual\s+)?mr" + Pct), [MrTarget] = Rx(@"(?:mr\s+)?target(?:" + Pct + ")?"), [CramRate] = Rx(@"(?:consolidated\s+|overall\s+|total\s+)?cram" + Pct), [CramTarget] = Rx(@"(?:cram\s+)?target(?:" + Pct + ")?"),
-        [PlantRate] = Rx(@"(?:overall|total)(?:\s+plant)?(?:\s+" + Rej + ")?" + Pct), [PlantTarget] = Rx(@"(?:overall\s+|total\s+)?target(?:" + Pct + ")?"),
+        [CrRate] = Rx(@"(?:consolidated\s+)?cr(?:\s+" + Rej + ")?" + Pct), [CrTarget] = Rx(@"(?:cr\s+)?target(?:" + Pct + ")?"), [HeatTreated] = Rx(@"(?:heat[-\s]?treat(?:ed|ment)|h\.?/?t\.?)(?:\s+(?:production|prod\.?))?" + Qty),
+        [MrRate] = Rx(@"(?:actual\s+)?mr(?:\s+" + Rej + ")?" + Pct), [MrTarget] = Rx(@"(?:mr\s+)?target(?:" + Pct + ")?"), [CramRate] = Rx(@"(?:consolidated\s+|overall\s+|total\s+)?cram(?:\s+" + Rej + ")?" + Pct), [CramTarget] = Rx(@"(?:cram\s+)?target(?:" + Pct + ")?"),
+        [PlantRate] = Rx(@"(?:overall|total)(?:\s+plant)?(?:\s+" + Rej + ")?" + Pct + @"|(?:overall|total)\s+plant\s+" + Rej), [PlantTarget] = Rx(@"(?:overall\s+|total\s+)?target(?:" + Pct + ")?"),
         [DprLayout.TDispatch] = Rx(@"(?:total\s+)?(?:dispatch|despatch|desp\.?)" + Qty),
     };
 
-    private static string Head(Xlsx.Grid g, int firstRow, int c) => string.Join(" ", Enumerable.Range(firstRow - DprLayout.TrendsHeadRows, DprLayout.TrendsHeadRows).Select(r => g.Text(r, c)).Where(t => t.Length > 0));
+    // the plant's own sheet has a title over each group of columns (row 44) and short headings under it ("Prod." twice): the title says which one it is
+    private static readonly Regex GdcGroup = Rx(@"gdc|casting(?:\s+shop)?|gdc\s*&\s*post\s+operations?"), LaterGroup = Rx(@"(?:m/?c|machine|machining)(?:\s+shop)?\s*&\s*pt\s*&\s*(?:final|fi)(?:\s+inspection)?"), Prod = Rx(@"prod(?:\.|uction)?" + Qty);
+    /// <summary>The daily table's end: the plant keeps a table of earlier months below it, whose columns N to S have other meanings.</summary>
+    private static readonly Regex History = Rx(@"historical(?:\s+data)?|date");
+    /// <summary>A row of month sums that the plant calls "Average till date".</summary>
+    public static readonly Regex TillDate = Rx(@"(?:average|avg\.?|total|month)\s+(?:till|to)\s+date\s*:?");
+    public static int DailyEnd(Xlsx.Grid g) => g.Cells.Keys.Where(k => k.Col == 0 && k.Row > StageWise.FirstRow && History.IsMatch(g.Text(k.Row, 0))).Select(k => k.Row).DefaultIfEmpty(int.MaxValue).Min();
+
+    /// <summary>Our own export says so above the table.</summary>
+    internal static bool IsMarked(Xlsx.Grid g) => Enumerable.Range(0, 8).Any(r => g.Text(r, 0).StartsWith(Marker, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The heading of a column of the new layout, with the group it stands under. A heading merged across columns has no single meaning.</summary>
+    internal static (string Text, string? Merge, string? WrongGroup) Head(Xlsx.Grid g, int c)
+    {
+        (string Text, string? Merge) At(int r)
+        {
+            var m = g.MergeRanges().FirstOrDefault(m => m.Top <= r && r <= m.Bottom && m.Left <= c && c <= m.Right);
+            return m.Ref is null ? (g.Text(r, c), null) : (g.Text(m.Top, m.Left), m.Right > m.Left ? m.Ref : null);
+        }
+        var (own, ownMerge) = At(StageWise.FirstRow - 1); var (above, aboveMerge) = At(StageWise.FirstRow - 2);
+        bool cast = GdcGroup.IsMatch(above), later = LaterGroup.IsMatch(above);
+        if (!cast && !later) return (above == own ? own : $"{above} {own}".Trim(), ownMerge ?? (above == "" ? null : aboveMerge), null);
+        if (cast != c <= HeatTreated) return (own, ownMerge, above);
+        return (Prod.IsMatch(own) ? (cast ? "Casting " : "Machining ") + own : own, ownMerge, null);
+    }
     private static string Shown(string h) => h == "" ? "no heading" : $"\"{(h.Length > 40 ? h[..40] : h)}\"";
 
     /// <exception cref="InvalidDataException">the sheet fits neither layout, or could be either; the message names the sheet and the cell</exception>
@@ -73,12 +110,35 @@ public sealed record DprProfile(string Version, int FirstRow)
         }
         foreach (var (c, (head, name)) in Counted.OrderBy(x => x.Key))
         {
-            var h = Head(g, StageWise.FirstRow, c);
+            var (h, merged, wrong) = Head(g, c);
+            if (merged is not null) throw Refuse(merged, $"the heading of {name} is merged across columns.");
+            if (wrong is not null) throw Refuse($"{Xlsx.ColName(c)}{StageWise.FirstRow}", $"the heading of {name} stands under {Shown(wrong)}.");
             if (!head.IsMatch(h)) throw Refuse($"{Xlsx.ColName(c)}{StageWise.FirstRow}", $"{Shown(h)} is not a heading for {name}, which the new layout has in this column.");
-            if (g.MergeRanges().FirstOrDefault(m => m.Top < StageWise.FirstRow && m.Bottom >= StageWise.FirstRow - DprLayout.TrendsHeadRows && m.Left <= c && c <= m.Right && m.Right > m.Left) is { Ref: not null } merge)
-                throw Refuse(merge.Ref, $"the heading of {name} is merged across columns.");
         }
         return StageWise;
+    }
+
+    /// <summary>The defect columns of the stage sheets must belong to the layout of "Rej. Trends": the new casting sheets have two columns more, so
+    /// every defect after them moved. A mixed workbook, or a heading that is there twice, is refused.</summary>
+    /// <exception cref="InvalidDataException">the message names the sheet and the cell</exception>
+    public void CheckStages(Xlsx.Book book)
+    {
+        static bool IsRejQty(string h) => h.Contains("REJ", StringComparison.OrdinalIgnoreCase) && h.Contains("QTY", StringComparison.OrdinalIgnoreCase);
+        foreach (var name in StageSheets.Where(book.HasSheet))
+        {
+            var g = book.Sheet(name); var heads = Enumerable.Range(4, DprLayout.MaxCol - 4).Select(c => (Col: c, Text: g.Text(2, c))).ToList();
+            var qty = heads.FirstOrDefault(h => IsRejQty(h.Text)).Col; if (qty == 0) continue;   // the reader names a sheet without this column
+            InvalidDataException Refuse(int c, string why) => new($"{name}!{Xlsx.ColName(c)}3: {why} The workbook was not read.");
+            var casting = name is DprSheets.Gdc or PostOps; var fresh = heads.Where(h => NewCasting.Any(n => DprReconcile.Norm(n) == DprReconcile.Norm(h.Text))).ToList();
+            if (!IsStageWise)
+            {
+                if (casting && qty > DprLayout.GdcRejQty && fresh.Count > 0) throw Refuse(fresh[0].Col, $"{Shown(fresh[0].Text)} is a column of the new layout, but \"{DprSheets.Trends}\" has the earlier one.");
+                continue;
+            }
+            if (casting && fresh.Count < NewCasting.Count) throw Refuse(qty, $"the casting columns are those of the earlier layout ({string.Join(" and ", NewCasting.Where(n => fresh.All(h => DprReconcile.Norm(h.Text) != DprReconcile.Norm(n))))} missing), but \"{DprSheets.Trends}\" has the new one.");
+            foreach (var twice in heads.Where(h => h.Col < qty && h.Text != "").GroupBy(h => DprReconcile.Norm(h.Text)).Where(x => x.Count() > 1))
+                throw Refuse(twice.Last().Col, $"the heading {Shown(twice.Last().Text)} is there twice (also {Xlsx.ColName(twice.First().Col)}3), so its count is not certain.");
+        }
     }
 
     /// <summary>The calculated columns of one day are checked against the plant's confirmed calculation: a rate on another basis, a subtotal added
@@ -165,12 +225,17 @@ public sealed record DprProfile(string Version, int FirstRow)
     /// transfers or returns, so the sheet is left out rather than written empty.</summary>
     internal static IEnumerable<Xlsx.SheetBuilder> Summaries(DprMonth m)
     {
-        var warm = new Xlsx.SheetBuilder(WarmUps) { HeadRow = 2 }; warm.Set(0, 0, "Warm-up shots by day and model (counted once, in CR)").Set(2, 0, "Date").Set(2, 1, "Model").Set(2, 2, "Warm-up shots");
-        var rows = m.Rows.Where(x => x.Sheet == DprSheets.Gdc && x.WarmUp > 0).OrderBy(x => x.Date).ThenBy(x => x.Model, StringComparer.OrdinalIgnoreCase).ToList();
-        for (var i = 0; i < rows.Count; i++) warm.Set(3 + i, 0, rows[i].Date).Set(3 + i, 1, rows[i].Model).Set(3 + i, 2, rows[i].WarmUp);
-        warm.Set(3 + rows.Count, 0, "Total").Set(3 + rows.Count, 2, rows.Count == 0 ? 0 : new XlsxFormula($"SUM(C4:C{3 + rows.Count})", rows.Sum(x => (long)x.WarmUp)));
+        var warm = new Xlsx.SheetBuilder(WarmUps) { HeadRow = 1 }; warm.Set(0, 0, "Warm-up shots by model and day (counted once, in CR)").Set(1, 0, "Customer").Set(1, 1, "Model").Set(1, 33, "Total");
+        for (var d = m.First; d <= m.Last; d = d.AddDays(1)) warm.Set(1, 1 + d.Day, d);
+        var models = m.Rows.Where(x => x.Sheet == DprSheets.Gdc && x.WarmUp > 0).GroupBy(x => x.Model).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        for (var i = 0; i < models.Count; i++)
+        {
+            warm.Set(2 + i, 1, models[i].Key).Set(2 + i, 33, new XlsxFormula($"SUM(C{3 + i}:AG{3 + i})", models[i].Sum(x => (long)x.WarmUp)));
+            foreach (var x in models[i]) warm.Set(2 + i, 1 + x.Date.Day, x.WarmUp);
+        }
+        warm.Set(2 + models.Count, 0, "Total").Set(2 + models.Count, 33, models.Count == 0 ? 0 : new XlsxFormula($"SUM(AH3:AH{2 + models.Count})", models.SelectMany(x => x).Sum(x => (long)x.WarmUp)));
         yield return warm;
-        var cram = new Xlsx.SheetBuilder(CramAll) { HeadRow = 2 }; cram.Set(0, 0, "Casting rejection found after casting, over machining production without setting");
+        var cram = new Xlsx.SheetBuilder(CramDays) { HeadRow = 2 }; cram.Set(0, 0, "Casting rejection found after casting, over machining production without setting");
         foreach (var (c, h) in new[] { "Date", "Machining production (excluding setting)", "Machine shop CRAM", "PT", "FI", "Consolidated CRAM", "Machine shop CRAM %", "PT %", "FI %", "CRAM %" }.Select((h, c) => (c, h))) cram.Set(2, c, h);
         void Row(int r, long? made, long mc, long pt, long fi)
         {

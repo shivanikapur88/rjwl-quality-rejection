@@ -38,6 +38,8 @@ def fraction(q, made): return Decimal(q) / Decimal(made) if made else None
 def percent(q, made): f = fraction(q, made); return None if f is None else float((f * 100).quantize(Decimal('0.01'), ROUND_HALF_UP))
 MEASURES = {'GDC rejection': ('gdc', 'cast'), 'Post Operations rejection': ('po', 'cast'), 'Consolidated CR': ('cr', 'cast'), 'Actual MR': ('mr', 'actual'), 'Machine Shop CRAM': ('mc', 'actual'),
             'PT rejection': ('pt', 'actual'), 'FI rejection': ('fi', 'actual'), 'Overall CRAM': ('cram', 'actual'), 'Plant rejection': ('plant', 'cast')}
+CASTING = ['Bore B/H', 'Spoke B.H', 'Rim Non Filling', 'Hub Non Filling', 'Pin Deep', 'CI Ring Crack', 'Hub Crack', 'Spoke Crack', 'Spk Non-Filling', 'Spoke Bend', 'Cold Shot', 'Gate Broken', 'Hub Bend', 'Riser Cut', 'Gas Block', 'Casting Jam', 'Hub B/H',
+           'CI Ring Shift', 'CI Ring Flash', 'Rim Bend/Casting bend', 'Dent', 'Shrinkage', 'Side Mould M/M', 'Riser Non Filling', 'Sand Drop', 'Engraving Not Visible', 'Others']   # the plant's columns F to AF
 now, day = in_force(), '2036-09-29'; days = sorted({r['day'] for r in now}); before = in_force('2036-09-30T00:30:00')
 
 # ---- LibreOffice works every formula out again
@@ -109,6 +111,11 @@ for name, file, facts, was in (('Monthly-Management-Report', 'monthly', now, bef
         same(f'{file} report, cavity sheet: {r[0]} {r[1]}', (r[31], r[66], r[67]), (mine['cr'], mine['cram'], mine['cr'] + mine['cram']))
         if mine['cast']: same(f'{file} report, cavity sheet: {r[0]} {r[1]} rate', float(r[68]), float(fraction(mine['cr'] + mine['cram'], mine['cast'])))
     same(f'{file} report, cavity sheet: total', body[-1][67], q['cr'] + q['cram'])
+    # every defect in the plant's own column of its block, found by name; the plant's order stands whatever was recorded
+    heads = [str(c.value or '') for c in die[6]]; same(f'{file} report, cavity sheet: columns', heads[3:31], ['Warm-up shots', *CASTING]); same(f'{file} report, cavity sheet: columns after machining', len([h for h in heads[32:66] if h]), 34)
+    for lo, hi, category in ((3, 31, 'Casting'), (32, 66, 'CRAM')):
+        for defect in sorted({f['defect'] for f in facts if f['category'] == category}):
+            same(f'{file} report, cavity sheet: {category}, {defect}', body[-1][lo + [h.upper() for h in heads[lo:hi]].index(defect.upper())], sum(int(f['quantity']) for f in facts if f['category'] == category and f['defect'] == defect))
     same(f'{file} report, printed page: broken values', bool(re.search(r'NaN|undefined|Infinity|\[object', pdf + brief)), False)
 
 # ---- the DPR in both layouts: every day, every figure, every total
@@ -129,14 +136,26 @@ for name, first in (('DPR-new-layout', 46), ('DPR-earlier-layout', 41)):
         r = [c.value for c in next(s.iter_rows(min_row=76, max_row=76))]; g = figures(now); same(f'{name}: total row', [r[c] for c in (0, 1, 2, 6, 7, 10, 17, 18, 19)], ['Total', g['cast'], g['cr'], g['actual'], g['mr'], g['cram'], g['warm'], g['setting'], g['plant']])
         for c, top, base in ((3, 'cr', 'cast'), (8, 'mr', 'actual'), (11, 'cram', 'actual'), (13, 'plant', 'cast')): same(f'{name}: total rate in column {c + 1}', float(r[c]), float(fraction(g[top], g[base])))
     # the stage sheets, defect by defect
-    for sheet, stages, category in (('GDC Stage', ('GDC',) if new else ('GDC', 'PO'), 'Casting'), ('Machine shop MR', ('MC',), 'MR'), ('Machine shop CRAM', ('MC',), 'CRAM'), ('PT', ('PT',), 'CRAM'), ('FI', ('FI',), 'CRAM')):
+    for sheet, stages, category in (('GDC Stage', ('GDC',) if new else ('GDC', 'PO'), 'Casting'), *([('Post Operation', ('PO',), 'Casting'), ('CRAM+PT+FI', ('MC', 'PT', 'FI'), 'CRAM')] if new else []), ('Machine shop MR', ('MC',), 'MR'), ('Machine shop CRAM', ('MC',), 'CRAM'), ('PT', ('PT',), 'CRAM'), ('FI', ('FI',), 'CRAM')):
         w = book[sheet]; heads = [c.value for c in w[3]]
         for defect in sorted({r['defect'] for r in now if r['category'] == category and r['stage'] in stages}):
-            c = heads.index(defect) + 1; got = sum(v for (v,) in w.iter_rows(min_row=5, min_col=c, max_col=c, values_only=True) if isinstance(v, (int, float)))
+            c = [str(h or '').upper() for h in heads].index(defect.upper()) + 1; got = sum(v for (v,) in w.iter_rows(min_row=5, min_col=c, max_col=c, values_only=True) if isinstance(v, (int, float)))
             same(f'{name}: {sheet}, {defect}', got, sum(int(r['quantity']) for r in now if r['category'] == category and r['stage'] in stages and r['defect'] == defect))
+        if not new: continue
+        # the plant's column order, and the rates and totals of the sheet: machining with the setting wheels in column D, taken out for the rate
+        if category == 'Casting': same(f'{name}: {sheet}, columns', heads[5:32], CASTING)
+        qty = heads.index('Rej. Qty'); kinds = (category, 'WarmUp') if sheet == 'GDC Stage' else (category,)
+        for r in w.iter_rows(min_row=5, max_row=1213, values_only=True):
+            if not r[2]: continue
+            mine = [f for f in now if f['day'] == r[0].strftime('%Y-%m-%d') and (f['model'] or '(no model)') == r[2]]; g = figures(mine)
+            lost = sum(int(f['quantity']) for f in mine if f['category'] in kinds and f['stage'] in stages); known = g['gross'] is not None and (g['setting'] <= g['gross'] or g['gross'] == 0)   # nothing left after setting, or a stopped day: a count of 0, and no rate
+            base = g['cast'] if category == 'Casting' else max(0, g['gross'] - g['setting']) if known else None
+            same(f'{name}: {sheet}, {r[2]} {r[0]:%d %b}', (r[qty], number(r[3])), (lost, g['gross'] if sheet == 'Machine shop MR' and known else base)); rate = number(r[qty + 1]); want = fraction(lost, base)
+            same(f'{name}: {sheet}, {r[2]} {r[0]:%d %b} rate', rate if rate is None else float(rate), want if want is None else float(want))
+        same(f'{name}: {sheet}, total', w.cell(4, qty + 1).value or 0, sum(int(f['quantity']) for f in now if f['category'] in kinds and f['stage'] in stages))
 # an output that was read only in part must not pass on the strength of the others
 LEAST = {'monthly report, server': 14, 'monthly report, Excel after recalculation': 100, 'monthly report, groups': 60, 'monthly report, cavity sheet': 20, 'monthly report, printed page': 9, 'monthly report, printed summary': 9,
-         'daily report, server': 14, 'daily report, Excel after recalculation': 20, 'daily report, groups': 15, 'daily report, cavity sheet': 15, 'daily report, printed page': 9, 'daily report, printed summary': 9, 'DPR-new-layout': 205, 'DPR-earlier-layout': 70}
+         'daily report, server': 14, 'daily report, Excel after recalculation': 20, 'daily report, groups': 15, 'daily report, cavity sheet': 15, 'daily report, printed page': 9, 'daily report, printed summary': 9, 'DPR-new-layout': 1100, 'DPR-earlier-layout': 70}
 for k, n in LEAST.items():
     if checks[k] < n: bad.append(f'{k}: only {checks[k]} figures were compared, expected at least {n}')
 result = {'comparisons': sum(checks.values()), 'differences': len(bad), 'by output': dict(checks), 'first differences': bad[:40]}
