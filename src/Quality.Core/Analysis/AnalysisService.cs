@@ -63,6 +63,7 @@ public static class AnalysisValidator
         else if (b.PeriodTo.DayNumber - b.PeriodFrom.DayNumber + 1 > MaxPeriodDays) Bad("bundle", null, $"A dataset covers at most {MaxPeriodDays} days.");
         if (b.DataThrough < b.PeriodFrom || b.DataThrough > b.PeriodTo) Bad("bundle", null, "dataThrough must fall inside the period.");
         if (b.ShopCodes.Count == 0 || b.ShopCodes.Any(string.IsNullOrWhiteSpace)) Bad("bundle", null, "List the shop codes the workbook covers (shopCodes).");
+        if (b.Calculation is not null && !b.IsConfirmed) Bad("bundle", null, $"calculation is \"{AnalysisBundle.Confirmed}\" or left out (the earlier workbook basis).");
         if (b.InventoryStatus is not null && b.InventoryStatus is not ("provisional" or "corrected")) Bad("bundle", null, "inventoryStatus is \"provisional\", \"corrected\" or omitted.");
         foreach (var (name, n) in TableRows(b)) if (n > MaxRowsPerTable) Bad(name, null, $"At most {MaxRowsPerTable:N0} rows.");
         bool InPeriod(DateOnly d) => d >= b.PeriodFrom && d <= b.PeriodTo;

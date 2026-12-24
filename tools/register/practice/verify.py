@@ -7,7 +7,7 @@ subprocess.run(["node", str(Path(__file__).with_name("r111-hindi.cjs")), "report
 for test in ['r118_daily_test.py','r104_masters_test.py']:
  subprocess.run([sys.executable,str(Path(__file__).with_name(test))],check=True)
 subprocess.run(['node',str(Path(__file__).with_name('r111-output.cjs'))],check=True)
-with ZipFile('Register-R126-Browser-Kit.zip') as z:
+with ZipFile('Register-R127-Browser-Kit.zip') as z:
  assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  with tempfile.TemporaryDirectory() as temp:
@@ -31,7 +31,7 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  for tab in ['Read me','Shift reconciliation']:
-  assert w[tab]['A1'].value.startswith('R126 '), tab
+  assert w[tab]['A1'].value.startswith('R127 '), tab
  assert w['Rej. Trends (day)']['G2'].value==196
  assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
@@ -51,10 +51,11 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
  print('PASS 40 files, 33 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Register-R126-Browser-Kit.zip') as z:
+with ZipFile('Register-R127-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
- assert w.sheetnames[:18]==[t['name'] for t in data['tables']]
+ main=len(data['tables']); assert main==20 and w.sheetnames[:main]==[t['name'] for t in data['tables']]
  assert w.sheetnames[-1]=='Report index'
+ assert w.sheetnames[-2]=='Die-wise layout'   # the plant's cavity sheet, checked below by its own columns
  for sh in w.worksheets[:-1]:
   assert sh['A2'].hyperlink.location=="'Report index'!A1"
   if sh.title.startswith('D '): assert sh['A4'].hyperlink
@@ -64,7 +65,7 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
   for c in row[:2]:
    tab,ref=c.hyperlink.location.rsplit('!',1)
    assert w[tab[1:-1].replace("''","'")][ref].value
- extras=iter(w.worksheets[18:-1])
+ extras=iter(w.worksheets[main:-2])
  def check_table(sh,table):
   assert sh.column_dimensions['A'].width==32
   assert sh.print_title_rows in ('$1:$6','1:6'),sh.title
@@ -76,7 +77,9 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
    'Approved rework by casting':'All stages','Received after shift close':'All shops','Casting production':'GDC',
    'Downstream link review':'PO • PT • FI','Downstream source exceptions':'PO • PT • FI','Cavity source exceptions':'MC • PO • PT • FI',
    'Rate comparison':'All stages','Rejects outside the analysis rate':'All stages','Rejects on days without a count':'All stages','Output exceptions':'GDC • MC',
-   'Later positive output in selection':'GDC • MC'}.get(table['name'],'Machine Shop'),(sh.title,scope)
+   'Later positive output in selection':'GDC • MC','GDC rejection by cell and machine':'GDC',**{n:'All stages' for n in ('Stage-wise calculation','Which percentage is which',
+   'Casting and plant rejection by group','Machining and CRAM by group','Plant rejection by defect','Quantities by approval status','Die-wise rejection','Cavity and plant totals',
+   'Cavity rejection by defect','Bookings behind cavity rejection')}}.get(table['name'],'Machine Shop'),(sh.title,scope)
   assert table['name'] in sh['A1'].value
   for i,row in enumerate([table['columns']]+table['rows'],6):
    assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i)
@@ -112,8 +115,19 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
     'PT':(1,196,4,0.51),'FI':(1,196,4,0.51)}
  assert any(row[:7]==(200,10,4,196,6,190,3.06) for tab in w for row in tab.values)
  assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
+ # R127: the confirmed stage-wise figures of this shift, each worked out here from its two quantities
+ figures={row[1]:row[2:5] for row in list(w['Stage-wise calculation'].values)[6:22]}
+ for name,(q,made) in {'GDC rejection':(1,50),'Post Operations rejection':(1,50),'Consolidated CR':(2,50),'Actual MR':(6,196),'Machine Shop CRAM':(1,196),'PT rejection':(1,196),
+                       'FI rejection':(1,196),'Overall CRAM':(3,196),'Plant rejection':(11,50)}.items(): assert figures[name]==(q,made,round(100*q/made,2)),(name,figures[name])
+ # the cavity sheet: every sum recalculated from its cells, and its rejects are the casting-related rejects of the plant total (MR is not in it)
+ die=w['Die-wise layout']; heads=[c.value for c in die[6]]; assert (heads[0],heads[2],heads[31],heads[66],heads[67],heads[68])==('Model','Casting production','Total casting rejection','Total after-machining rejection','Overall cavity rejection','Overall cavity rejection %')
+ body=[r for r in die.iter_rows(min_row=7,values_only=True) if r[0]]; assert body[-1][0]=='Total'
+ for r in body:
+  casting,after=sum(v or 0 for v in r[3:31]),sum(v or 0 for v in r[32:66]); assert (r[31],r[66],r[67])==(casting,after,casting+after),r[:2]
+  assert (r[68] is None)==(not r[2]) and (r[68] is None or abs(r[68]-(casting+after)/r[2])<1e-9),r[:2]
+ assert body[-1][67]==figures['Consolidated CR'][0]+figures['Overall CRAM'][0]==sum(r[67] for r in body[:-1])
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Register-R126-Browser-Kit.zip') as z:
+with ZipFile('Register-R127-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)
@@ -123,11 +137,11 @@ with ZipFile('Register-R126-Browser-Kit.zip') as z:
  for t in data['tables']:assert t['name'] in s,t['name']
  for stage in ['PT','FI','PO','GDC','MC']:
   assert stage+' |' in s,stage
-  assert sum(stage+' | Approved counts' in str(r[0].value) for sh in w.worksheets[:-1] for r in sh)==1,stage
+  assert sum('/    '+stage+' | Approved counts' in str(r[0].value) or str(r[0].value)==stage+' | Approved counts' for sh in w.worksheets[:-1] for r in sh)==1,stage
  assert all(sh.freeze_panes=='A7' and sh['A1'].font.bold and not sh.sheet_view.showGridLines for sh in w)
  assert w.active['E7'].number_format=='0.00"%"'
  assert len(z.namelist())==len(set(z.namelist()))
  for p in pdf:
   for line in p.get_text('blocks'):
    assert line[0]>=0 and line[2]<=p.rect.width+0.1 and line[3]<=p.rect.height+0.1
- print('PASS management PDF, all eighteen sections, page bounds, frozen headings and percentage point display')
+ print('PASS management PDF, all twenty sections, page bounds, frozen headings and percentage point display')

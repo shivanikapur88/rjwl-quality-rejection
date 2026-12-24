@@ -92,6 +92,8 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
     public IReadOnlyDictionary<DateOnly, int> LeftOut { get; init; } = new Dictionary<DateOnly, int>();
     /// <summary>The register side: which basis the figures are on (<see cref="RegisterDpr.RateBasis"/> or <see cref="RegisterDpr.BookedBasis"/>).</summary>
     public string Basis { get; init; } = "";
+    /// <summary>R127, read from a workbook: the layout it was recognised as (<see cref="DprProfile"/>).</summary>
+    public string? Layout { get; init; }
     public string StateOf(DateOnly d) => DayStates.TryGetValue(d, out var s) ? s : Days.Any(x => x.Date == d) ? DprDayState.Complete : DprDayState.NoEntries;
 }
 
@@ -145,12 +147,14 @@ public static class RegisterDpr
             var mcProd = day.Where(f => f.Kind == RegisterKinds.Production && machiningShops.Contains(f.ShopId)).ToList();
             var rej = day.Where(f => f.Kind == RegisterKinds.Rejection).ToList();
             int Sum(IEnumerable<PostedFact> x) => x.Sum(f => f.Payload.Quantity ?? 0);
+            // R127: a count without a number is missing, never zero (as the management report)
+            static long? Cast(List<PostedFact> x) => x.Count > 0 && x.All(f => f.Payload.Produced != null) ? x.Sum(f => (long)f.Payload.Produced!.Value) : null;
             IEnumerable<PostedFact> Cat(string c, string? det = null) => rej.Where(f => f.Payload.Category == c && (det is null || f.Payload.DetectionStage == det));
             bool gdcAny = gdcProd.Count > 0 || Cat(RejectCategory.WarmUp).Any() || Cat(RejectCategory.Casting).Any();
             bool mcAny = mcProd.Count > 0 || Cat(RejectCategory.MR).Any() || Cat(RejectCategory.Setting).Any() || Cat(RejectCategory.CRAM, Stages.Machining).Any();
             bool ptAny = Cat(RejectCategory.CRAM, Stages.PreTreatment).Any(), fiAny = Cat(RejectCategory.CRAM, Stages.Final).Any();
             days.Add(new DprDay(date,
-                gdcProd.Count > 0 ? gdcProd.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
+                Cast(gdcProd),
                 gdcAny ? Sum(Cat(RejectCategory.WarmUp)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.Casting)) : null,
                 mcAny ? 0 : null,   // R59 revised: setting adds 0 to rejection (its usage is SettingUsage below)
@@ -176,7 +180,7 @@ public static class RegisterDpr
                 var usage = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
                 long? processed = sheet switch
                 {
-                    DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
+                    DprSheets.Gdc => Cast(gdcProd.Where(Mine).ToList()),
                     // "received" in machining: net production (R59 revised: setting adds 0, so the SETTING column is 0 and
                     // net = received - 0; the setting usage is reported apart)
                     DprSheets.Mr or DprSheets.CramMc => ProductionRules.Net(mcProd.Where(Mine), rej.Where(Mine)),
@@ -377,6 +381,12 @@ public static class DprReconcile
             Add("Day", d, "GDC production", a.GdcProduction, b.GdcProduction);
             Add("Day", d, "Warm-up", a.WarmUp, b.WarmUp);
             Add("Day", d, "Machine setting", a.MachineSetting, b.MachineSetting);
+            if (sheet.Layout == DprProfile.StageWise.Version)   // R127: the new layout states these two apart
+            {
+                Add("Day", d, "Setting wheels", a.SettingUsage, b.SettingUsage);
+                long? Later(DprMonth m) => m.Rows.Where(x => x.Date == d && x.Sheet == DprSheets.Gdc).ToList() is { Count: > 0 } mine ? mine.Sum(x => (long)x.PostOps.Values.Sum()) : null;
+                Add("Day", d, "Post Operations rejects", Later(register), Later(sheet));
+            }
             Add("Day", d, "CR (warm-up + casting defects + setting)", a.Cr, b.Cr);
             Add("Day", d, "Machining production (net of setting)", a.MachiningProduction, b.MachiningProduction);
             Add("Day", d, "MR", a.Mr, b.Mr);

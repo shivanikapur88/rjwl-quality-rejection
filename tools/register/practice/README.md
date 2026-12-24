@@ -109,7 +109,7 @@ See [R102](../../../docs/register/R102_REVIEW.md) for the connected reload and o
 
 ## R103 private cell roster
 
-Build from a fresh R126 template. Run the following from the repository root with
+Build from a fresh R127 template. Run the following from the repository root with
 the synthetic practice folder, Python, Playwright and Chromium available.
 
     python tools/register/practice/private_sample_check.py "$OUT"
@@ -127,7 +127,7 @@ workbook or use private labels in tests. See [R103](../../../docs/register/R103_
 
 ## R104 review and daily lists
 
-Use a fresh directory and the matching R126 assets. For connected review run
+Use a fresh directory and the matching R127 assets. For connected review run
 `node tools/register/practice/r104-connected.cjs http://127.0.0.1:5193`
 against a disposable, seeded confirmed profile with the synthetic maker
 matrix and no daily assignments. Run `python tools/register/practice/r104_masters_test.py`
@@ -148,11 +148,11 @@ replacement, deletion and matrix revisions need a separate review. The
 comparison produces row references and counts. Check differences before reuse.
 No step deploys a configuration. See [R104](../../../docs/register/R104_REVIEW.md).
 
-## R126 package check
+## R127 package check
 
 Run stages.cjs with the generated kit directory to check the Coverage column.
 Run verify.py in the distribution directory with the matching report.json,
-Register-R126-Browser-Kit.zip and Register-R126-Screens.pdf. Keep the synthetic release
+Register-R127-Browser-Kit.zip and Register-R127-Screens.pdf. Keep the synthetic release
 separate from any private handover. See [R107](../../../docs/register/R107_REVIEW.md).
 
 The [R107 checks](../../../docs/register/R107_REVIEW.md#regression-checks)
@@ -162,17 +162,22 @@ and pass its result to `mr_crosswalk.add_sheet(feedback_workbook, rows)`.
 Run outside Git on authorised local copies only. The result contains
 private identifiers. Keep it out of the synthetic distribution.
 
-## Compare the lists of a page with a reference (R126)
+## Compare the lists of a page with a reference (R127)
 
     python tools/register/practice/private_package_check.py "$PRIVATE_HTML" "$REFERENCE_XLSX" "$RESULT_XLSX"
 
-The reference is a workbook with any of the sheets Models (Model, Cavity), Operations (Point, Operation, Cause), Defects (Stage, Defect) and
-Machines (Stage, Machine), one heading row, in the plant's order. The tool reports entries that are missing, extra, written differently,
-possibly renamed, in another order or listed twice. It ends with 0 when all is the same, 1 when something differs and 2 when nothing could be
-compared. The screen shows counts only. The result file holds the names and is refused inside a source folder. The kit suite tests it with
-invented lists (`private_package_test.py`).
+The page is opened offline and asked for the lists it finally offers (`runtime_lists.cjs`), so what a script adds, removes or renames is compared too.
+The reference is a workbook with any of the sheets Models (Model, Cavity), Operations (Point, Operation, Cause), Defects (Stage, Category, Defect), Details
+(Stage, Category, Defect, Remark, Sheet, Column) and Machines (Stage, Machine), one heading row, in the plant's order. There are 14 lists: models and
+cavities, the rework of five booking points, six defect lists (GDC, PO, MC MR, MC CRAM, PT, FI) and the machines of GDC and MC. The tool reports entries
+that are missing, extra, written differently, possibly renamed, in another order, listed twice or switched off. Exit code 0: every list was compared and
+is the same. 1: something differs. 2: the inputs could not be compared. 3: nothing differs, but at least one list was not compared. The screen shows
+counts only. The result file holds the names and is refused inside a source folder. The kit suite tests it with invented lists (`private_package_test.py`).
 
-## R126 review controls
+`private_sample.py` takes all six defect lists from the booking sheets. The text of the sheet stays with every name. A trailing CR, MR or CRAM, which only
+marks the stage, is not shown to the maker; no other two names are ever taken for the same defect. A name without a register row has no export column yet.
+
+## R127 review controls
 
 Run the synthetic workbook tests in addition to the browser kit checks.
 
@@ -194,7 +199,7 @@ workbook given the displayed catalogue tuples (stage, category, operation,
 name), crosswalk rows and missing machine row numbers. Its output contains no
 authorisations. Use the blank daily list only with reviewed register IDs.
 
-R126 keeps the R108 selector and adds synthetic historical conflict checks.
+R127 keeps the R108 selector and adds synthetic historical conflict checks.
 Run these additional checks from the repository root.
 
     node tools/register/practice/r109.cjs
@@ -204,16 +209,16 @@ Run these additional checks from the repository root.
     python tools/register/practice/approval_example.py "$OUT/Approval-movements.xlsx"
 
 Use a fresh destination for the separate synthetic example. Recalculate in
-Excel or LibreOffice before sharing. See the [R126 guide](../../../docs/register/R126_REVIEW.md)
+Excel or LibreOffice before sharing. See the [R127 guide](../../../docs/register/R127_REVIEW.md)
 for the expanded daily template, reconciliation and remaining plant questions.
 
-For R126 see the [review guide](../../../docs/register/R126_REVIEW.md) for zero-output exceptions, the supervised synthetic profile and the two-tab checks.
+For R127 see the [review guide](../../../docs/register/R127_REVIEW.md) for zero-output exceptions, the supervised synthetic profile and the two-tab checks.
 
-## R126 review-only mapping
+## R127 review-only mapping
 
 Run `python tools/register/practice/downstream_review.py <private-workbook>` outside any live import. Use a Roster tab with Stage and Machine text columns and a Machine links tab with Stage, Downstream machine, Source stage and Production machine. Use plain text codes and remove unused blank rows. Include active GDC and MC references and the proposed PO, PT and FI rosters. The validator checks membership, stage pairing, missing links and repeated destinations. An ambiguous assignment needs review. This checks structure only. It never enables a rate or writes a catalogue.
 
-### R126 private feedback controls
+### R127 private feedback controls
 
 Use a fresh private folder outside the checkout. Keep all inputs, intermediate files and completed forms out of Git. The R126 forms require the reviewed master revision. Reconcile counts and change questions before using another revision. Place the staged workbook at stage.xlsx and the indexed PDF at for-review/02-Screens.pdf. The working MR workbook is used only to compare keys.
 
@@ -225,7 +230,7 @@ The last command reports three missing downstream rosters on the blank template.
 
 Run r116_links_test.py and r111-output.cjs as well as r100.cjs with the synthetic kit. Run r117-allocation.cjs with the loopback URL of the distributed build. A device acceptance row must remain untested until a separately authorised physical test takes place.
 
-### R126 private daily review
+### R127 private daily review
 
 The ID template still works on its own. For a private review copy call
 `daily_labels.prepare(template_book, staged_book)` before saving. Use either
@@ -255,6 +260,6 @@ one production source within a stage require an allocation decision.
 
 Keep only one input sheet populated and show all required columns and populated rows. Run r118_daily_test.py and r104_masters_test.py for both readers. Run r111-output.cjs for both languages and r119-history.cjs against the synthetic loopback server. Use r118-hold.cjs with the generated offline HTML for the shift warning. A clock-only test cannot establish this.
 
-### R126 checks
+### R127 checks
 
 `r125-analysis.cjs URL` opens the analysis screen on synthetic answers: Post Operations is a stage and a column of its own, and a rate that leaves rejects out shows the management figure beside it. It is in the browser list of `tools/register/verify.py`.

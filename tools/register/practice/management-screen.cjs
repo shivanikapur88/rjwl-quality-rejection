@@ -21,7 +21,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(report.shift,'S1+S2');
     const panel=page.locator('#app .mgPanel');
     await panel.waitFor();
-    assert.equal(await panel.locator('details').count(),18);
+    assert.equal(await panel.locator('details').count(),20);
     await page.getByLabel('Reported shifts').selectOption('S2');
     assert.equal(await panel.count(),0);
     await page.getByRole('button',{name:'Management report',exact:true}).click();

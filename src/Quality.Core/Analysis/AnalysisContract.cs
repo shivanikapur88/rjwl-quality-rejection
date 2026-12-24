@@ -63,6 +63,12 @@ public sealed record AnalysisBundle
     public IReadOnlyList<string> ShopCodes { get; init; } = [];
     /// <summary>Status of the plant's daily inventory ("provisional" or "corrected"), as the plant states it.</summary>
     public string? InventoryStatus { get; init; }
+    /// <summary>R127: which calculation the figures are on. <see cref="Confirmed"/>: the plant's stage-wise calculation (warm-up and Post Operations are in
+    /// CR, machine setting is not). Null: the documented basis of the earlier workbooks, in which setting is a part of CR. A dataset is never moved from
+    /// one basis to the other.</summary>
+    public string? Calculation { get; init; }
+    public const string Confirmed = "stage-wise-1";
+    public bool IsConfirmed => Calculation == Confirmed;
     public IReadOnlyList<RegisterDay> Register { get; init; } = [];
     public IReadOnlyList<StageDefectRow> StageDefects { get; init; } = [];
     public IReadOnlyList<VolumeRow> Volumes { get; init; } = [];

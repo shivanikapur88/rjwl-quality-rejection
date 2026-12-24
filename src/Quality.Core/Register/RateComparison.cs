@@ -13,7 +13,7 @@ public sealed partial record ManagementReport
 {
     private static readonly string[] Gaps = ["Missing production", "Check deductions", "Rejects at zero", "Conflicting counts", "Mixed basis", MissingDay];
     /// <summary>A stage has rejects of a model on a day without a usable production count of that model.</summary>
-    private const string MissingDay = "No count on some days";
+    internal const string MissingDay = "No count on some days";
     /// <summary>The most bookings the executive summary names. The full list is always in "Rejects outside the analysis rate".</summary>
     public const int MissingDayShown = 20;
 
@@ -41,7 +41,10 @@ public sealed partial record ManagementReport
             named.Rows.Add([null, null, null, null, null, all.Skip(MissingDayShown).Sum(r => Convert.ToInt64(r[5] ?? 0)),
                 $"{all.Length - MissingDayShown} more bookings. See Rejects outside the analysis rate.", null]);
     }
-    private static bool IsGap(string s) => Gaps.Any(g => s.Contains(g, StringComparison.Ordinal));
+    // R127: one test of which rejects a stage's rate holds. CRAM found at machining is never part of the MR rate.
+    private static bool IsAt(PostedFact f, string code) => f.Kind == RegisterKinds.Rejection && (code == PlantRates.MachiningCram ? f.Payload is { DetectionStage: Stages.Machining, Category: RejectCategory.CRAM } :
+        f.Payload.DetectionStage == code && (code == Stages.Machining ? f.Payload.Category == RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category)));
+    private static bool IsGap(string s) => Gaps.Append(DieWiseReport.Above).Any(g => s.Contains(g, StringComparison.Ordinal));
 
     // Earlier periods and the baseline have their own state. They say nothing about the selected month.
     private bool ShowsGap() => Tables.SelectMany(t => t.Breakdown.Prepend(t))
@@ -59,13 +62,12 @@ public sealed partial record ManagementReport
             "Production on those days", "Counted-day rate %", "Rejects left out", "Days left out", "Comparison");
         var left = target.Detail("Rejects outside the analysis rate", "Day", "Shift", "Stage", "Model / cavity", "Category", "Quantity", "Reason", "Booking");
         static long Sum(IEnumerable<PostedFact> rows) => rows.Sum(f => (long)(f.Payload.Quantity ?? 0));
-        static decimal? Percent(long n, long? d) => d > 0 ? Math.Round(100m * n / d.Value, 2, MidpointRounding.AwayFromZero) : null;
+        static decimal? Percent(long n, long? d) => PlantRates.Percent(n, d);
         var castAll = casting.ToLookup(f => f.Payload.ModelId); var machinedAll = machining.ToLookup(f => f.Payload.ModelId); var setAll = setup.ToLookup(f => f.Payload.ModelId);
-        foreach (var code in new[] { Stages.Gdc, Stages.Machining, Stages.PostOps, Stages.PreTreatment, Stages.Final })
+        foreach (var code in new[] { Stages.Gdc, Stages.Machining, PlantRates.MachiningCram, Stages.PostOps, Stages.PreTreatment, Stages.Final })
         {
             bool onCasting = code is Stages.Gdc or Stages.PostOps;
-            foreach (var g in facts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.DetectionStage == code && f.Payload.ModelId != null &&
-                (code == Stages.Machining ? f.Payload.Category == RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category)))
+            foreach (var g in facts.Where(f => f.Payload.ModelId != null && IsAt(f, code))
                 .GroupBy(f => f.Payload.ModelId!.Value).OrderBy(g => model(g.First().Payload), StringComparer.Ordinal).ThenBy(g => g.Key))
             {
                 var days = (onCasting ? cast : machined).GetValueOrDefault(g.Key) ?? [];
@@ -79,7 +81,7 @@ public sealed partial record ManagementReport
                     without, apart.Select(f => f.ProductionDate).Distinct().Count(), without == 0 && total == made ? "Matched" : "Different days"]);
                 foreach (var f in apart)
                     left.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"), f.ShiftCode, code, cavity(f.Payload), f.Payload.Category, f.Payload.Quantity,
-                        WarmUp(f) ? "Warm-up shown apart" : all.Any(m => m.ProductionDate == f.ProductionDate) ? "No usable count that day" : "No count that day", f.SubmissionId.ToString()]);
+                        WarmUp(f) && days.ContainsKey(f.ProductionDate) ? "Warm-up shown apart" : all.Any(m => m.ProductionDate == f.ProductionDate) ? "No usable count that day" : "No count that day", f.SubmissionId.ToString()]);
             }
         }
         return left;

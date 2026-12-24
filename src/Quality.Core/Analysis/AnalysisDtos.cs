@@ -4,7 +4,8 @@ namespace Quality.Core.Analysis;
 // Every screen carries its source, reporting period and data-through date, and names the fields it is missing.
 
 public sealed record AnalysisHeaderDto(string Source, Guid Revision, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly DataThrough,
-    DateTime PublishedAtUtc, DateOnly From, DateOnly To, string? InventoryStatus, IReadOnlyList<string> Missing, IReadOnlyList<string> Notes);
+    DateTime PublishedAtUtc, DateOnly From, DateOnly To, string? InventoryStatus, IReadOnlyList<string> Missing, IReadOnlyList<string> Notes,
+    string? Calculation = null);
 
 // ---------------- Model & Defect ----------------
 /// <summary>R125: PeriodRate is every reject of the row over every counted wheel of the period, as the management report rates it. Given only for a
@@ -62,7 +63,7 @@ public sealed record CastingLossDto(AnalysisHeaderDto Header, int WarmUp, int Ca
     int UnresolvedDays, long GdcProduction, double? CrRate, double? OverallRate, double OverallTarget, int WarmUpTarget, int DaysOverWarmUpTarget,
     IReadOnlyList<CastingLossDayDto> Days, int UnresolvedAdjustment, int CrInRate, IReadOnlyList<DateOnly> MissingCountDays, long OverallRejectsInRate,
     long OverallGdcInRate, IReadOnlyList<DateOnly> MissingRejectionDays, long CrGdcInRate = 0, IReadOnlyList<DateOnly>? MissingCrDays = null,
-    IReadOnlyList<DateOnly>? UnconfirmedZeroDays = null, IReadOnlyList<DateOnly>? PartsUnknownDays = null);
+    IReadOnlyList<DateOnly>? UnconfirmedZeroDays = null, IReadOnlyList<DateOnly>? PartsUnknownDays = null, int PostOps = 0);
 
 // ---------------- Rework ----------------
 public sealed record ReworkCauseDto(string Cause, int Operations, double Share);

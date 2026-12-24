@@ -18,7 +18,7 @@ assert.match(BASE, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(data.synthetic,true);
     assert.equal(data.month,month);
     assert.equal(data.shift,shift);
-    assert.equal(data.tables.length,18);
+    assert.equal(data.tables.length,20);
     for (const table of data.tables) for (const row of table.rows) assert.equal(row.length,table.columns.length);
   }
   console.log('PASS management scope, JSON, shift selection and operator exclusion');

@@ -164,22 +164,25 @@ public sealed class RegisterSheetsService
     private static bool MayReconcile(CurrentUser u) => RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;   // B5 (Astra M1): the plant QM only
     private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is run by the plant Quality Manager only (Management and the administrator may read the runs).";
 
-    public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month)
+    public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month, string? layoutVersion = null)
     {
         if (!MayReadAll(u)) return Fail<DprExport>(ErrorKind.Forbidden, "not_plant_reader", "The DPR export is for the plant Quality Manager, Management and the administrator.");
         if (!TryMonth(month, out var first)) return Fail<DprExport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
         if (await BuildMonthAsync(first) is not { } rm) return Fail<DprExport>(ErrorKind.Conflict, "register_busy", Busy);
+        // R127: the earlier layout stays the default (the morning dashboard reads it); the new one is asked for by its version
+        var profile = layoutVersion is null or "" ? DprProfile.Earlier : new[] { DprProfile.Earlier, DprProfile.StageWise }.FirstOrDefault(p => p.Version == layoutVersion);
+        if (profile is null) return Fail<DprExport>(ErrorKind.Validation, "layout_unknown", "This workbook layout is not supported.");
         var layout = DprLayout.FromOptions(await _store.GetDefectsAsync());
         var m = RegisterDpr.ForLayout(rm.Month, layout);
         var source = (_options.Synthetic ? "Synthetic data (not plant figures). " : "") + $"Shop-floor register, approved entries, {first:MMMM yyyy}, {RegisterDpr.RateBasis}; exported {_time.GetUtcNow().UtcDateTime:yyyy-MM-dd HH:mm} UTC.";
-        var (file, notes, problems) = DprWorkbook.Write(m, layout, source);
+        var (file, notes, problems) = DprWorkbook.Write(m, layout, source, profile: profile);
         // B4 (Astra H8): a workbook that cannot represent every row is not handed out
         if (problems.Count > 0)
             return Fail<DprExport>(ErrorKind.Validation, "export_incomplete",
                 $"The DPR workbook cannot hold everything in the register for {first:MMMM yyyy}, so it was not exported: {string.Join(" ", problems.Take(5))}{(problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "")}",
                 problems.Count.ToString(CultureInfo.InvariantCulture), string.Join("\n", problems.Take(50)));
         var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
-        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts));
+        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(profile.IsStageWise ? "_new_layout" : "")}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts));
     }
 
     /// <param name="month">B4 (Astra M2): the month the person chose; a workbook for another month is refused.</param>
@@ -241,19 +244,29 @@ public sealed class RegisterSheetsService
         return rows;
     }
 
+    /// <param name="day">R127: one production day of the month (yyyy-MM-dd) for the daily report; empty for the whole month.</param>
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
-        Func<int, string?> customer, decimal? target = null)
+        Func<int, string?> customer, decimal? target = null, string? day = null)
     {
         if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
         if (!TryMonth(month, out var first) || first.Year == 9999)
             return Fail<ManagementReport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
         if (shift is not ("S1" or "S2" or "S1+S2"))
             return Fail<ManagementReport>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        DateOnly? only = null;
+        if (!string.IsNullOrEmpty(day))
+        {
+            if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var one) || one.Year != first.Year || one.Month != first.Month)
+                return Fail<ManagementReport>(ErrorKind.Validation, "day_invalid", "Choose a day of this month.");
+            only = one;
+        }
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
         if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
         var scope = _options.StageTraceability ? null : shops;
-        var period = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
+        var wholeMonth = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
+        var period = only is null ? wholeMonth : wholeMonth.Where(s => s.ProductionDate == only).ToList();
+        bool Chosen(Submission s) => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift;
         var all = period.Where(s => shops.Contains(s.ShopId));
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
@@ -263,8 +276,9 @@ public sealed class RegisterSheetsService
             ? await _store.ListAsync(new RegisterQuery(shops, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0)) : [];
         var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var today = await _register.ProductionDayAsync(now);
-        var through = today < end ? today : end.AddDays(-1);
+        var through = only ?? (today < end ? today : end.AddDays(-1));
         var history = new List<PostedFact>(PostedView.Resolve(previous));
+        if (only is DateOnly d) history.AddRange(PostedView.Resolve(wholeMonth.Where(s => shops.Contains(s.ShopId) && Chosen(s)).ToList()).Where(f => f.ProductionDate < d && f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         // Fetch one earlier month at a time. Keep only the facts needed for the April comparison.
         for (var start = ManagementReport.YearStart(first); start.AddMonths(1) < first; start = start.AddMonths(1))
         {
@@ -273,7 +287,7 @@ public sealed class RegisterSheetsService
                 .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         }
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
         if (_options.StageTraceability)
         {
             var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
@@ -294,13 +308,13 @@ public sealed class RegisterSheetsService
             // Second review M-C: late rejections are listed for every shop (a GDC one changes a closed shift's totals too),
             // while the unclosed-shift list above stays the Machine Shop's.
             var names = (await _master.GetAllShopsAsync()).ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
-            var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, first, end.AddDays(-1), null, null, null, 0));
+            var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, only ?? first, only ?? end.AddDays(-1), null, null, null, 0));
             var late = report.Tables.Single(t => t.Name == "Open review")
                 .Detail("Received after shift close", "Day", "Shift", "Shop", "Station", "Received IST", "Status", "Booking");
             late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
                 _store.GetShiftCloseAsync, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
-        var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
+        var holds = await _store.ReportHoldsAsync(shops, only ?? first, only?.AddDays(1) ?? end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
         report.AddHolds(holds, now, await _store.ChainsAsync(links), _options.ConfirmedRules);
         report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
@@ -320,7 +334,8 @@ public sealed class RegisterSheetsService
             }
             report.ApplyConfirmed(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
                 x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
-                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer,
+                PostedView.ResolveStages(slice, baseline), slice, baseline, await _store.GetDefectsAsync());
         }
         return ServiceResult<ManagementReport>.Ok(report);
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R124 to R126. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
+"""R124 to R127. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
 
   verify.py fast                      build, unit tests, tablet bundle, wording and Hindi ids        (development, about 2 minutes)
   verify.py focus NAME [NAME ...]     the unit and SQL tests whose class or method contains a NAME   (while correcting something)
@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UNIT, SQL = (ROOT / f'src/Quality.Tests.{n}/bin/Debug/net10.0/Quality.Tests.{n}.dll' for n in ('Unit', 'Integration'))
 HEAVY = ('R79_M2_', 'R63_M7_', 'R67_M2_', 'R124_measure', 'R123_review_helpers', 'R123_listing_runs', 'R124_no_step', 'R77_', 'R78_M3', 'R76_H2')
-CALC = ('R126', 'R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R109', 'R107', 'R106', 'R105', 'R104', 'WorkedShift', 'AnalysisCalc')
+CALC = ('R127', 'R126', 'R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R109', 'R107', 'R106', 'R105', 'R104', 'WorkedShift', 'AnalysisCalc')
 BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
     ('wording', 'node tools/register/i18n_check.js'), ('hindi ids', 'node tools/register/hindi_review.js'), ('bundle', 'node tools/register/bundle.js --check'), ('this runner', 'python3 tools/register/verify_test.py'),
     ('stage masters', 'python3 tools/register/stage_masters_check.py'), ('masters', 'python3 tools/register/practice/r104_masters_test.py'),
@@ -194,15 +194,20 @@ def kit(a):
         (s.log / f"{name.replace(' ', '-')}.log").write_text(text); ok = r.returncode == 0
         s.add(name, int(ok), int(not ok), 0, time.time() - t, [] if ok else [f'{name}: ' + text.strip()[-300:]]); return ok
     py = sys.executable; here = 'tools/register/practice'
-    made = step('synthetic report and workbooks', ['dotnet', str(UNIT), '-noColor'], R100_REVIEW='1', R87_REPORT_DIR=str(k), REGISTER_WORKED_SHIFT_DIR=str(k)) \
+    made = step('synthetic report and workbooks', ['dotnet', str(UNIT), '-noColor', '-class', '*RegisterWorkedShiftTests'], R100_REVIEW='1', R87_REPORT_DIR=str(k), REGISTER_WORKED_SHIFT_DIR=str(k)) \
         and all([step(n, [py, f'{here}/{n}.py', str(k)]) for n in ('workbook', 'master', 'build')])
     if made:
-        for name, cmd in KIT: step(name, cmd.format(k=k, h=k / '01-TRY-IN-BROWSER.html').split())
+        # each check opens its own browser on the finished page, so three run at a time; the longest start first
+        slow = lambda n: not n.startswith(('duplicate-draft', 'r116', 'r124-widths', 'private lists', 'r101'))
+        with cf.ThreadPoolExecutor(3) as pool: list(pool.map(lambda x: step(x[0], x[1].format(k=k, h=k / '01-TRY-IN-BROWSER.html').split()), sorted(KIT, key=lambda x: slow(x[0]))))
         if step('package', [py, f'{here}/package.py', str(k), str(k)]): step('package check', [py, str(ROOT / here / 'verify.py')], cwd=k)
         step('approval movements', [py, f'{here}/approval_example.py', str(k / 'Approval-movements.xlsx')])
         for f in ('Worked-shift', 'Machine-master-blank', 'Management-review', 'Approval-movements'): step(f'workbook audit {f}', [py, f'{here}/workbook_audit.py', str(k / f'{f}.xlsx')])
         month = a.out / 'month'; shutil.rmtree(month, ignore_errors=True); month.mkdir()
         if step('synthetic month', ['dotnet', str(UNIT), '-noColor', '-class', '*R124Month*'], R124_MONTH_DIR=str(month)): step('month in Excel and PDF', [py, f'{here}/r124_month.py', str(month), str(k)])
+        examples = a.out / 'examples'; shutil.rmtree(examples, ignore_errors=True); examples.mkdir()   # R127: one month through every output, worked out a second time
+        if step('daily, monthly and DPR examples', ['dotnet', str(UNIT), '-noColor', '-class', '*R127Examples*'], R127_EXAMPLES_DIR=str(examples)):
+            step('every output against a second calculation', [py, f'{here}/r127_reconcile.py', str(examples), str(k), str(examples / 'result.json')])
     return s.close()
 
 
@@ -230,7 +235,7 @@ def ordered(install):
     return sorted(names)
 
 GUIDES = ('BUILD_AND_DEPLOY.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', 'R126_REVIEW.md', 'R126_TRACEABILITY.md', 'R126_CALCULATIONS.md', 'R125_REVIEW.md', 'R125_TRACEABILITY.md', 'R125_CALCULATIONS.md', 'R124_REVIEW.md', 'R124_CALCULATIONS.md', 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R127_REVIEW.md', 'R127_TRACEABILITY.md', 'R127_CALCULATIONS.md', 'R126_REVIEW.md', 'R126_TRACEABILITY.md', 'R126_CALCULATIONS.md', 'R125_REVIEW.md', 'R125_TRACEABILITY.md', 'R125_CALCULATIONS.md', 'R124_REVIEW.md', 'R124_CALCULATIONS.md', 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')

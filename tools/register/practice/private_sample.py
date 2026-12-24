@@ -8,24 +8,29 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 
+# The six defect lists of the plant's booking sheets: key, start of the sheet's title, the suffix that marks its stage, headings that are no defect.
+SHEETS = [('GDC Casting', 'GDC', ' CR'), ('PO Casting', 'POST', ' CR'), ('MC MR', 'MACHINE SHOP MR', ' MR'), ('MC CRAM', 'MACHINE SHOP CRAM', ' CRAM'),
+          ('PT CRAM', 'PT', ' CRAM'), ('FI CRAM', 'FI', ' CRAM')]
+
+
 def supplied_defects(path, known):
-    """The casting and post operations headings of the plant's booking sheet, in its order. A trailing CR only marks the sheet's stage:
-    a heading the register already has keeps the register's name. Headings with CR and without a register row keep their text without CR."""
-    book = load_workbook(path, data_only=True, read_only=True, keep_links=False)
-    names = {' '.join(n.upper().split()): n for n in known}
-    def read(title):
-        sheet = next(s for s in book if s.title.upper().startswith(title))
+    """The headings of the plant's booking sheets, in their order, each with the text of the sheet. A trailing CR, MR or CRAM only marks the sheet's
+    stage, so a heading that is a register name plus that suffix keeps the register's name. No other two names are taken for the same defect."""
+    book, out = load_workbook(path, data_only=True, read_only=True, keep_links=False), {}
+    for key, title, suffix in SHEETS:
+        names = {' '.join(n.upper().split()): n for n in known.get(key, [])}
+        sheet = next((s for s in book if s.title.upper().startswith(title)), None)
+        if sheet is None: raise ValueError('The booking sheets have no sheet for ' + key)
         row = next(r for r in sheet.iter_rows(min_row=1, max_row=12, values_only=True) if any(str(v or '').strip().upper().startswith('OTHERS') for v in r))
-        out = []
+        out[key] = rows = []
         for v in row[2:]:
             name = ' '.join(str(v or '').split())
-            if not name or name.upper() in ('TOTAL', 'WARM-UP'): continue
-            if name.upper().endswith(' CR'): name = name[:-3].strip()
-            name = names.get(name.upper(), name)
-            if name.upper() in (x.upper() for x in out): raise ValueError('A defect heading is repeated in ' + title)
-            out.append(name)
-        return out
-    return {'GDC': read('GDC'), 'PO': read('POST')}
+            if not name or name.upper() in ('TOTAL', 'WARM-UP', 'SETTING'): continue
+            short = name[:-len(suffix)].strip() if name.upper().endswith(suffix) else name
+            short = names.get(name.upper()) or names.get(short.upper(), short)
+            if short.upper() in (x['name'].upper() for x in rows): raise ValueError('A defect heading is repeated in ' + key)
+            rows.append(dict(name=short, heading=str(v).strip()))
+    return out
 
 
 def build(kit, staged, output, template=None, sequence=None):
@@ -60,12 +65,14 @@ def build(kit, staged, output, template=None, sequence=None):
                 die['mrMatch'] = status[key(model['modelName']), key(die['cavityNo'])]
         fixture['mrCompared'] = True
     if sequence is not None:
-        known = [d['name'] for d in fixture['catalogue']['GDC-CAST'] if d['category'] == 'Casting']
-        fixture['suppliedDefects'] = supplied_defects(sequence, known)
-        lost = [n for n in known if n not in fixture['suppliedDefects']['GDC']]
-        if lost: raise ValueError(f'{len(lost)} casting defects of the register are not on the supplied sheet')
-        new = [n for n in fixture['suppliedDefects']['GDC'] if n not in known]
-        print(f"Supplied casting list: {len(known)} known, {len(new)} without a register row; post operations: {len(fixture['suppliedDefects']['PO'])}")
+        rows = {st['stage']: fixture['catalogue'].get(st['code'], []) for st in fixture['stations']}
+        known = {key: [d['name'] for d in rows.get(key.split()[0], []) if d['category'] == key.split()[1]] for key, _, _ in SHEETS}
+        fixture['suppliedDefects'] = lists = supplied_defects(sequence, known)
+        for key, names in known.items():
+            have = [d['name'] for d in lists[key]]
+            print(f"Supplied list {key}: {len(have)}; {sum(n in names for n in have)} with a register row, {sum(n not in names for n in have) if names else 'not checked'} without, "
+                  f"{sum(n not in have for n in names)} in the register only")
+        if any(n not in [d['name'] for d in lists['GDC Casting']] for n in known['GDC Casting']): raise ValueError('A casting defect of the register is not on the supplied sheet')
     day = date.fromisoformat(fixture['context']['date'])
     counts = Counter()
     cells = {}
@@ -108,7 +115,7 @@ def build(kit, staged, output, template=None, sequence=None):
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
     if 'castingCells:data.reviewCells' not in page or 'm.reviewCell===v.castingCell' not in page:
-        raise ValueError('Rebuild the R126 practice template with cell validation')
+        raise ValueError('Rebuild the R127 practice template with cell validation')
     if 'const cellMachines = ()' not in page or 'm.reviewCell===p.castingCell' not in page:
         raise ValueError('Rebuild the practice template with roster filtering')
     page = page.replace('s87.qr.', 'private104.qr.').replace('sam87-practice-', 'private104-practice-')
@@ -118,7 +125,7 @@ def build(kit, staged, output, template=None, sequence=None):
         raise ValueError('Unexpected practice template')
     page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
     page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
-    if 'R126 ·' not in page: raise ValueError('Use the R126 practice template')
+    if 'R127 ·' not in page: raise ValueError('Use the R127 practice template')
     page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
     page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
     page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')

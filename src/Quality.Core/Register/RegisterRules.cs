@@ -156,22 +156,21 @@ public static class RegisterRates
 
     public static IReadOnlyList<PeriodRate> Period(IReadOnlyList<PostedFact> facts, ISet<int> castingShops, ISet<int> machiningShops, IReadOnlyList<string>? missingCounts = null)
     {
-        var rej = facts.Where(f => f.Kind == RegisterKinds.Rejection).ToList();
-        int Sum(string cat) => rej.Where(f => f.Payload.Category == cat).Sum(f => f.Payload.Quantity ?? 0);
-        var prod = facts.Where(f => f.Kind == RegisterKinds.Production).ToList();
-        long gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => (long)(f.Payload.Produced ?? 0)); var mc = ProductionRules.Net(prod.Where(f => machiningShops.Contains(f.ShopId)), rej);
-        var hasGdc = prod.Any(f => castingShops.Contains(f.ShopId)); var hasMc = prod.Any(f => machiningShops.Contains(f.ShopId));
-        // The production basis is recorded on new machining counts.
-        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
+        // R127: the quantities and rates are the plant's one calculation (PlantRates); this is the short form of the same figures.
+        var q = PlantRates.Of(facts, f => castingShops.Contains(f.ShopId) ? Stages.Gdc : machiningShops.Contains(f.ShopId) ? Stages.Machining : null);
         var excl = (missingCounts ?? []).ToList();
-        // Net is null for a mixed basis too: only a gross count smaller than its setting is named so.
-        var over = hasMc && mc == null && ProductionRules.Classify(prod.Where(f => machiningShops.Contains(f.ShopId)).Select(f => f.Payload)) == ProductionRules.Basis.Gross;
-        PeriodRate Make(string n, int r, long? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
+        // No actual production for a mixed basis too: only a gross count smaller than its setting is named so.
+        var over = q.Machining == null && q.MachiningBasis == ProductionRules.Basis.Gross;
+        PeriodRate Make(string name, string key, string basis)
+        {
+            var r = q.Of(key);
+            return new(name, checked((int)r.Rejects), r.Production, r.Percent, basis, excl) { SettingAboveCount = over && r.Basis == PlantRates.OnMachining };
+        }
         return [
-            Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
-            Make("CR", cr, hasGdc ? gdc : null, "warm-up + casting defects over GDC production (setting usage adds 0)"),
-            Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production") with { SettingAboveCount = over },
-            Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production") with { SettingAboveCount = over },
+            Make("Overall", PlantRates.PlantRejection, "CR + MR + CRAM over GDC production"),
+            Make("CR", PlantRates.ConsolidatedCr, "warm-up + casting defects over GDC production (setting usage adds 0)"),
+            Make("MR", PlantRates.ActualMr, "machining rejects over machining production"),
+            Make("CRAM", PlantRates.OverallCram, "casting defects found after casting over machining production"),
         ];
     }
 }
