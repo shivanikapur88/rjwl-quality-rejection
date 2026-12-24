@@ -124,6 +124,16 @@ public class RegisterR127ReviewTests
         Assert.Equal((37d, 37d), (columns.Sum(c => g[DieWiseReport.FirstRow, c] as double? ?? 0), (double)g[DieWiseReport.FirstRow, DieWiseReport.CastingTotalAt]!));
     }
 
+    /// <summary>Third review, 9: names that differ in case only have a column each, and each reject is in one of them.</summary>
+    [Fact]
+    public void Two_names_that_differ_in_case_are_counted_once_on_the_cavity_sheet()
+    {
+        var g = Xlsx.Read(new MemoryStream(Report([Cast(1000), Loss(Stages.Gdc, RejectCategory.Casting, 3, defect: "Syn foo"), Loss(Stages.Gdc, RejectCategory.Casting, 4, defect: "SYN FOO")]).Workbook())).Sheet(DieWiseReport.SheetName);
+        var columns = Enumerable.Range(DieWiseReport.CastingFirst, DieWiseReport.CastingLast - DieWiseReport.CastingFirst + 1).ToArray(); double At(int row, string head) => columns.Where(c => Equals(g[DieWiseReport.FirstRow - 1, c], head)).Sum(c => g[row, c] as double? ?? 0);
+        Assert.Equal((3d, 4d), (At(DieWiseReport.FirstRow, "Syn foo"), At(DieWiseReport.FirstRow, "SYN FOO")));
+        Assert.Equal((7d, 7d), (columns.Sum(c => g[DieWiseReport.FirstRow, c] as double? ?? 0), (double)g[DieWiseReport.FirstRow, DieWiseReport.CastingTotalAt]!));
+    }
+
     [Fact]
     public void A_count_without_a_number_gives_no_total_in_the_report_and_on_the_cavity_sheet()
     {

@@ -134,7 +134,9 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
                 .Set(r, OverallAt, new XlsxFormula($"AF{n}+BO{n}", castingTotal + afterTotal))
                 .Set(r, RateAt, rated && made > 0 ? new XlsxFormula($"BP{n}/C{n}", (castingTotal + afterTotal) / (decimal)made.Value, true) : null);
         }
-        static long Value(IReadOnlyDictionary<string, long> block, IReadOnlyList<string> heads, string head) => block.Where(x => head != Other ? DprReconcile.Norm(x.Key) == DprReconcile.Norm(head) : x.Key == Other || !heads.Any(h => DprReconcile.Norm(h) == DprReconcile.Norm(x.Key))).Sum(x => x.Value);
+        // each recorded name has exactly one column: its own, else the one that differs in case or spaces only, else the last one
+        static string Place(IReadOnlyList<string> heads, string name) => heads.Contains(name) ? name : heads.FirstOrDefault(h => DprReconcile.Norm(h) == DprReconcile.Norm(name)) ?? Other;
+        static long Value(IReadOnlyDictionary<string, long> block, IReadOnlyList<string> heads, string head) => block.Where(x => Place(heads, x.Key) == head).Sum(x => x.Value);
         for (var i = 0; i < rows.Length; i++)
         {
             var x = rows[i]; var r = FirstRow + i;

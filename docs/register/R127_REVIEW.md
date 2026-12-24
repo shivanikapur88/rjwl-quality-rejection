@@ -57,6 +57,22 @@ The plant's own files arrived after that. Reading them side by side with the bui
 | 28 | "Machine shop MR" showed production without setting | With the setting wheels in D and J, as the plant's. The rate is without them |
 | 29 | The cavity sheet followed the order of the register's list, two columns off after "CI Ring Crack" | The plant's order |
 
+The separate reviewer read that version too. It compared 1.6 million figures of 300 random months with its own calculation and found no wrong quantity in the export of ordinary bookings. It then changed sample workbooks on purpose, and used unusual names and counts. That showed eleven faults, all corrected:
+
+| No. | Before | Now |
+|---|---|---|
+| 30 | A model on two rows of one day: the second machining count replaced the first when a workbook was read | The rows are added |
+| 31 | A machining sheet with production already without setting was read, and setting was taken off again | Refused, with the cell |
+| 32 | Warm-up was read from column E whatever its heading said | Its heading is checked. A moved or renamed one is refused |
+| 33 | A machining count below its setting wheels, or counts on two bases, disappeared from the export without a word | What was counted is shown, without a rate, and a note says why. For two bases the cell stays blank and the note has the count |
+| 34 | The earlier "Rej. Trends" together with a "Post Operation" sheet was accepted, and that sheet was never read | Refused, with the cell |
+| 35 | Text or an Excel error in a total, or a model missing from the month summary, was passed over | Named, with the cell |
+| 36 | A Post Operations defect the plant's sheet has no column for went into the empty warm-up column | A column of its own after the plant's |
+| 37 | Two defect names that differ in case only: the second quantity replaced the first in that cell of the DPR, in both layouts. The row total was right | Added |
+| 38 | The same two names could be counted twice in the columns of the cavity sheet. The totals were right | Each reject in one column |
+| 39 | A day with machining only showed a consolidated CR of 0 in the new layout | A blank |
+| 40 | "Rej. Trends" was not compared with the stage sheets, and the combined sheet only by its totals | Every figure is compared, the combined sheet also by defect |
+
 The new tests found one mistake while this was built: a machining count of 0 with setting wheels was shown as those wheels. It is shown as 0.
 
 ## One calculation

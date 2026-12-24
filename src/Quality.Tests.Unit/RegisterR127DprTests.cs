@@ -223,7 +223,7 @@ public class RegisterR127DprTests
         string[] casting = [.. DprProfile.CastingHeads], cram = ["SYN-CRAM-A"];
         void Stage(string name, string? d, string? warm, string[] defects, int from, int[] row, int qtyCol)
         {
-            var s = New(name); if (d is not null) s.Set(2, 3, d); if (warm is not null) s.Set(2, 4, warm); s.Set(2, 2, "Model /\nPart Name");
+            var s = New(name); if (d is not null) s.Set(2, 3, d); else s.Set(1, 3, "Machining prod."); if (warm is not null) s.Set(2, 4, warm); s.Set(2, 2, "Model /\nPart Name");
             for (var i = 0; i < defects.Length; i++) s.Set(2, from + i, defects[i]);
             s.Set(2, qtyCol, "Rej. Qty.").Set(2, qtyCol + 1, " Rej. %"); s.Merges.Add("A5:A43"); s.Set(4, 0, D1);
             foreach (var r in new[] { 3, 4, DprProfile.SummaryFirst, DprProfile.SummaryFirst + 39 }) for (var i = 0; i < row.Length; i++) s.Set(r, 3 + i, row[i]);
@@ -262,7 +262,7 @@ public class RegisterR127DprTests
     [InlineData("GDC Stage", 1216, 5, 14, "GDC Stage!F1217")]                   // a month summary that is not its days
     [InlineData("GDC Stage", 1217, 2, "SYN-M9", "GDC Stage!D1218")]             // a model of the summary that is on no day
     [InlineData("Machine shop CRAM", 5, 3, 4, "Machine shop CRAM!D6")]          // a count typed over the copied one
-    [InlineData("CRAM+PT+FI", 4, 5, 19, "CRAM+PT+FI")]                          // the combined sheet does not agree with its three sheets
+    [InlineData("CRAM+PT+FI", 4, 5, 19, "CRAM+PT+FI!F5")]                          // the combined sheet does not agree with its three sheets
     [InlineData("Machine shop MR", 4, 3, 20, "Machine shop MR!D5")]             // more setting wheels than wheels
     [InlineData("Post Operation", 4, 3, 900, "Post Operation!D5")]              // another casting production
     [InlineData("Rej. Trends", 58, 18, 20, "Rej. Trends!S59")]                  // a sum that misses days
@@ -286,5 +286,87 @@ public class RegisterR127DprTests
         // the new casting columns under the earlier Rej. Trends
         var mixed = Assert.Throws<InvalidDataException>(() => DprWorkbook.Read(Open(Xlsx.Write([new Xlsx.SheetBuilder(DprSheets.Trends).Set(39, 0, "Date").Set(39, 1, "GDC Production").Set(40, 0, D1).Set(40, 1, 5), Plant().Single(x => x.Name == DprSheets.Gdc)])), Layout)).Message;
         Assert.StartsWith("GDC Stage!L3:", mixed);
+    }
+
+    /// <summary>Third review, 1: a model on two rows of one day. Its rows are added; the second one does not replace the first.</summary>
+    [Fact]
+    public void A_model_on_two_rows_of_a_day_is_added()
+    {
+        void Twice(Dictionary<string, Xlsx.SheetBuilder> x)
+        {
+            void Put(string n, params int[] v) { foreach (var i in new[] { 4, 5 }) { x[n].Set(i, 2, "SYN-M1"); for (var c = 0; c < v.Length / 2; c++) x[n].Set(i, 3 + c, v[(i - 4) * (v.Length / 2) + c]); } }
+            Put(DprSheets.Mr, 625, 20, 10, 10, 300, 5, 8, 8); foreach (var n in new[] { DprSheets.CramMc, DprSheets.Pt, DprSheets.Fi, DprProfile.CramAll }) x[n].Set(4, 3, 625).Set(5, 2, "SYN-M1").Set(5, 3, 300);
+        }
+        var m = ReadPlant(Twice); Assert.Empty(Faults(m));
+        Assert.Equal([605L, 295L], m.Rows.Where(r => r.Sheet == DprSheets.Mr).Select(r => r.Processed!.Value)); Assert.Equal(900, m.Rows.Where(r => r.Sheet == DprSheets.CramMc).Sum(r => r.Processed ?? 0));
+        Assert.Contains(Faults(ReadPlant(x => { Twice(x); x[DprSheets.CramMc].Set(5, 3, 301); })), c => c.Where == "Machine shop CRAM!D5");
+    }
+
+    /// <summary>Third review, 2, 3 and 5: what a column stands for is decided by its heading.</summary>
+    [Fact]
+    public void Production_and_warm_up_headings_of_the_stage_sheets_are_checked()
+    {
+        string Why(Action<Dictionary<string, Xlsx.SheetBuilder>> change) => Assert.Throws<InvalidDataException>(() => ReadPlant(change)).Message;
+        foreach (var net in new[] { "Machining production (excluding setting)", "Actual machining prod.", "Machining prod. net of setting", "Machining prod. without setting" }) Assert.StartsWith("Machine shop MR!D3:", Why(x => x[DprSheets.Mr].Set(2, 3, net)));
+        Assert.StartsWith("Machine shop MR!D3:", Why(x => x[DprSheets.Mr].Set(2, 3, "Casting production"))); Assert.StartsWith("GDC Stage!D3:", Why(x => x[DprSheets.Gdc].Set(2, 3, "Machining prod.")));
+        Assert.StartsWith("Post Operation!D3:", Why(x => x[DprProfile.PostOps].Set(2, 3, "Target"))); Assert.StartsWith("PT!D3:", Why(x => x[DprSheets.Pt].Set(1, 3, "")));
+        Assert.StartsWith("GDC Stage!E3:", Why(x => x[DprSheets.Gdc].Set(2, 4, ""))); Assert.Contains("warm-up", Why(x => x[DprSheets.Gdc].Set(2, 4, "Others 2")), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("GDC Stage!F3:", Why(x => x[DprSheets.Gdc].Set(2, 4, "Bore B/H").Set(2, 5, "Warm-Up"))); Assert.StartsWith("CRAM+PT+FI!G3:", Why(x => x[DprProfile.CramAll].Set(2, 5, "SYN-X").Set(2, 6, "syn-cram-a").Set(2, 7, "Rej. Qty.")));
+        // the earlier Rej. Trends counts Post Operations on GDC Stage: a sheet of its own would never be read
+        var earlier = new Xlsx.SheetBuilder(DprSheets.Trends).Set(39, 0, "Date").Set(39, 1, "GDC Production").Set(40, 0, D1).Set(40, 1, 5); var post = Plant().Single(x => x.Name == DprProfile.PostOps);
+        Assert.StartsWith("Post Operation!D5:", Assert.Throws<InvalidDataException>(() => DprWorkbook.Read(Open(Xlsx.Write([earlier, post])), Layout)).Message);
+        Assert.Equal(DprProfile.Earlier.Version, DprWorkbook.Read(Open(Xlsx.Write([earlier, new Xlsx.SheetBuilder(DprProfile.PostOps).Set(0, 0, "note")])), Layout).Layout);
+    }
+
+    /// <summary>Third review, 4: a count that gives no production without setting is shown as counted, without a rate, and named.</summary>
+    [Fact]
+    public void An_unusable_machining_count_is_shown_and_named()
+    {
+        DprStageRow Row(string model, long? made, long? gross, int setting, string? why) => new(D1, DprSheets.Mr, model, made, 0, new Dictionary<string, int> { ["SYN-MR-A"] = 1 }, 0) { SettingUsage = setting, Gross = gross, Unusable = why };
+        var m = new DprMonth("2031-05", [new DprDay(D1, null, null, null, 0, null, 2, 0, 0, 0, SettingUsage: 15)], [Row("SYN-M1", null, 10, 15, "more setting wheels (15) than wheels counted (10)"), Row("SYN-M2", null, null, 0, "counts with and without setting wheels on one day (30 together)")], [], []);
+        var (file, notes, _) = DprWorkbook.Write(m, Layout, "x", profile: DprProfile.StageWise); var mr = Open(file).Sheet(DprSheets.Mr);
+        Assert.Equal((10d, 15d, "", null, ""), (mr[4, 3], mr[4, 4], mr.Text(4, 7), mr[5, 3], mr.Text(5, 7)));
+        Assert.Contains(notes, n => n.Contains("SYN-M1") && n.Contains("15") && n.Contains("10")); Assert.Contains(notes, n => n.Contains("SYN-M2") && n.Contains("30"));
+        var back = Read(file); Assert.Empty(back.Controls); Assert.Null(back.Rows.First(r => r.Model == "SYN-M1").Processed);
+    }
+
+    /// <summary>Third review, 6: a total or a month summary that cannot be read, or leaves a model out, is never passed over.</summary>
+    [Theory]
+    [InlineData("GDC Stage", 3, 5, "35 pcs", "GDC Stage!F4")]
+    [InlineData("GDC Stage", 3, 5, 15.4, "GDC Stage!F4")]
+    [InlineData("GDC Stage", 1216, 5, "n/a", "GDC Stage!F1217")]
+    [InlineData("GDC Stage", 1216, 5, 15.4, "GDC Stage!F1217")]
+    [InlineData("GDC Stage", 1217, 2, "SYN-M2", "GDC Stage!C1217")]
+    [InlineData("Rej. Trends", 58, 3, 0.061, "Rej. Trends!D59")]
+    [InlineData("Rej. Trends", 45, 2, 61, "Rej. Trends!C46")]
+    [InlineData("Rej. Trends", 45, 17, 9, "Rej. Trends!R46")]
+    [InlineData("Rej. Trends", 45, 1, 1001, "Rej. Trends!B46")]
+    [InlineData("Rej. Trends", 45, 6, 901, "Rej. Trends!G46")]
+    [InlineData("Rej. Trends", 45, 10, 17, "Rej. Trends!K46")]
+    public void Unreadable_totals_and_days_that_are_not_their_stage_sheets_are_named(string sheet, int row, int col, object value, string cell) =>
+        Assert.Contains(Faults(ReadPlant(x => { x[sheet].Set(row, col, value); if (value is "SYN-M2") x[sheet].Set(DprProfile.SummaryFirst, 2, "SYN-M2"); })), c => c.Where == cell);
+
+    /// <summary>Third review: a reject under another heading of the combined sheet, and a combined sheet that is missing.</summary>
+    [Fact]
+    public void The_combined_sheet_is_checked_by_defect()
+    {
+        var moved = Faults(ReadPlant(x => { var s = x[DprProfile.CramAll]; s.Set(2, 5, "SYN-CRAM-B").Set(2, 6, "Rej. Qty.").Set(2, 7, " Rej. %"); foreach (var r in new[] { 3, 4, DprProfile.SummaryFirst, DprProfile.SummaryFirst + 39 }) s.Set(r, 4, 10).Set(r, 5, 8).Set(r, 6, 18); }));
+        Assert.Equal(["CRAM+PT+FI!E5", "CRAM+PT+FI!F5"], moved.Select(c => c.Where).Order(StringComparer.Ordinal));
+        var none = DprWorkbook.Read(Open(Xlsx.Write([.. Plant().Where(x => x.Name != DprProfile.CramAll)])), Layout); Assert.Contains(none.Notes, n => n.StartsWith("CRAM+PT+FI:") && n.Contains("missing"));
+    }
+
+    /// <summary>Third review, 7, 8 and 10: a Post Operations name the plant's sheet does not have never takes the empty warm-up column; two names that differ in
+    /// case only are added; a day without any casting entry has no CR.</summary>
+    [Fact]
+    public void Other_names_equal_names_and_days_without_casting_are_written_as_they_are()
+    {
+        Dictionary<string, int> post = new() { ["SYN-LATER"] = 4 };
+        var m = new DprMonth("2031-05", [new DprDay(D1, 100, 0, 9, 0, null, null, null, null, null), new DprDay(D2, null, null, null, 0, 50, 1, 0, 0, 0, SettingUsage: 0)],
+            [new DprStageRow(D1, DprSheets.Gdc, "SYN-M1", 100, 0, new Dictionary<string, int> { ["Dent"] = 2, ["DENT"] = 3, ["SYN-LATER"] = 4 }, 0) { PostOps = post },
+             new DprStageRow(D2, DprSheets.Mr, "SYN-M1", 50, 0, new Dictionary<string, int> { ["SYN-MR-A"] = 1 }, 0) { Gross = 50 }], [], []);
+        var file = New(m); var wb = Open(file); var po = wb.Sheet(DprProfile.PostOps); var gdc = wb.Sheet(DprSheets.Gdc);
+        Assert.Equal(("", null, 4d), (po.Text(2, 4), po[4, 4], po[4, Enumerable.Range(32, 20).Single(c => po.Text(2, c) == "SYN-LATER")]));
+        var dent = Enumerable.Range(5, 27).Single(c => gdc.Text(2, c) == "Dent"); Assert.Equal((5d, 5d), (gdc[4, dent], gdc[4, Enumerable.Range(5, 40).Single(c => gdc.Text(2, c) == "Rej. Qty")]));
+        Assert.Null(wb.Sheet(DprSheets.Trends)[46, DprLayout.TCr]); Assert.Empty(Read(file).Controls);
     }
 }

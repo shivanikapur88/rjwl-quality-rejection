@@ -150,7 +150,7 @@ for name, first in (('DPR-new-layout', 46), ('DPR-earlier-layout', 41)):
             mine = [f for f in now if f['day'] == r[0].strftime('%Y-%m-%d') and (f['model'] or '(no model)') == r[2]]; g = figures(mine)
             lost = sum(int(f['quantity']) for f in mine if f['category'] in kinds and f['stage'] in stages); known = g['gross'] is not None and (g['setting'] <= g['gross'] or g['gross'] == 0)   # nothing left after setting, or a stopped day: a count of 0, and no rate
             base = g['cast'] if category == 'Casting' else max(0, g['gross'] - g['setting']) if known else None
-            same(f'{name}: {sheet}, {r[2]} {r[0]:%d %b}', (r[qty], number(r[3])), (lost, g['gross'] if sheet == 'Machine shop MR' and known else base)); rate = number(r[qty + 1]); want = fraction(lost, base)
+            same(f'{name}: {sheet}, {r[2]} {r[0]:%d %b}', (r[qty], number(r[3])), (lost, g['gross'] if sheet == 'Machine shop MR' else base)); rate = number(r[qty + 1]); want = fraction(lost, base)
             same(f'{name}: {sheet}, {r[2]} {r[0]:%d %b} rate', rate if rate is None else float(rate), want if want is None else float(want))
         same(f'{name}: {sheet}, total', w.cell(4, qty + 1).value or 0, sum(int(f['quantity']) for f in now if f['category'] in kinds and f['stage'] in stages))
 # an output that was read only in part must not pass on the strength of the others

@@ -54,6 +54,10 @@ public sealed record DprProfile(string Version, int FirstRow)
         [DprLayout.TDispatch] = Rx(@"(?:total\s+)?(?:dispatch|despatch|desp\.?)" + Qty),
     };
 
+    // column D of the stage sheets
+    private static readonly Regex ProductionHead = new(@"\bprod|\breceived\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), OfMachining = new(@"machin|\bm/?c\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        OfCasting = new(@"\bcast|\bgdc\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), WithoutSetting = new(@"\bexcl|\bwithout\b|\bnet\b|\bless\b|\bactual\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     // the plant's own sheet has a title over each group of columns (row 44) and short headings under it ("Prod." twice): the title says which one it is
     private static readonly Regex GdcGroup = Rx(@"gdc|casting(?:\s+shop)?|gdc\s*&\s*post\s+operations?"), LaterGroup = Rx(@"(?:m/?c|machine|machining)(?:\s+shop)?\s*&\s*pt\s*&\s*(?:final|fi)(?:\s+inspection)?"), Prod = Rx(@"prod(?:\.|uction)?" + Qty);
     /// <summary>The daily table's end: the plant keeps a table of earlier months below it, whose columns N to S have other meanings.</summary>
@@ -123,18 +127,28 @@ public sealed record DprProfile(string Version, int FirstRow)
     /// <exception cref="InvalidDataException">the message names the sheet and the cell</exception>
     public void CheckStages(Xlsx.Book book)
     {
+        if (!IsStageWise && book.HasSheet(PostOps) && book.Sheet(PostOps) is var extra)
+            foreach (var (cell, v) in extra.Cells.Where(x => x.Key.Row > StageTotalRow && x.Key.Col > 2 && x.Value is double and > 0).OrderBy(x => x.Key.Row).ThenBy(x => x.Key.Col).Take(1))
+                throw new InvalidDataException($"{PostOps}!{Xlsx.ColName(cell.Col)}{cell.Row + 1}: this sheet belongs to the new layout, but \"{DprSheets.Trends}\" has the earlier one, which counts Post Operations on {DprSheets.Gdc}. The workbook was not read.");
         static bool IsRejQty(string h) => h.Contains("REJ", StringComparison.OrdinalIgnoreCase) && h.Contains("QTY", StringComparison.OrdinalIgnoreCase);
-        foreach (var name in StageSheets.Where(book.HasSheet))
+        foreach (var name in (IsStageWise ? [.. StageSheets, CramAll] : StageSheets).Where(book.HasSheet))
         {
             var g = book.Sheet(name); var heads = Enumerable.Range(4, DprLayout.MaxCol - 4).Select(c => (Col: c, Text: g.Text(2, c))).ToList();
             var qty = heads.FirstOrDefault(h => IsRejQty(h.Text)).Col; if (qty == 0) continue;   // the reader names a sheet without this column
             InvalidDataException Refuse(int c, string why) => new($"{name}!{Xlsx.ColName(c)}3: {why} The workbook was not read.");
             var casting = name is DprSheets.Gdc or PostOps; var fresh = heads.Where(h => NewCasting.Any(n => DprReconcile.Norm(n) == DprReconcile.Norm(h.Text))).ToList();
+            // warm-up is counted apart from the defects: its heading has one place only
+            if ((casting && IsStageWise || name == DprSheets.Gdc) && heads.FirstOrDefault(h => h.Col < qty && h.Col != (name == DprSheets.Gdc ? DprLayout.GdcWarm : 0) && Counted[DprLayout.TWarm].Head.IsMatch(h.Text)) is { Col: > 0 } moved)
+                throw Refuse(moved.Col, $"the heading {Shown(moved.Text)} stands among the casting defects.");
             if (!IsStageWise)
             {
                 if (casting && qty > DprLayout.GdcRejQty && fresh.Count > 0) throw Refuse(fresh[0].Col, $"{Shown(fresh[0].Text)} is a column of the new layout, but \"{DprSheets.Trends}\" has the earlier one.");
                 continue;
             }
+            if (name == DprSheets.Gdc && !Counted[DprLayout.TWarm].Head.IsMatch(g.Text(2, DprLayout.GdcWarm))) throw Refuse(DprLayout.GdcWarm, $"{Shown(g.Text(2, DprLayout.GdcWarm))} is not a heading for warm-up, which the new layout has in this column.");
+            var made = g.Text(2, 3) is { Length: > 0 } own ? own : g.Text(1, 3);   // the plant's later sheets have it one row higher
+            if (!ProductionHead.IsMatch(made) || (casting ? OfMachining : OfCasting).IsMatch(made)) throw Refuse(3, $"{Shown(made)} is not a heading for {(casting ? "casting" : "machining")} production, which the new layout has in this column.");
+            if (name == DprSheets.Mr && WithoutSetting.IsMatch(made)) throw Refuse(3, $"{Shown(made)}: this sheet has production including the setting wheels, which are taken off once by their own column.");
             if (casting && fresh.Count < NewCasting.Count) throw Refuse(qty, $"the casting columns are those of the earlier layout ({string.Join(" and ", NewCasting.Where(n => fresh.All(h => DprReconcile.Norm(h.Text) != DprReconcile.Norm(n))))} missing), but \"{DprSheets.Trends}\" has the new one.");
             foreach (var twice in heads.Where(h => h.Col < qty && h.Text != "").GroupBy(h => DprReconcile.Norm(h.Text)).Where(x => x.Count() > 1))
                 throw Refuse(twice.Last().Col, $"the heading {Shown(twice.Last().Text)} is there twice (also {Xlsx.ColName(twice.First().Col)}3), so its count is not certain.");
@@ -185,7 +199,7 @@ public sealed record DprProfile(string Version, int FirstRow)
             var r = StageWise.FirstRow + d.Day - 1;
             s.Set(r, 0, d);
             if (!days.TryGetValue(d, out var x)) continue;
-            s.Set(r, DprLayout.TGdc, x.GdcProduction).Set(r, DprLayout.TCr, x.Cr).Set(r, DprLayout.TMc, x.MachiningProduction).Set(r, DprLayout.TMr, x.Mr).Set(r, DprLayout.TCram, x.Cram)
+            s.Set(r, DprLayout.TGdc, x.GdcProduction).Set(r, DprLayout.TCr, x.CrBooked).Set(r, DprLayout.TMc, x.MachiningProduction).Set(r, DprLayout.TMr, x.Mr).Set(r, DprLayout.TCram, x.Cram)
                 .Set(r, DprLayout.TWarm, x.WarmUp).Set(r, SettingWheels, x.SettingUsage);
             Rates(r, x.Cr ?? 0, x.Mr ?? 0, x.Cram ?? 0, x.GdcProduction, x.MachiningProduction);
         }
@@ -198,7 +212,7 @@ public sealed record DprProfile(string Version, int FirstRow)
         }
         var cast = Made(m, s, last, DprLayout.TGdc, StageWise.FirstRow + 1, x => x.GdcProduction, m.Official?.Casting, notes, "Casting production");
         var made = Made(m, s, last, DprLayout.TMc, StageWise.FirstRow + 1, x => x.MachiningProduction, m.Official?.Machining, notes, "Machining production without setting");
-        var (cr, mr, cram) = (Total(DprLayout.TCr, x => x.Cr), Total(DprLayout.TMr, x => x.Mr), Total(DprLayout.TCram, x => x.Cram));
+        var (cr, mr, cram) = (Total(DprLayout.TCr, x => x.CrBooked), Total(DprLayout.TMr, x => x.Mr), Total(DprLayout.TCram, x => x.Cram));
         Total(DprLayout.TWarm, x => x.WarmUp); Total(SettingWheels, x => x.SettingUsage);
         Rates(last, cr ?? 0, mr ?? 0, cram ?? 0, cast, made);
         if (m.LeftOut.Values.Sum() is > 0 and var left) problems.Add($"{DprSheets.Trends}: {left} rejects are left out of the rate; the new layout has every reject in its totals. Use the earlier layout for this month.");
