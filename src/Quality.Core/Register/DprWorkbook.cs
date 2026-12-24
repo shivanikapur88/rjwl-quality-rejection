@@ -514,7 +514,8 @@ public static class DprWorkbook
                 for (var r = DprLayout.StageFirstRow + DprLayout.DayBlock * (day - 1); r < DprLayout.StageFirstRow + DprLayout.DayBlock * day; r++)
                 {
                     // B4 (Astra M1): the model name as typed (quotes kept): "AB" and "A'B" are two names, flagged if both appear
-                    var model = g[r, 2] is null ? "" : Xlsx.Ws(g[r, 2] as string ?? Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "");
+                    var written = g[r, 2] as string ?? Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "";
+                    var model = own && stageWise && Xlsx.Ws(written) != "" ? written : Xlsx.Ws(written);   // our own export writes the name as the register has it: two names that differ in spaces are two models there
                     Beyond(r, date);
                     if (model is "" or "0" or "---")
                     {
@@ -578,8 +579,8 @@ public static class DprWorkbook
             {
                 var post = name == DprProfile.PostOps; var cast = post ? rows.Where(x => x.Date == date && x.Model == model && x.Sheet == DprSheets.Gdc && x.Processed is not null).Select(x => x.Processed!.Value).ToList() : [];
                 var known = machined.TryGetValue((date, model), out var mc); long?[] right = post ? [cast.Count == 0 ? null : cast.Sum()] : known ? [mc.Net, mc.Gross] : [null];
-                long[] single = post ? [.. cast] : known ? [.. mc.Rows.Select(x => x.Net), .. mc.Rows.Select(x => x.Gross)] : [];
-                if (right.Any(x => x is not null && (at.Sum(y => y.D) == x || at.All(y => y.D == x))) || at.All(y => single.Contains(y.D))) continue;
+                bool Some(IEnumerable<long> of) { var left = of.ToList(); return at.All(y => left.Remove(y.D)); }   // each row of the first sheet once
+                if (right.Any(x => x is not null && (at.Sum(y => y.D) == x || at.All(y => y.D == x))) || (post ? Some(cast) : known && (Some(mc.Rows.Select(x => x.Net)) || Some(mc.Rows.Select(x => x.Gross))))) continue;
                 Control(DprControl.Fails, $"{name}!D{at[0].Row + 1}", date, $"not the {(post ? "casting" : "machining")} production of this model on {(post ? DprSheets.Gdc : DprSheets.Mr)}", N(at.Sum(y => y.D)), right[0]?.ToString(CultureInfo.InvariantCulture));
             }
             foreach (var day in stageOnly) Control(DprControl.Missing, $"{DprSheets.Trends}", first.AddDays(day - 1), $"{name} has entries on {first.AddDays(day - 1):d MMM} but Rej. Trends has no figures for that day");
@@ -666,9 +667,9 @@ public static class DprWorkbook
                 }
                 Repeated(DprLayout.TGdc, d.GdcProduction, Of(DprSheets.Gdc, x => x.Processed ?? 0), "casting production", DprSheets.Gdc);
                 // setting wheels of a model without a count: taken off the day's production when the counts include setting, and not when they are older counts without
-                // it. The workbook does not say which, so both are right.
+                // it. Our own export has both kinds and does not say which; the plant's sheet counts setting in.
                 var made = machined.Where(x => x.Key.Item1 == d.Date).Select(x => x.Value).ToList(); var less = Math.Max(0, made.Sum(x => x.Gross) - Of(DprSheets.Mr, x => x.SettingUsage));
-                Repeated(DprLayout.TMc, d.MachiningProduction, d.MachiningProduction == made.Sum(x => x.Net ?? 0) ? d.MachiningProduction!.Value : less, "machining production without setting", DprSheets.Mr);
+                Repeated(DprLayout.TMc, d.MachiningProduction, own && d.MachiningProduction == made.Sum(x => x.Net ?? 0) ? d.MachiningProduction!.Value : less, "machining production without setting", DprSheets.Mr);
             }
         if (stageWise && !own)
             // the plant's formula over empty cells shows 0: without a count on the stage sheet, the day's production is missing, not zero (our own export leaves the cell blank)

@@ -56,7 +56,7 @@ public sealed record DprProfile(string Version, int FirstRow)
 
     // column D of the stage sheets
     private static readonly Regex ProductionHead = new(@"\bprod|\breceived\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), OfMachining = new(@"machin|\bm/?c\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-        OfCasting = new(@"\bcast|\bgdc\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), WithoutSetting = new(@"\bexcl|\bwithout\b|\bw/o\b|\bnet\b|\bless\b|\bminus\b|\bafter\s+setting|\bnot\s+incl|\bactual\b(?!.*\bincl)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        OfCasting = new(@"\bcast|\bgdc\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), WithoutSetting = new(@"\bexcl|\bwithout\b|\bw/o\b|\bnet\b|\bless\b|\bminus\b|\bex\b|[-\u2010-\u2015\u2212]\s*setting|\bafter\s+setting|\bnot\s+incl|\bactual\b(?!.*\bincl)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // the plant's own sheet has a title over each group of columns (row 44) and short headings under it ("Prod." twice): the title says which one it is
     private static readonly Regex GdcGroup = Rx(@"gdc|casting(?:\s+shop)?|gdc\s*&\s*post\s+operations?"), LaterGroup = Rx(@"(?:m/?c|machine|machining)(?:\s+shop)?\s*&\s*pt\s*&\s*(?:final|fi)(?:\s+inspection)?"), Prod = Rx(@"prod(?:\.|uction)?" + Qty);

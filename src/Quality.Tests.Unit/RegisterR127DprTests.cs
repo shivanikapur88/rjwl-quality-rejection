@@ -401,6 +401,19 @@ public class RegisterR127DprTests
         var m = ReadPlant(x => Mr(x, 922, 20, 3, 5)); Assert.DoesNotContain(Faults(m), c => c.What.Contains("setting") || c.Where.EndsWith("!D5") || c.Where == "Rej. Trends!G46");
         Assert.Equal(900, m.Rows.Where(r => r.Sheet == DprSheets.Mr).Sum(r => r.Processed ?? 0)); Assert.Equal(900, m.Rows.Where(r => r.Sheet == DprSheets.CramMc).Sum(r => r.Processed ?? 0));
         Assert.Contains(Faults(ReadPlant(x => Mr(x, 10, 20, 3, 5))), c => c.Where == "Machine shop MR!D5" && c.What.Contains("setting"));
+        // one of the two rows stands twice on a later sheet
+        Assert.Contains(Faults(ReadPlant(x => { Mr(x, 625, 20, 300, 5); x[DprSheets.Pt].Set(5, 2, "SYN-M1").Set(5, 3, 625); })), c => c.Where == "PT!D5");
+    }
+
+    /// <summary>Last look, 49 and 50: two models whose names differ in spaces only, and a plant sheet that does not take off the setting wheels of a model without a count.</summary>
+    [Fact]
+    public void Names_that_differ_in_spaces_stay_two_models_and_the_plants_production_is_without_every_setting_wheel()
+    {
+        PostedFact[] f = [Made(Stages.Machining, 1, 200, D1, true), Made(Stages.Machining, 2, 3, D1, true), Lost(Stages.Machining, RejectCategory.Setting, 2, 5, D1), Made(Stages.Machining, 1, 100, D2), Lost(Stages.Machining, RejectCategory.Setting, 2, 3, D2)];
+        var m = RegisterDpr.Build("2031-05", f, new HashSet<DateOnly> { D1, D2 }, new HashSet<int> { Gdc }, new HashSet<int> { Cnc }, id => id == 1 ? "SYN 1" : "SYN  1");
+        var back = Read(New(m)); Assert.Empty(back.Controls); Assert.Equal(200, back.Rows.Single(r => r.Date == D1 && r.Sheet == DprSheets.Mr && r.Model == "SYN 1").Processed);
+        void Other(Dictionary<string, Xlsx.SheetBuilder> x, int made) { x[DprSheets.Mr].Set(5, 2, "SYN-M2").Set(5, 4, 3); x[DprSheets.Trends].Set(45, 6, made).Set(45, 18, 28); }
+        Assert.Contains(Faults(ReadPlant(x => Other(x, 900))), c => c.Where == "Rej. Trends!G46"); Assert.DoesNotContain(Faults(ReadPlant(x => Other(x, 897))), c => c.Where == "Rej. Trends!G46");
     }
 
     /// <summary>Recheck, D.</summary>
@@ -408,6 +421,9 @@ public class RegisterR127DprTests
     [InlineData("Machining prod. w/o setting", false)]
     [InlineData("Machining prod. after setting", false)]
     [InlineData("Machining prod. not incl. setting", false)]
+    [InlineData("Machining prod. - setting", false)]
+    [InlineData("Machining prod. ex setting", false)]
+    [InlineData("Machining prod. - incl. setting", true)]
     [InlineData("Actual machining production incl. setting", true)]
     [InlineData("Machining production (including setting)", true)]
     public void Other_words_for_with_and_without_setting(string heading, bool read)
