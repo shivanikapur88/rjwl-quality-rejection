@@ -151,15 +151,15 @@ public sealed record DprProfile(string Version, int FirstRow)
     {
         if (!m.Days.Any(d => of(d) is not null) && (m.Official is null || official is null)) return null;
         var sum = m.Days.Sum(d => of(d) ?? 0); var whole = m.Official is null ? sum : official;
-        if (whole is null) { notes?.Add($"{name}: some days have no number or another basis (with and without setting), so the month has no total and no rate over it."); return null; }
+        if (whole is null) { notes?.Add($"{name}: no usable count for the month (a count without a number, counts with and without setting, or more setting than wheels), so there is no total and no rate over it."); return null; }
         var l = Xlsx.ColName(col); var gap = whole.Value - sum;
         s.Set(row, col, new XlsxFormula($"SUM({l}{firstRow}:{l}{row}){(gap == 0 ? "" : gap.ToString("+0;-0", CultureInfo.InvariantCulture))}", whole.Value));
         if (gap != 0) notes?.Add($"{name}: the month has {N(whole.Value)}, the days add up to {N(sum)}. Setting wheels are deducted from the month also on days without a sufficient count: " +
             string.Join(", ", m.Days.Where(Uncovered).Select(d => $"{d.Date:d MMM} ({N(d.SettingUsage!.Value)})")) + ".");
         return whole;
     }
-    /// <summary>Setting wheels on a day without a sufficient machining count.</summary>
-    internal static bool Uncovered(DprDay d) => d.SettingUsage is > 0 && d.MachiningProduction is null;
+    /// <summary>Setting wheels on a day without a sufficient machining count: none, too few, or a stopped day with a count of 0.</summary>
+    internal static bool Uncovered(DprDay d) => d.SettingUsage is > 0 && (d.MachiningProduction ?? 0) == 0;
 
     /// <summary>The new layout's summary sheets that the register can fill. "Transfer &amp; Return" is not one of them: the register does not record
     /// transfers or returns, so the sheet is left out rather than written empty.</summary>

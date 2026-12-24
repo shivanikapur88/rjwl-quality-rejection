@@ -573,10 +573,11 @@ public static class AnalysisCalculator
         var rejects = complete.Sum(r => (long)res[r.Date].Rejects!.Value);
         var gdcComplete = complete.Sum(r => (long)r.GdcProduction!.Value);
         // R127: a register month holds every booking, so a part without entries is no reject. A workbook's missing part stays unknown.
-        var every = reg.Select(r => res[r.Date]).Sum(f => (long)f.KnownRejects); var known = b.IsConfirmed || reg.All(r => res[r.Date].Complete);
+        var every = reg.Select(r => res[r.Date]).Sum(f => (long)f.KnownRejects); var known = b.IsConfirmed ? !reg.Any(r => r.CastingCountWithoutNumber) : reg.All(r => res[r.Date].Complete);
         var missing = new List<string>();
         var noGdc = reg.Where(r => r.GdcProduction is null).Select(r => D(r.Date)).ToList();
         if (noGdc.Count > 0) missing.Add("GDC count missing: " + string.Join(", ", noGdc) + ".");
+        if (reg.Where(r => r.CastingCountWithoutNumber).Select(r => D(r.Date)).ToList() is { Count: > 0 } blank) missing.Add("A casting count has no number: " + string.Join(", ", blank) + ". The period has no plant rejection rate.");
         var zeros = reg.Where(UnconfirmedZero).Select(r => r.Date).ToList();
         if (zeros.Count > 0) missing.Add("0 cast, not confirmed as no casting: " + string.Join(", ", zeros.Select(D)) + ". " + (b.IsConfirmed ? "No rate for these days." : "Left out of the rates."));
         var partsUnknown = days.Where(d => d.Rule == "RegisterTotal").Select(d => d.Date).ToList();
@@ -598,7 +599,7 @@ public static class AnalysisCalculator
             gdcComplete, reg.Where(r => RateDay(r) && !res[r.Date].Complete).Select(r => r.Date).ToList(),
             gdcCr, reg.Where(r => RateDay(r) && res[r.Date].Cr is null).Select(r => r.Date).ToList(), zeros, partsUnknown,
             b.StageDefects.Where(x => x.Stage == AnalysisStages.PostOps && In(x.Date, from, to)).Sum(x => x.Quantity),
-            every, gdc, gdc > 0 && known ? (double)every / gdc : null, gdc > 0 && (b.IsConfirmed || days.All(d => d.Cr is not null)) ? (double)cr / gdc : null);
+            every, gdc, gdc > 0 && known ? (double)every / gdc : null, gdc > 0 && (b.IsConfirmed ? known : days.All(d => d.Cr is not null)) ? (double)cr / gdc : null);
     }
 
     // =================================================================================================================

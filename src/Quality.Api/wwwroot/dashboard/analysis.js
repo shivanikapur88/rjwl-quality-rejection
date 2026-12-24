@@ -740,7 +740,8 @@
     // Astra, PR #14 (minimal text): two figures, each with its own divisor; every day left out is named once.
     const out = [...new Set([...c.missingCountDays, ...c.missingRejectionDays, ...(c.missingCrDays || []), ...(c.unconfirmedZeroDays || [])])].sort();
     // R127: the plant figure counts every reject over all casting production, as the management report. The rate of the days with a count stands apart.
-    if (stageWise) box.append(make('p', 'small', `Plant rejection ${pct(c.plantRate, 2)} = ${fmt(c.plantRejects)} ÷ ${fmt(c.plantProduction)} cast (target 5%) · Consolidated CR ${pct(c.plantCrRate, 2)} = ${fmt(c.cr)} ÷ ${fmt(c.plantProduction)}. `
+    if (stageWise) box.append(make('p', 'small', (c.plantRate == null ? `Plant rejection: ${fmt(c.plantRejects)} wheels, no rate because the casting count is not complete. `
+      : `Plant rejection ${pct(c.plantRate, 2)} = ${fmt(c.plantRejects)} ÷ ${fmt(c.plantProduction)} cast (target 5%) · Consolidated CR ${pct(c.plantCrRate, 2)} = ${fmt(c.cr)} ÷ ${fmt(c.plantProduction)}. `)
       + (c.missingCountDays.length ? `Rejects of days without a casting count are included: ${c.missingCountDays.map(dd).join(', ')}.` : 'Every day has a casting count.')));
     box.append(make('p', 'small', `${stageWise ? 'On days with recorded production:' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
       + (out.length ? ` · left out: ${out.map(dd).join(', ')}` : '') + ` · ${plural(c.daysOverWarmUpTarget, 'day')} over ${c.warmUpTarget} warm-up shots.`));

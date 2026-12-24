@@ -50,7 +50,7 @@ const body=html.slice(0,start)+JSON.stringify(report)+html.slice(end);
    }
    const reason=detail.locator('tr').filter({hasText:'SYN-A → SYN-B'}).locator('td').nth(4);
    assert.equal(await reason.textContent(),'Review');
-   assert.equal(await reason.getAttribute('class'),null);
+   assert.doesNotMatch(await reason.getAttribute('class')||'',/mgWarning/);   // R127: words are aligned left by a class; a plain Review has no warning colour
    if(hi){
     const headings=await detail.locator('h3,th').allTextContents();
     for(const part of parts.slice(0,5))for(const key of [part.name,...part.columns])

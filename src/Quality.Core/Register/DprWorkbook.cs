@@ -416,8 +416,9 @@ public static class DprWorkbook
                     if (tr[r, c] is null || tr[r, c] is string sb && string.IsNullOrWhiteSpace(sb)) continue;
                     var tot = Production(tr[r, c], DprSheets.Trends, r, c, null);
                     var sum = stageWise && c == DprProfile.PlantTotal ? plantTotals.Values.Sum() : days.Sum(d => (stageWise && c == DprProfile.SettingWheels ? d.SettingUsage : TrendsValue(d, c)) ?? 0);
-                    // R127: setting is deducted from the month also on a day without a sufficient count, which has no production of its own to add
-                    if (stageWise && c == DprLayout.TMc && tot is long whole && whole != sum && days.Where(DprProfile.Uncovered).ToList() is { Count: > 0 } open)
+                    // R127: setting is deducted from the month also on a day without a sufficient count, which has no production of its own to add.
+                    // The total can be lower than the days by at most those setting wheels; the exact count of such a day is not in the workbook.
+                    if (stageWise && c == DprLayout.TMc && tot is long whole && days.Where(DprProfile.Uncovered).ToList() is { Count: > 0 } open && whole <= sum && whole >= sum - open.Sum(d => (long)d.SettingUsage!.Value))
                         notes.Add($"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}: the total is {whole}, the days add up to {sum}. Setting wheels without a sufficient count on {string.Join(", ", open.Select(d => d.Date.ToString("d MMM", CultureInfo.InvariantCulture)))}.");
                     else if (tot is long t && t != sum)
                         Control(DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"the \"{Trunc(label, 30)}\" row is not the sum of the days", t.ToString(CultureInfo.InvariantCulture), sum.ToString(CultureInfo.InvariantCulture));

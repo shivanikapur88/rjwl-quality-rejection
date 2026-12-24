@@ -37,11 +37,12 @@ public class RegisterR127ReviewTests
     [Theory]
     [InlineData(5, 95, 5.26, 4.21)]    // the second day: 5 machined and 10 used for setting
     [InlineData(null, 90, 5.56, 4.44)] // the second day: 10 used for setting and no count
+    [InlineData(0, 90, 5.56, 4.44)]    // the second day: stopped, a count of 0, and 10 used for setting
     [InlineData(-1, null, null, null)] // the second day has a count without setting taken apart: the two cannot be added
     public void The_dpr_total_and_the_management_report_have_the_same_machining_production(int? second, int? production, double? mr, double? cram)
     {
         var rows = new List<(PostedFact, string)> { Cast(1000), Mc(100), Loss(Stages.Machining, RejectCategory.MR, 5), Loss(Stages.Machining, RejectCategory.CRAM, 4), Loss(Stages.Machining, RejectCategory.Setting, 10, 2) };
-        if (second is int n) rows.Add(n > 0 ? Mc(n, 2) : Mc(100, 2, gross: false));
+        if (second is int n) rows.Add(n >= 0 ? Mc(n, 2) : Mc(100, 2, gross: false));
         var all = rows.ToArray(); var report = Report(all); var month = Month(all); var layout = DprLayout.FromOptions(Options);
         Assert.Equal((5L, (long?)production, (decimal?)mr), Rate(report, "Actual MR")); Assert.Equal((4L, (long?)production, (decimal?)cram), Rate(report, "Overall CRAM"));
 
@@ -65,6 +66,31 @@ public class RegisterR127ReviewTests
         var month = Month(all) with { Official = (1000, 140) };   // no setting anywhere, so nothing explains the ten wheels
         var back = DprWorkbook.Read(Xlsx.Read(new MemoryStream(DprWorkbook.Write(month, layout, "Synthetic test", profile: DprProfile.StageWise).File)), layout);
         Assert.Contains(back.Controls, c => c.Where == "Rej. Trends!G76" && c.What.Contains("not the sum of the days", StringComparison.Ordinal));
+    }
+
+    /// <summary>Ten setting wheels without a count explain a total between 90 and 100, and nothing else.</summary>
+    [Theory]
+    [InlineData(90, true)]
+    [InlineData(89, false)]
+    [InlineData(101, false)]
+    [InlineData(1, false)]
+    [InlineData(9000, false)]
+    public void Uncovered_setting_explains_no_more_than_its_own_wheels(int total, bool passes)
+    {
+        var layout = DprLayout.FromOptions(Options); var month = Month([Cast(1000), Mc(100), Loss(Stages.Machining, RejectCategory.Setting, 10, 2)]) with { Official = (1000, total) };
+        var back = DprWorkbook.Read(Xlsx.Read(new MemoryStream(DprWorkbook.Write(month, layout, "Synthetic test", profile: DprProfile.StageWise).File)), layout);
+        Assert.Equal(passes, !back.Controls.Any(c => c.Where == "Rej. Trends!G76")); Assert.Equal(passes, back.Controls.Count == 0);
+    }
+
+    [Fact]
+    public void The_dashboard_has_no_plant_rate_when_a_casting_count_has_no_number()
+    {
+        (PostedFact, string)[] rows = [Cast(1000), Mc(500), Loss(Stages.Machining, RejectCategory.MR, 5), Loss(Stages.Machining, RejectCategory.CRAM, 4), Cast(null, 2), Loss(Stages.Gdc, RejectCategory.Casting, 5, 2)];
+        Assert.Equal((14L, null, null), Rate(Report(rows), "Plant rejection"));
+        var set = new StoredAnalysisDataset(Guid.NewGuid(), RegisterAnalysis.Bundle(Month(rows), ["GDC"], "Synthetic test"), DateTime.UnixEpoch, 1, new Dictionary<string, int>());
+        var c = AnalysisCalculator.CastingLoss(set, new(2036, 9, 1), new(2036, 9, 30));
+        Assert.Equal((14L, null, null), (c.PlantRejects, c.PlantRate, c.PlantCrRate)); Assert.Contains(c.Header.Missing, x => x.Contains("no number: 2 Sep", StringComparison.Ordinal));
+        c = AnalysisCalculator.CastingLoss(set, new(2036, 9, 1), new(2036, 9, 1)); Assert.Equal(0.009, c.PlantRate);   // the first day alone is complete
     }
 
     /// <summary>1000 cast and 25 rejects on the first day, 15 rejects and no count on the second: 40 ÷ 1000, as the management report.</summary>

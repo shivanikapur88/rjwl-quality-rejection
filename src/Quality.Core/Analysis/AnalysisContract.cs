@@ -98,6 +98,9 @@ public sealed record RegisterDay
     public decimal? OverallRegister { get; init; }
     /// <summary>The plant confirmed there was no casting that day (Sunday or holiday working). GdcProduction must be 0.</summary>
     public bool NoCastingConfirmed { get; init; }
+    /// <summary>R127: castings were counted, but at least one count has no number. The period then has no plant rate, as in the management report.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastingCountWithoutNumber { get; init; }
     public string Sheet { get; init; } = "Daily";
 }
 

@@ -38,6 +38,14 @@ A reviewer who did not write the code then checked this round. Nine points came 
 | 19 | An old casting count without a number gave no total in the report, but one on the cavity sheet | No total in either |
 | 20 | "Actual setting wheels" and "excluding setting wheels" were not known as DPR headings | Known. A gross count is still refused |
 
+The reviewer checked the corrections again: 1,486 synthetic months against their own calculation, 14,836 figures, no wrong figure. Three more points came back and are corrected too:
+
+| No. | In the first correction | Now |
+|---|---|---|
+| 21 | A stopped day (count 0) with setting wheels made a correct DPR fail its own check | Such a day is known and named |
+| 22 | One day with setting and no count switched off the check of the machining total | The total can be lower than the days by those setting wheels only. Anything else fails |
+| 23 | With an old casting count without a number, the dashboard still showed a plant rate | No rate, as in the report |
+
 ## One calculation
 
 [R127_CALCULATIONS.md](R127_CALCULATIONS.md) has the five formulas, a worked example, every output before and after, and what a figure says when a count is missing. The rule is written once, in `PlantRates.cs`.

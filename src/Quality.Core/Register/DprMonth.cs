@@ -94,6 +94,8 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
     /// from the sum of the days: a day without a sufficient count has no net production, but its setting wheels are still deducted from the month. Null
     /// when the month has no usable count. Not set for a month read from a workbook.</summary>
     public (long? Casting, long? Machining)? Official { get; init; }
+    /// <summary>R127, the register side: days with a casting count that has no number (older bookings).</summary>
+    public IReadOnlyCollection<DateOnly> CastingWithoutNumber { get; init; } = [];
     /// <summary>The register side: which basis the figures are on (<see cref="RegisterDpr.RateBasis"/> or <see cref="RegisterDpr.BookedBasis"/>).</summary>
     public string Basis { get; init; } = "";
     /// <summary>R127, read from a workbook: the layout it was recognised as (<see cref="DprProfile"/>).</summary>
@@ -211,7 +213,9 @@ public static class RegisterDpr
             states[d] = days.Any(x => x.Date == d) ? DprDayState.Complete : omitted?.ContainsKey(d) == true ? DprDayState.Open : DprDayState.NoEntries;
         var exported = inMonth.Where(f => included.Contains(f.ProductionDate)).ToList();
         var whole = PlantRates.Of(exported, f => castingShops.Contains(f.ShopId) ? Stages.Gdc : machiningShops.Contains(f.ShopId) ? Stages.Machining : null);
-        return new DprMonth(month, days, rows, rework, notes) { Official = (whole.Casting, whole.Machining), DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
+        return new DprMonth(month, days, rows, rework, notes) { Official = (whole.Casting, whole.Machining),
+            CastingWithoutNumber = exported.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId) && f.Payload.Produced is null).Select(f => f.ProductionDate).ToHashSet(),
+            DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
     }
 }
 
