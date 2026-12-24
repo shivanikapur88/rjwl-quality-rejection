@@ -6,7 +6,8 @@ public sealed partial record ManagementReport
     // Apply only to a complete scoped report, after adding exceptions. Preserve historical
     // inputs and decision history. Never invent a denominator by allocating machine counts.
     public void ApplyConfirmed(IEnumerable<PostedFact> source, IReadOnlyDictionary<Guid,string> stages,
-        IReadOnlyList<ModelInfo> models, IReadOnlyDictionary<int,string> machines, Func<int,string?> customer)
+        IReadOnlyList<ModelInfo> models, IReadOnlyDictionary<int,string> machines, Func<int,string?> customer,
+        IReadOnlyCollection<PostedFact>? baseline = null, IReadOnlyList<Submission>? records = null, DateTime? baselineAt = null, IReadOnlyList<DefectOption>? catalogue = null)
     {
         if (ConfirmedRules) return;
         ConfirmedRules = true;
@@ -24,7 +25,7 @@ public sealed partial record ManagementReport
         string Model(RegisterPayload p) => names.GetValueOrDefault(p.ModelId??0,"Unknown");
         string Machine(RegisterPayload p) => machines.GetValueOrDefault(p.MachineId??0,"Unknown");
         string Cavity(RegisterPayload p) => Model(p)+" / "+dies.GetValueOrDefault((p.ModelId??0,p.DieId??0),"Unknown");
-        static decimal? Rate(long n,long? d) => d>0 ? Math.Round(100m*n/d.Value,2,MidpointRounding.AwayFromZero) : null;
+        static decimal? Rate(long n,long? d) => PlantRates.Percent(n,d);
         static long Qty(IEnumerable<PostedFact> rows) => rows.Sum(f=>(long)(f.Payload.Quantity??0));
         var mr = facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category==RejectCategory.MR).ToArray();
         var setup = facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category==RejectCategory.Setting).ToArray();
@@ -66,6 +67,7 @@ public sealed partial record ManagementReport
             var rows=(cast ? castingRows : machiningRows).AsEnumerable();
             var first=group.First().Payload;
             if (dimension=="Model") rows=rows.Where(f=>f.Payload.ModelId==first.ModelId);
+            else if (dimension=="Machine") rows=rows.Where(f=>f.Payload.MachineId==first.MachineId);
             else if (dimension=="Cavity") rows=rows.Where(f=>f.Payload.ModelId==first.ModelId && f.Payload.DieId==first.DieId);
             else if (dimension=="Customer")
             {
@@ -77,16 +79,21 @@ public sealed partial record ManagementReport
         }
         // R126: a reject of a model on a day without a usable count of that model, by the same rule at all five stages.
         var castDays=DailyProduction(casting,[]); var machinedDays=DailyProduction(machining,setup);
-        bool MissesDay(PostedFact f, bool cast) => f.Kind==RegisterKinds.Rejection && f.Payload.Category is not (RejectCategory.Setting or RejectCategory.WarmUp) &&
+        bool MissesDay(PostedFact f, bool cast) => f.Kind==RegisterKinds.Rejection && f.Payload.Category!=RejectCategory.Setting &&
             f.Payload.ModelId is int id && (cast ? castDays : machinedDays).GetValueOrDefault(id)?.ContainsKey(f.ProductionDate)!=true;
         // R125: what the cavity rates of every stage are known to lack, for the summary
         var cavityStates=new List<string>(); bool unresolved=false;
-        foreach(var code in new[]{Stages.Gdc,Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
+        // R127: the CRAM found at machining is rated and checked like PT and FI. It has its own table, and it is no part of the MC row.
+        var stageStates=new Dictionary<string,string>();
+        foreach(var code in new[]{Stages.Gdc,Stages.Machining,PlantRates.MachiningCram,Stages.PostOps,Stages.PreTreatment,Stages.Final})
         {
-            bool mc=code==Stages.Machining, downstream=code is Stages.Final or Stages.PreTreatment;
+            bool cramAtMc=code==PlantRates.MachiningCram;
+            bool mc=code==Stages.Machining, downstream=cramAtMc || code is Stages.Final or Stages.PreTreatment;
             var counts=code is Stages.Gdc or Stages.PostOps ? casting : machining;
-            var rejects=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
-                (mc ? f.Payload.Category==RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category))).ToArray();
+            var rejects=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==(cramAtMc ? Stages.Machining : code) &&
+                (mc ? f.Payload.Category==RejectCategory.MR : cramAtMc ? f.Payload.Category==RejectCategory.CRAM : RejectCategory.CountsAsRejection(f.Payload.Category))).ToArray();
+            // without a rejection there is nothing to rate: MC already shows this production
+            if (cramAtMc && rejects.Length==0) continue;
             // R112 (plant reply C6): PT and FI use machining actual production, excluding setting.
             string basis=downstream?"MC actual excluding setting":"Casting";
             var part=detail.Detail(code+" | Approved counts","Group","Name","Rejects","Production","Rate %","Source","Coverage");
@@ -145,7 +152,9 @@ public sealed partial record ManagementReport
                     else if (!unmapped && g.Any(f=>MissesDay(f,code is Stages.Gdc or Stages.PostOps))) check=WithMissingDay(check);
                     if (!known && lost>0 && dimension is "Model" or "Cavity") unresolved=true;
                     // R112 (Sonnet review L7): PT and FI show the setting deducted from their machining denominator (gross counts only).
-                    if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
+                    if(dimension=="Stage") stageStates[code]=check;
+                    if(dimension=="Stage" && cramAtMc) part.Rows.Add([dimension,code,lost,d,rate,basis,check]);
+                    else if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
                     else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Machine link pending":mc?InputBasis(made):basis,check]);
                 }
             }
@@ -234,9 +243,8 @@ public sealed partial record ManagementReport
         var cavityGaps = reconciliation.Detail("Cavity source exceptions",
             "Day","Shift","Stage","Model / cavity","Category","Quantity","Production","Check","Booking");
         var castByCavity = casting.ToLookup(f=>(f.Payload.ModelId,f.Payload.DieId));
-        foreach (var code in new[]{Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
-            foreach (var g in facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
-                (code==Stages.Machining ? f.Payload.Category==RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category)))
+        foreach (var code in new[]{Stages.Machining,PlantRates.MachiningCram,Stages.PostOps,Stages.PreTreatment,Stages.Final})
+            foreach (var g in facts.Where(f=>IsAt(f,code))
                 .GroupBy(f=>(f.Payload.ModelId,f.Payload.DieId)).OrderBy(g=>g.Key))
             {
                 var counts = castByCavity[g.Key].ToArray();
@@ -246,6 +254,11 @@ public sealed partial record ManagementReport
                     cavityGaps.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Cavity(f.Payload),f.Payload.Category,
                         f.Payload.Quantity,total,reason,f.SubmissionId.ToString()]);
             }
+        var plant = new PlantContext(facts, f=>f.Kind==RegisterKinds.Production ? stages.GetValueOrDefault(f.SubmissionId) : f.Payload.DetectionStage, stageStates,
+            f=>f.Payload.ModelId is not int id || !names.ContainsKey(id), f=>MissesDay(f,OnCasting(f)), f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Gdc && castingConflicts(f),
+            f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Machining && machiningConflicts(f), idleGdc, Model, Machine, customer);
+        AddPlantSummary(plant, baseline, records ?? [], baselineAt);
+        AddDieWise(plant, models, catalogue);
         var left=CompareRates(reconciliation, facts, casting, machining, setup, castDays, machinedDays, Model, Cavity);
         foreach (var completeness in Section("Executive summary").Breakdown.Where(t=>t.Name=="Data completeness"))
         {
@@ -260,7 +273,7 @@ public sealed partial record ManagementReport
         definitions.Rows.Add(["Downstream source","PO, PT and FI rejects","Model production in the selection","Review only. No allocation."]);
         definitions.Rows.Add(["Cavity source","MC MR, PO, PT and FI rejects","Casting of the same cavity in the selection","Review only. No allocation."]);
         definitions.Rows.Add(["Management rate","Every approved reject","All recorded production in the selection","Loss stays on detection day"]);
-        definitions.Rows.Add(["Analysis rate","Rejects on days with a count","Production of those days, by model","Closed days only. Warm-up and MC CRAM shown apart."]);
+        definitions.Rows.Add(["Analysis rate","Rejects on days with a count","Production of those days, by model","Closed days only. Warm-up shown apart."]);
         definitions.Rows.Add(["Output exceptions","GDC and MC only","Selected shifts","Review only. No allocation."]);
         definitions.Rows.Add(["Cavity comparison","Casting by model and cavity","Selected period","Casting date basis pending"]);
         definitions.Rows.Add(["Later output","Selected shifts","Observation only","Loss stays on detection day"]);

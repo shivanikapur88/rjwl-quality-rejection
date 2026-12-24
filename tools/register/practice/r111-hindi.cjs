@@ -17,5 +17,5 @@ function check(t){
 report.tables.forEach(check);
 const missing=[...labels].filter(s=>s && !/[\u0900-\u097F]/.test(i18n.tr(s)));
 assert(labels.has('Machining balance') && labels.has('Source'));
-assert.deepEqual(missing.filter(s=>!['MR','MR %','MC MR','CRAM'].includes(s) && !/^\d{4}-\d{2}( \/ S(1|2|1\+S2))?$/.test(s)),[]);
+assert.deepEqual(missing.filter(s=>!['MR','MR %','MC MR','CRAM','CR %','PO','PT','FI'].includes(s) && !/^\d{4}-\d{2}( \/ S(1|2|1\+S2))?$/.test(s)),[]);
 console.log('PASS',labels.size,'labels including unchanged codes and period keys');

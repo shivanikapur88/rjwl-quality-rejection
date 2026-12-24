@@ -354,6 +354,9 @@
       { name: 'stage', label: 'Found at', type: 'select', value: state.stage, auto: true, options: [['', 'All stages'], ['GDC', 'GDC stage'], ['MACHINING', 'Machining'], ['POSTOPS', 'Post Operations'], ['PT', 'PT'], ['FINAL', 'Final']] },
       { name: 'model', label: 'Model', type: 'select', value: state.model, auto: true, options: [['', 'All models'], ...r.availableModels.map(m => [m, m])] },
     ], v => set(v)));
+    const cavities = make('a', 'link-dark cavityLink', 'Rejection by cavity, ' + h.to.slice(0, 7));
+    cavities.href = '../register/#view=management&section=cavity&month=' + h.to.slice(0, 7); cavities.hidden = !mayOpenCavities;
+    body.append(cavities);
     const chips = make('div', 'chips');
     if (r.model) chips.append(chip('Model: ' + r.model, () => set({ model: '' })));
     if (r.stage) chips.append(chip('Found at: ' + r.stage, () => set({ stage: '' })));
@@ -690,7 +693,7 @@
   }
 
   // =====================================================================================================================
-  // Overview: Casting loss breakdown (warm-up + casting defects + machine setting = CR)
+  // Overview: Casting loss breakdown. R127: setting is a part of CR only in datasets on the earlier workbook basis.
   // =====================================================================================================================
   let lossSeq = 0, lossDay = null, lastOverview = null, lossFocus = null;
   async function renderLoss(detail) {
@@ -708,14 +711,15 @@
     if (mine !== lossSeq) return;
     const h = c.header;
     const days = c.days;
-    const partsKnown = d => [d.warmUp, d.castingDefects, d.setting].every(Number.isFinite);
-    const partsTotal = d => d.warmUp + d.castingDefects + d.setting;
+    const stageWise = h.calculation === 'stage-wise-1';
+    const partsKnown = d => [d.warmUp, d.castingDefects, ...(stageWise ? [] : [d.setting])].every(Number.isFinite);
+    const partsTotal = d => d.warmUp + d.castingDefects + (stageWise ? 0 : d.setting);
     const reconciled = d => partsKnown(d) && partsTotal(d) === d.cr;
     const dailyBreakdown = d => {
       if (d.cr == null) return 'Casting rejects not recorded';
       if (!partsKnown(d)) return `${fmt(d.cr)} casting rejects · breakdown unavailable`;
       if (!reconciled(d)) return `CR ${fmt(d.cr)} · components total ${fmt(partsTotal(d))} · difference ${signed(d.cr - partsTotal(d))}`;
-      return `Warm-up ${fmt(d.warmUp)} + casting defects ${fmt(d.castingDefects)} + machine setting ${fmt(d.setting)} = CR ${fmt(d.cr)}`;
+      return `Warm-up ${fmt(d.warmUp)} + casting defects ${fmt(d.castingDefects)}${stageWise ? '' : ` + machine setting ${fmt(d.setting)}`} = CR ${fmt(d.cr)}`;
     };
     const missingCr = days.filter(d => d.cr == null).length;
     const unsplit = days.filter(d => d.cr != null && !partsKnown(d)).length;
@@ -735,7 +739,11 @@
       + (outside ? `. The Overview range extends beyond the dataset, which covers ${dd(h.periodFrom)} – ${dd(h.periodTo)}.` : '.')));
     // Astra, PR #14 (minimal text): two figures, each with its own divisor; every day left out is named once.
     const out = [...new Set([...c.missingCountDays, ...c.missingRejectionDays, ...(c.missingCrDays || []), ...(c.unconfirmedZeroDays || [])])].sort();
-    box.append(make('p', 'small', `Overall ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
+    // R127: the plant figure counts every reject over all casting production, as the management report. The rate of the days with a count stands apart.
+    if (stageWise) box.append(make('p', 'small', (c.plantRate == null ? `Plant rejection: ${fmt(c.plantRejects)} wheels, no rate because the casting count is not complete. `
+      : `Plant rejection ${pct(c.plantRate, 2)} = ${fmt(c.plantRejects)} ÷ ${fmt(c.plantProduction)} cast (target 5%) · Consolidated CR ${pct(c.plantCrRate, 2)} = ${fmt(c.cr)} ÷ ${fmt(c.plantProduction)}. `)
+      + (c.missingCountDays.length ? `Rejects of days without a casting count are included: ${c.missingCountDays.map(dd).join(', ')}.` : 'Every day has a casting count.')));
+    box.append(make('p', 'small', `${stageWise ? 'On days with recorded production:' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
       + (out.length ? ` · left out: ${out.map(dd).join(', ')}` : '') + ` · ${plural(c.daysOverWarmUpTarget, 'day')} over ${c.warmUpTarget} warm-up shots.`));
     for (const m of h.missing) box.append(make('p', 'warning small', m));
     const gdc = report && report.shops.find(s => s.shopCode === 'GDC');
@@ -748,12 +756,12 @@
     }
     box.append(columns(days.map(d => ({ key: d.date, label: dnum(d.date), selected: d.date === lossDay,
       total: d.cr ?? 0,
-      segments: reconciled(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, { value: d.setting, tone: 's3' }] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
+      segments: reconciled(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, ...(stageWise ? [] : [{ value: d.setting, tone: 's3' }])] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
       mark: d.noCasting ? 'NC' : d.rule === 'Unresolved' ? '!' : d.cr === null ? '?' : null,
       title: `${ddd(d.date)}: ${dailyBreakdown(d)} · register CR ${num(d.crRegister)}`
         + (d.warmUpShare == null ? '' : ` · warm-up ${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast`),
       onClick: () => { lossDay = lossDay === d.date ? null : d.date; lossFocus = 'col:' + d.date; renderLoss(lastOverview); } })),
-      { label: 'Casting loss by day', legend: [['s1', 'Warm-up'], ['s4', 'Warm-up over 60'], ['s2', 'Casting defects'], ['s3', 'Setting'], ['none', 'CR total only'], ['neutral', 'NC no casting · ! unresolved · ? not recorded']] }));
+      { label: 'Casting loss by day', legend: [['s1', 'Warm-up'], ['s4', 'Warm-up over 60'], ['s2', 'Casting defects'], ...(stageWise ? [] : [['s3', 'Setting']]), ['none', 'CR total only'], ['neutral', 'NC no casting · ! unresolved · ? not recorded']] }));
     const pick = days.find(d => d.date === lossDay);
     if (pick) {
       const d = make('div', 'drill small');
@@ -764,11 +772,11 @@
     }
     // Fable check: graphs on top, tables below: the day table opens on request, like the Overview's other "Show as table".
     const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = false;
-    tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
+    tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', ...(stageWise ? [] : ['Setting']), 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), num(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
-        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
+        num(d.castingDefects), ...(stageWise ? [] : [num(d.setting)]), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
       onClick: () => { lossDay = d.date; lossFocus = 'row:' + dd(d.date); renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
-    })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
+    })), { num: stageWise ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
     box.append(tableBox);
     box.append(make('p', 'muted small note', h.notes.join(' ')));
     bodyEl.replaceChildren(box);
@@ -883,9 +891,13 @@
   // ---------- B4: the shop-floor register's screens, by register role (the API decides; this only hides what the role cannot open)
   // R82 (Sonnet check M3): Booking points, as the register offers it to these roles
   const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets', 'sheets'], Management: ['morning', 'period', 'rejsheets', 'sheets'] };
+  // R127: the register's cavity report of the month in view, for the roles that may open it
+  let mayOpenCavities = false;
+  function cavityReport(allowed) { mayOpenCavities = allowed; document.querySelectorAll('.cavityLink').forEach(n => { n.hidden = !allowed; }); }
   async function registerTabs() {
     const me = await api('/api/register/me');
     const show = REG_TABS[me && me.registerRole] || [];
+    cavityReport(show.includes('sheets') && me.registerRole !== 'QualityManager');
     document.querySelectorAll('#tabs a[data-reg]').forEach(a => { a.hidden = !show.includes(a.dataset.reg); });
     el('regGroup').hidden = show.length === 0;
     tabEdges();

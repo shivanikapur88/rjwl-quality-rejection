@@ -13,6 +13,9 @@ public sealed record ManagementTable(string Name, string[] Columns, List<object?
 public sealed partial record ManagementReport(string Month, string Shift, bool Synthetic, string BaselineUtc,
     string GeneratedUtc, List<ManagementTable> Tables)
 {
+    /// <summary>R127: the one production day of a daily report (yyyy-MM-dd). Null: the whole month.</summary>
+    public string? Day { get; private init; }
+    private string PeriodName => Day ?? Month;
     public void AddExceptions(IReadOnlyList<Submission> selected, (int Open, int Confirmed) issues, int unclosed)
     {
         var exceptions = Tables.Single(t => t.Name == "Open review").Detail("Exception summary", "Check", "Count");
@@ -81,7 +84,10 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         "Casting production" => Stages.Gdc,
         "Downstream link review" or "Downstream source exceptions" => "PO • PT • FI",
         "Cavity source exceptions" => "MC • PO • PT • FI",
-        "Rate comparison" or "Rejects outside the analysis rate" or "Rejects on days without a count" => "All stages",
+        Calculation or "Which percentage is which" or "Casting and plant rejection by group" or "Machining and CRAM by group" or "Plant rejection by defect" or
+            "Quantities by approval status" or "Official figures: reported and revised" or "Effect of each approval on the official rate" or "Official adjustment check" => "All stages",
+        "GDC rejection by cell and machine" => Stages.Gdc,
+        DieWise or "Cavity and plant totals" or "Cavity rejection by defect" or "Bookings behind cavity rejection" or "Rate comparison" or "Rejects outside the analysis rate" or "Rejects on days without a count" => "All stages",
         "Later positive output in selection" or "Output exceptions" => "GDC • MC",
         _ => name.Contains(" | ") ? name[..name.IndexOf(" | ",StringComparison.Ordinal)] : "Machine Shop"
     };
@@ -103,7 +109,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         const string indexName="Report index";
         var index=new Xlsx.SheetBuilder(indexName) {FrozenRows=6,MeasureRows=true,IndexPage=true,ColumnWidths=[52,38,38,12]};
         index.Merges.AddRange(["A1:D1","A2:D2","A3:D3","A4:D4","A5:D5"]);
-        index.Set(0,0,$"REPORT INDEX   /   {Month}   /   {Shift}")
+        index.Set(0,0,$"REPORT INDEX   /   {PeriodName}   /   {Shift}")
              .Set(1,0,(Synthetic?"SYNTHETIC DATA   /   ":"")+"Select a section in column A to open it.")
              .Set(2,0,"Select a parent report in column B to return to its summary.")
              .Set(3,0,"D tabs contain overflow tables. Each report links back here from row 2.")
@@ -135,7 +141,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (heading is "Coverage" or "Check" or "State" or "Comparison" or "Basis" or "Link" or "Status" or "Source" &&
                 value is string label && label.Split(" · ").Any(s=>s is "Conflicting counts" or "Review" or "Review required"
                     or "Missing production" or "Rejects at zero" or "Check deductions" or "Mixed basis" or "Basis pending"
-                    or "Mapping pending" or "Incomplete" or "Above target" or "Review age" or "Includes zero" or "Zero production" or MissingDay))
+                    or "Mapping pending" or "Incomplete" or "Above target" or "Review age" or "Includes zero" or "Zero production" or DieWiseReport.Above or MissingDay))
                 sheet.WarningCells.Add((row,col));
         }
         if (table.Rows.Count > 0)
@@ -152,7 +158,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         for (var i = 0; i < table.Columns.Length; i++)
             if (table.Rows.Any(row => row[i] is int or long or decimal)) sheet.RightHeaders.Add((5, i));
         sheet.NoteRows.UnionWith([1, 2, 3, 4]);
-        sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {Month}    /    {Shift}")
+        sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {PeriodName}    /    {Shift}")
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "OPEN REPORT INDEX    /    Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
             .Set(3, 0, (tab==parent ? "Scope: " : "Back to "+parent+"    /    Scope: ")+
@@ -165,6 +171,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 "Machine defect heatmap" => "MR intensity within each machine. Review flagged rates against shift counts.",
                 "DPR reconciliation" => "Preview using approved entries for the selected shifts, including open days. Compare with the signed DPR separately.",
                 "Stage performance" => "Traceable stages only. Never add throughput across stages. MC includes MR only, with setting shown separately.",
+                DieWise => "Casting-related rejection by cavity, on the day it was found. MR is not included. Where PO, PT and FI belong is awaiting plant confirmation.",
+                Calculation => "Official figures. CR and plant rejection use casting production. MR and CRAM use gross machining less setting. Never add percentages.",
                 "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
                 "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
                 "Recorded rework decisions" => "Pass % covers recorded decisions, including earlier versions. Late results can update rework tables after month-end. Rejection rates stay unchanged.",
@@ -219,6 +227,15 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             index.Links[$"B{row+1}"]=(link.Parent,1);
             row++;
         }
+        if (CavitySheet is { } cavities)
+        {
+            var layout = cavities.Report.Sheet($"QUALITY    /    {DieWise}     •     {PeriodName}    /    {Shift}{(Synthetic ? "     •     SYNTHETIC DATA" : "")}", cavities.Models, cavities.Casting, cavities.After);
+            layout.Links["A2"] = (indexName, 1);
+            sheets.Add(layout);
+            index.Set(row, 0, "Die-wise rejection, plant column layout").Set(row, 1, DieWise).Set(row, 2, DieWiseReport.SheetName).Set(row, 3, Math.Max(0, layout.Rows.Count - DieWiseReport.FirstRow - 1));
+            index.Links[$"A{row + 1}"] = (DieWiseReport.SheetName, 1);
+            index.Links[$"B{row + 1}"] = (DieWise, 1);
+        }
         sheets.Add(index);
         return Xlsx.Write(sheets);
     }
@@ -227,7 +244,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         IReadOnlyList<PostedFact> current, IReadOnlyList<PostedFact> previous, IReadOnlyList<ModelInfo> models,
         IReadOnlyDictionary<int, string> machines, Func<int,string?> customer, IReadOnlyList<Submission> records,
         IReadOnlyList<PostedFact>? priorMonth = null, decimal? target = null,
-        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null, bool confirmedRules = false)
+        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null, bool confirmedRules = false, DateOnly? only = null)
     {
         var tables = new List<ManagementTable>();
         ManagementTable Add(string title, params string[] columns)
@@ -250,9 +267,11 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
         var idleMc = IdleLookup(current);
         var start = DateOnly.ParseExact(month+"-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // R127: a daily report holds one day. The earlier days of its month are in the history, for the month to date.
+        var from0 = only ?? start; var period0 = only?.ToString("yyyy-MM-dd") ?? month;
         var usedUp = ExhaustedLookup(current);
-        var usedUpEarlier = ExhaustedLookup((history ?? priorMonth ?? []).Where(f => f.ProductionDate < start));
-        bool Exhausted(PostedFact f) => f.ProductionDate < start ? usedUpEarlier(f) : usedUp(f);
+        var usedUpEarlier = ExhaustedLookup((history ?? priorMonth ?? []).Where(f => f.ProductionDate < from0));
+        bool Exhausted(PostedFact f) => f.ProductionDate < from0 ? usedUpEarlier(f) : usedUp(f);
         object?[] Figures(IEnumerable<PostedFact> group) => Calculate(group, null);
         object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt, Func<PostedFact,bool>? conflicts = null)
         {
@@ -295,9 +314,9 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         var first = DateOnly.ParseExact(month+"-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var trend = day.Detail("Calendar trend", ["Day", ..measures]);
         var byDate = basis.ToLookup(f => f.ProductionDate);
-        for (var i = 0; i < DateTime.DaysInMonth(first.Year, first.Month); i++)
+        for (var i = 0; i < (only is null ? DateTime.DaysInMonth(first.Year, first.Month) : 1); i++)
         {
-            var date = first.AddDays(i);
+            var date = from0.AddDays(i);
             trend.Rows.Add([date.ToString("yyyy-MM-dd"), ..(byDate.Contains(date) ? Figures(byDate[date]) : new object?[5])]);
         }
         var machinesWithLoss = basis.Where(f => f.Kind == RegisterKinds.Rejection)
@@ -333,7 +352,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 (Reject(f) && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)));
             compare.Rows.Add([period, row[3], row[4], limit]);
         }
-        MonthRow(month, basis, target);
+        MonthRow(period0, basis, target);
         if (first.Year > 1) MonthRow(first.AddMonths(-1).ToString("yyyy-MM"), priorMonth ?? [], null);
         var known = totals.Detail("Recorded production", "Shift", "Known count", "Coverage");
         foreach (var g in basis.GroupBy(x => x.ShiftCode).OrderBy(g => g.Key))
@@ -402,7 +421,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 (Reject(f) && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)));
             var from = Mc(previous);
             var to = Mc(current);
-            var period = $"{month} / {shift}";
+            var period = $"{period0} / {shift}";
             var rates = bridge.Detail("Machining MR • production-day baseline", "Period", "Previous %", "Change (pp)", "Revised %", "Coverage");
             rates.Rows.Add([period, from[3], from[3] is decimal x && to[3] is decimal y ? y-x : null, to[3], to[4]]);
             AddApprovalMovement(bridge, records, previous, current, baseline, now, period);
@@ -444,9 +463,9 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             outcomes.Rows.Add([shiftRows.Key, pass, fail, Rate(pass, pass+fail), currentPass, currentFail]);
             checks.Rows.Add([shiftRows.Key, awaiting, unknown]);
         }
-        var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables);
+        var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables) { Day = only?.ToString("yyyy-MM-dd") };
         report.Analytics(first, through ?? current.Select(f => f.ProductionDate).DefaultIfEmpty(first).Max(),
-            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target, confirmedRules);
+            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target, confirmedRules, from0);
         return report;
     }
 }

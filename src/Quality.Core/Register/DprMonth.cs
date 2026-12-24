@@ -34,6 +34,8 @@ public sealed record DprDay(DateOnly Date, long? GdcProduction, int? WarmUp, int
     /// it: B4 (Astra H1) a blank CR cell stays blank, it is never filled in from the other cells.</summary>
     public int? Cr => FromSheet ? CrRecorded : CrRecorded ?? (GdcProduction is null && WarmUp is null && CastingDefects is null && MachineSetting is null ? null : (WarmUp ?? 0) + (CastingDefects ?? 0) + (MachineSetting ?? 0));
     public int? Cram => FromSheet ? CramRecorded : CramRecorded ?? (CramMachining is null && CramPt is null && CramFinal is null ? null : (CramMachining ?? 0) + (CramPt ?? 0) + (CramFinal ?? 0));
+    /// <summary>R127, the new layout: a day without any casting entry has no CR, not a CR of 0.</summary>
+    public int? CrBooked => FromSheet || CrRecorded is not null || GdcProduction is not null || WarmUp is not null || CastingDefects is not null ? Cr : null;
     public static DprDay Empty(DateOnly d, bool fromSheet) => new(d, null, null, null, null, null, null, null, null, null, FromSheet: fromSheet);
 }
 
@@ -64,6 +66,11 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, long? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
     public int SettingUsage { get; init; }
+    /// <summary>R127, Machine shop MR only: the wheels counted with the setting wheels, as the plant's new sheet shows them. Null when there is no
+    /// count on one basis. A count of 0 stays 0, also when wheels were used for setting, and a count below the setting wheels stays what was counted.</summary>
+    public long? Gross { get; init; }
+    /// <summary>R127, GDC Stage and Machine shop MR: why a count that was entered gives no production.</summary>
+    public string? Unusable { get; init; }
     /// <summary>R125: of a GDC Stage row's casting defects, those found at Post Operations. The plant's workbook has one sheet for both stages, so
     /// <see cref="Defects"/> keeps the total; this keeps the stage each one was found at.</summary>
     public IReadOnlyDictionary<string, int> PostOps { get; init; } = new Dictionary<string, int>();
@@ -90,8 +97,16 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
     /// <summary>B4 (Astra H4): rejects booked but left out of the rejection rate on each day (warm-up, casting and MR of a
     /// machine-shift whose production count is missing), the morning screen's rule. 0 or absent: nothing left out.</summary>
     public IReadOnlyDictionary<DateOnly, int> LeftOut { get; init; } = new Dictionary<DateOnly, int>();
+    /// <summary>R127, the register side: the month's casting and machining production on the plant's calculation (<see cref="PlantRates"/>). It can differ
+    /// from the sum of the days: a day without a sufficient count has no net production, but its setting wheels are still deducted from the month. Null
+    /// when the month has no usable count. Not set for a month read from a workbook.</summary>
+    public (long? Casting, long? Machining)? Official { get; init; }
+    /// <summary>R127, the register side: days with a casting count that has no number (older bookings).</summary>
+    public IReadOnlyCollection<DateOnly> CastingWithoutNumber { get; init; } = [];
     /// <summary>The register side: which basis the figures are on (<see cref="RegisterDpr.RateBasis"/> or <see cref="RegisterDpr.BookedBasis"/>).</summary>
     public string Basis { get; init; } = "";
+    /// <summary>R127, read from a workbook: the layout it was recognised as (<see cref="DprProfile"/>).</summary>
+    public string? Layout { get; init; }
     public string StateOf(DateOnly d) => DayStates.TryGetValue(d, out var s) ? s : Days.Any(x => x.Date == d) ? DprDayState.Complete : DprDayState.NoEntries;
 }
 
@@ -145,12 +160,14 @@ public static class RegisterDpr
             var mcProd = day.Where(f => f.Kind == RegisterKinds.Production && machiningShops.Contains(f.ShopId)).ToList();
             var rej = day.Where(f => f.Kind == RegisterKinds.Rejection).ToList();
             int Sum(IEnumerable<PostedFact> x) => x.Sum(f => f.Payload.Quantity ?? 0);
+            // R127: a count without a number is missing, never zero (as the management report)
+            static long? Cast(List<PostedFact> x) => x.Count > 0 && x.All(f => f.Payload.Produced != null) ? x.Sum(f => (long)f.Payload.Produced!.Value) : null;
             IEnumerable<PostedFact> Cat(string c, string? det = null) => rej.Where(f => f.Payload.Category == c && (det is null || f.Payload.DetectionStage == det));
             bool gdcAny = gdcProd.Count > 0 || Cat(RejectCategory.WarmUp).Any() || Cat(RejectCategory.Casting).Any();
             bool mcAny = mcProd.Count > 0 || Cat(RejectCategory.MR).Any() || Cat(RejectCategory.Setting).Any() || Cat(RejectCategory.CRAM, Stages.Machining).Any();
             bool ptAny = Cat(RejectCategory.CRAM, Stages.PreTreatment).Any(), fiAny = Cat(RejectCategory.CRAM, Stages.Final).Any();
             days.Add(new DprDay(date,
-                gdcProd.Count > 0 ? gdcProd.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
+                Cast(gdcProd),
                 gdcAny ? Sum(Cat(RejectCategory.WarmUp)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.Casting)) : null,
                 mcAny ? 0 : null,   // R59 revised: setting adds 0 to rejection (its usage is SettingUsage below)
@@ -166,6 +183,7 @@ public static class RegisterDpr
             foreach (var f in gdcProd) keys.Add((DprSheets.Gdc, modelName(f.Payload.ModelId)));
             foreach (var f in mcProd) { keys.Add((DprSheets.Mr, modelName(f.Payload.ModelId))); keys.Add((DprSheets.CramMc, modelName(f.Payload.ModelId))); }
             foreach (var f in rej) if (DprSheets.ForReject(f.Payload.Category, f.Payload.DetectionStage) is string s) keys.Add((s, modelName(f.Payload.ModelId)));
+            static string Others(List<RegisterPayload> x) => x.Sum(p => (long)(p.Produced ?? 0)) is > 0 and var n ? $" (the others are {n} together)" : "";
             foreach (var (sheet, model) in keys.OrderBy(k => DprSheets.Stage.ToList().IndexOf(k.Sheet)).ThenBy(k => k.Model, StringComparer.OrdinalIgnoreCase))
             {
                 bool Mine(PostedFact f) => modelName(f.Payload.ModelId) == model;
@@ -176,7 +194,7 @@ public static class RegisterDpr
                 var usage = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
                 long? processed = sheet switch
                 {
-                    DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
+                    DprSheets.Gdc => Cast(gdcProd.Where(Mine).ToList()),
                     // "received" in machining: net production (R59 revised: setting adds 0, so the SETTING column is 0 and
                     // net = received - 0; the setting usage is reported apart)
                     DprSheets.Mr or DprSheets.CramMc => ProductionRules.Net(mcProd.Where(Mine), rej.Where(Mine)),
@@ -184,9 +202,14 @@ public static class RegisterDpr
                 };
                 var later = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.Casting && f.Payload.DetectionStage == Stages.PostOps)
                     .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0)) : [];
-                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage, PostOps = later });
+                var counts = sheet == DprSheets.Mr ? mcProd.Where(Mine).Select(f => f.Payload).ToList() : []; var basis = ProductionRules.Classify(counts); var counted = counts.Sum(p => (long)(p.Produced ?? 0));
+                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage, PostOps = later,
+                    Gross = basis switch { ProductionRules.Basis.Gross => counted, ProductionRules.Basis.Idle => 0, ProductionRules.Basis.Historical => counted + usage, _ => null },
+                    Unusable = basis == ProductionRules.Basis.Mixed ? $"counts with and without setting wheels on one day ({counted} together)" : basis == ProductionRules.Basis.Missing && counts.Count > 0 ? "a machining count without a number" + Others(counts)
+                        : sheet == DprSheets.Gdc && gdcProd.Where(Mine).Select(f => f.Payload).ToList() is { Count: > 0 } casts && casts.Any(p => p.Produced is null) ? "a casting count without a number" + Others(casts)
+                        : basis == ProductionRules.Basis.Gross && processed is null ? $"more setting wheels ({usage}) than wheels counted ({counted})" : null });
                 // R124: the day's total deducts every setting wheel. A model whose own row cannot carry its setting makes the rows differ from the day.
-                if (usage > 0 && processed is null && days[^1].MachiningProduction != null)
+                if (usage > 0 && processed is null && days[^1].MachiningProduction != null && ProductionRules.Classify(mcProd.Select(f => f.Payload)) == ProductionRules.Basis.Gross)   // older counts are without setting: nothing is deducted
                     notes.Add($"{date:d MMM yyyy} · {model}: {usage} setting wheels have no sufficient machining count of this model. The day's production deducts them; the model rows do not add up to the day.");
             }
             foreach (var f in day.Where(f => f.Kind == RegisterKinds.Rework))
@@ -201,7 +224,11 @@ public static class RegisterDpr
         var states = new Dictionary<DateOnly, string>();
         for (var d = first; d <= last; d = d.AddDays(1))
             states[d] = days.Any(x => x.Date == d) ? DprDayState.Complete : omitted?.ContainsKey(d) == true ? DprDayState.Open : DprDayState.NoEntries;
-        return new DprMonth(month, days, rows, rework, notes) { DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
+        var exported = inMonth.Where(f => included.Contains(f.ProductionDate)).ToList();
+        var whole = PlantRates.Of(exported, f => castingShops.Contains(f.ShopId) ? Stages.Gdc : machiningShops.Contains(f.ShopId) ? Stages.Machining : null);
+        return new DprMonth(month, days, rows, rework, notes) { Official = (whole.Casting, whole.Machining),
+            CastingWithoutNumber = exported.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId) && f.Payload.Produced is null).Select(f => f.ProductionDate).ToHashSet(),
+            DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
     }
 }
 
@@ -375,13 +402,21 @@ public static class DprReconcile
         {
             var a = regDays.TryGetValue(d, out var ra0) ? ra0 : DprDay.Empty(d, false); var b = sheetDays.TryGetValue(d, out var rb0) ? rb0 : DprDay.Empty(d, true);
             Add("Day", d, "GDC production", a.GdcProduction, b.GdcProduction);
-            Add("Day", d, "Warm-up", a.WarmUp, b.WarmUp);
+            // R127: the plant's formula shows 0 on a day without any casting entry; the register has nothing there
+            int? Cast(int? s) => sheet.Layout == DprProfile.StageWise.Version && a.CrBooked is null && s == 0 ? null : s;
+            Add("Day", d, "Warm-up", a.WarmUp, Cast(b.WarmUp));
             Add("Day", d, "Machine setting", a.MachineSetting, b.MachineSetting);
-            Add("Day", d, "CR (warm-up + casting defects + setting)", a.Cr, b.Cr);
+            if (sheet.Layout == DprProfile.StageWise.Version)   // R127: the new layout states these two apart
+            {
+                Add("Day", d, "Setting wheels", a.SettingUsage, b.SettingUsage);
+                long? Later(DprMonth m) => m.Rows.Where(x => x.Date == d && x.Sheet == DprSheets.Gdc).ToList() is { Count: > 0 } mine ? mine.Sum(x => (long)x.PostOps.Values.Sum()) : null;
+                Add("Day", d, "Post Operations rejects", Later(register), Later(sheet));
+            }
+            Add("Day", d, "CR (warm-up + casting defects + setting)", sheet.Layout == DprProfile.StageWise.Version ? a.CrBooked : a.Cr, Cast(b.Cr));
             Add("Day", d, "Machining production (net of setting)", a.MachiningProduction, b.MachiningProduction);
             Add("Day", d, "MR", a.Mr, b.Mr);
             Add("Day", d, "CRAM (machining + PT + final)", a.Cram, b.Cram);
-            int? Tot(DprMonth m, string sh, Func<DprStageRow, int> f) => m.Rows.Where(r => r.Date == d && r.Sheet == sh).ToList() is { Count: > 0 } x ? x.Sum(f) : null;
+            int? Tot(DprMonth m, string sh, Func<DprStageRow, int> f) => m.Rows.Where(r => r.Date == d && r.Sheet == sh && (r.Processed is not null || r.Rejected > 0 || r.Setting > 0 || r.SettingUsage > 0)).ToList() is { Count: > 0 } x ? x.Sum(f) : null;   // a row with nothing on it is no entry, on either side
             Add("Day", d, "Casting defects (GDC Stage)", Tot(register, DprSheets.Gdc, r => r.Defects.Values.Sum()), Tot(sheet, DprSheets.Gdc, r => r.Defects.Values.Sum()));
             Add("Day", d, "CRAM found at machining (Machine shop CRAM)", Tot(register, DprSheets.CramMc, r => r.Rejected), Tot(sheet, DprSheets.CramMc, r => r.Rejected));
             Add("Day", d, "CRAM found at PT", Tot(register, DprSheets.Pt, r => r.Rejected), Tot(sheet, DprSheets.Pt, r => r.Rejected));

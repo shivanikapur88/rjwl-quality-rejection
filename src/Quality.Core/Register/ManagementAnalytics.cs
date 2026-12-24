@@ -13,7 +13,7 @@ public sealed partial record ManagementReport
     private void Analytics(DateOnly first, DateOnly through, IReadOnlyList<PostedFact> current,
         IReadOnlyList<PostedFact> previous, IReadOnlyList<PostedFact> history, IReadOnlyList<Submission> records,
         Func<PostedFact,string> machine, Func<int,string> model, Func<PostedFact,string> defect,
-        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target, bool confirmedRules)
+        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target, bool confirmedRules, DateOnly start)
     {
         ManagementTable Add(string title, params string[] columns)
         {
@@ -34,7 +34,7 @@ public sealed partial record ManagementReport
         }
         var basis = current.Where(Basis).ToList();
         var mr = basis.Where(Mr).ToList();
-        var all = history.Where(f => f.ProductionDate < first).Concat(basis).Where(Basis).ToList();
+        var all = history.Where(f => f.ProductionDate < start).Concat(basis).Where(Basis).ToList();
         var summary = Add("Executive summary", ["Period", ..measures]);
         var periods = Add("Period trends", ["Period", ..measures]);
         var coverage = periods.Detail("Recorded days", "Period", "From", "Through", "Days with entries", "Calendar days");

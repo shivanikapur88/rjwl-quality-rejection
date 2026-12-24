@@ -849,9 +849,9 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>The register month as a DPR workbook (the plant's layout) that the morning dashboard's "Upload sheets" reads.
     /// Only days whose expected shifts are all closed or confirmed as not worked; the "Register export" sheet names the rest.</summary>
     [HttpGet("export/dpr")]
-    public async Task<IActionResult> ExportDpr([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    public async Task<IActionResult> ExportDpr([FromQuery] string? month, [FromQuery] string? layout, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
     {
-        var r = await sheets.ExportDprAsync(Me, month);
+        var r = await sheets.ExportDprAsync(Me, month, layout);
         if (!r.IsSuccess) return Map(r);
         Response.Headers["X-Register-Days"] = string.Join(",", r.Value!.Days.Select(d => d.ToString("yyyy-MM-dd")));
         // B4: shown beside the download (Astra M5: the RCM welding the morning dashboard leaves out; H4: rejects left out of the rate)
@@ -888,15 +888,15 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpGet("reports/management")]
     public async Task<IActionResult> ManagementReview([FromQuery] string? month, [FromQuery] string? shift,
-        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false)
+        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false, [FromQuery] string? day = null)
     {
         Response.Headers.CacheControl = "no-store";
         var configured = config[$"Register:MachiningTargets:{month}"];
         decimal? target = decimal.TryParse(configured, System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var pct) && pct is >= 0 and <= 100 ? pct : null;
-        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target);
+        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target, day);
         if (!result.IsSuccess || !excel) return Map(result);
-        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{month}_{shift}.xlsx");
+        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{result.Value!.Day ?? month}_{shift}.xlsx");
     }
 
     [HttpGet("export/machining-review")]

@@ -9,7 +9,7 @@ for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspect
   data.stations.push(station);
   const choices = data.catalogue[pt.code].filter(d=>d.category==='CRAM');
   // R124: FI has its own list, as the register does (script 22): no run-out, three paint defects. Not the PT list.
-  const names = stage==='PO' ? data.suppliedDefects?.PO || ['Post-op fault 1','Post-op fault 2','Post-op fault 3','Post-op fault 4','Post-op other']
+  const names = stage==='PO' ? ['Post-op fault 1','Post-op fault 2','Post-op fault 3','Post-op fault 4','Post-op other']
    : choices.map(d=>d.name).filter(n=>n!=='RUN OUT').flatMap(n=>n==='GAS BLOCK' ? ['OVER DIE COAT',n] : /^OTHERS/.test(n) ? ['PAINT PEEL OFF','OVER DFT',n] : [n]);
   data.catalogue[code]=names.map((name,i)=>({...choices[0],stage,id:10000+id+i,stableKey:'SYN-'+stage+'-'+(i+1),
    category:stage==='PO'?'Casting':'CRAM',name,heading:name,sourceSheet:stage,requiresRemark:/oth/i.test(name)}));
@@ -17,10 +17,15 @@ for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspect
  station.machines=[{id,code:'SYN-'+stage+'1',name:'Synthetic '+stage}];
  station.kinds=station.kinds.filter(k=>k!=='Production');
 }
-if(data.suppliedDefects){   // private review only: the casting list of the plant's own sheet; a name the register has keeps its row
- const st=data.stations.find(s=>s.stage==='GDC'),was=data.catalogue[st.code],casting=was.filter(d=>d.category==='Casting');
- data.catalogue[st.code]=[...was.filter(d=>d.category!=='Casting'),...data.suppliedDefects.GDC.map((name,i)=>casting.find(d=>d.name===name)||{...casting[0],id:10700+i,name,heading:name,stableKey:'REVIEW-GDC-'+(i+1)})];
-}
+// Private review only: the six lists of the plant's own booking sheets, in their order. A name the register has keeps its register row; a name without one
+// gets a practice row that has no export column. The plant's heading is kept with each name.
+Object.entries(data.suppliedDefects||{}).forEach(([key,list],n)=>{
+ const [stage,category]=key.split(' '),st=data.stations.find(s=>s.stage===stage),was=data.catalogue[st.code],mine=stage==='PO'||stage==='FI'?[]:was.filter(d=>d.category===category);
+ data.catalogue[st.code]=[...was.filter(d=>d.category!==category),...list.map((x,i)=>{
+  const row=mine.find(d=>d.name===x.name);
+  return row?{...row,heading:x.heading}:{...was.find(d=>d.category===category),id:10700+100*n+i,name:x.name,heading:x.heading,stableKey:'REVIEW-'+stage+'-'+category+'-'+(i+1),sourceColumn:null,exportAlias:null,requiresRemark:/^oth/i.test(x.name)};
+ })];
+});
 if(data.makerOperations){
  c.makerWorkflow=true;
  for(const st of data.stations){

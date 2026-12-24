@@ -463,3 +463,17 @@ The MR worksheet total includes SETTING. The register's MR measure excludes it. 
 Actual detection time remains a proposed field in operator practice only. Retain receipt time on the server. Confirm time capture, historical shifts, maximum casting age, late punches, approval windows, production basis, machine numbers, the adjustment statement and DPR headings with the plant. One-wheel rejection and one-weld rules remain. Setting is usage and other rework is counted in operations.
 
 The HOLD instruction remains physical. No wheel is booked as a new unreadable MR or CRAM. A separate HOLD log, a new equipment import workflow, expanded rework trace, delay analysis and the outstanding-action report are separate proposals. No live trial, parallel operation or replacement of the current paper records is authorised.
+
+## R127: the stage-wise calculation
+
+The plant has supplied its stage-wise rejection calculation. It answers decision 26 and nothing else.
+
+| Point | Rule now |
+|---|---|
+| Casting | GDC rejection = casting defects + warm-up. Consolidated CR = GDC rejection + Post Operations. Both over casting production |
+| Machining | Actual MR = rejection including setting − setting, over gross production − setting. Setting is deducted once. A historical net count is used as it stands |
+| CRAM | Found at machining + PT + FI, over the same production without setting. MR is not deducted |
+| Plant | Consolidated CR + actual MR + overall CRAM, over casting production. Percentages are never added |
+| Earlier workbooks | Keep their own basis, with setting inside CR, and are labelled so |
+
+The cavity sheet and the new DPR columns follow the plant's description. Their final form, the period or casting-date basis, and the placing of Post Operations, PT and FI stay open: decisions 14, 27, 31, 32 and 35 in [R127_TRACEABILITY.md](R127_TRACEABILITY.md).

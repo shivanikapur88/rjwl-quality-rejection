@@ -20,12 +20,12 @@ const path = require('node:path');
       await page.click('#reportDemo > summary');
       const panel=page.locator('#reportDemo .mgPanel');
       const sections=panel.locator('details:visible');
-      assert.equal(await sections.count(),18);
+      assert.equal(await sections.count(),20);
       const nav=panel.locator('.mgNav button');
       await nav.first().click();
-      assert.equal(await sections.count(),5);
+      assert.equal(await sections.count(),6);
       await nav.nth(1).click();
-      assert.equal(await sections.count(),12);
+      assert.equal(await sections.count(),14);
       await panel.locator('input[type=search]').fill(lang==='hi'?'परेटो':'pareto');
       assert.equal(await sections.count(),1);
       await sections.locator('summary').click();
@@ -44,12 +44,12 @@ const path = require('node:path');
         document.querySelectorAll('.mgPrint details[open]:not([hidden])').length,
         document.querySelectorAll('.mgPrint tr[hidden]').length]});
       await panel.locator(':scope > button').first().click();
-      assert.deepEqual(await page.evaluate(()=>window.audit),[18,0]);
+      assert.deepEqual(await page.evaluate(()=>window.audit),[20,0]);
       await panel.locator(':scope > button').last().click();
       assert.equal(await defect.evaluate(b=>document.activeElement===b),true);
       await nav.last().click();
       await nav.first().evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished));});
-      assert.equal(await sections.count(),18);
+      assert.equal(await sections.count(),20);
       await sections.evaluateAll(items=>items.forEach(n=>n.open=true));
       assert.doesNotMatch(await panel.innerText(),/NaN|Infinity|undefined/);
       for (const width of [360,800,1280]) {
@@ -62,7 +62,7 @@ const path = require('node:path');
         }
       }
       assert.deepEqual(errors,[]);
-      console.log('PASS',lang,'18 sections, combined views, search, drill-down, print, focus, reset and three widths');
+      console.log('PASS',lang,'20 sections, combined views, search, drill-down, print, focus, reset and three widths');
       await page.close();
     }
   } finally {await browser.close();}

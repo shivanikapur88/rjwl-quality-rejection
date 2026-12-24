@@ -9,7 +9,9 @@ namespace Quality.Core.Analysis;
 /// <item>Casting defects come from the GDC Stage sheet; the old summary sheet is reference only (plant answer, 30 Nov 2026).</item>
 /// <item>A denominator is used only at its recorded level; a missing denominator gives no rate (never 0%).</item>
 /// <item>CR = warm-up + casting defects + machine setting, with the exact-match rule for register days (setting added only when the
-///   register equals warm-up + casting defects; kept when it equals base + setting; otherwise unresolved, original shown).</item>
+///   register equals warm-up + casting defects; kept when it equals base + setting; otherwise unresolved, original shown).
+///   R127: that is the basis of the earlier workbooks. A dataset on the plant's stage-wise calculation (<see cref="AnalysisBundle.Confirmed"/>)
+///   has CR = warm-up + casting defects, Post Operations included, and setting never enters it.</item>
 /// <item>The period overall rate is (CR + MR + CRAM) ÷ GDC production summed over the period, never an average of daily rates.</item>
 /// <item>Difference = calculated − register.</item>
 /// </list>
@@ -26,7 +28,7 @@ public static class AnalysisCalculator
     private static bool Same(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public static AnalysisHeaderDto Header(StoredAnalysisDataset ds, DateOnly from, DateOnly to, IReadOnlyList<string> missing, IReadOnlyList<string> notes) =>
-        new(ds.Bundle.Source, ds.Revision, ds.Bundle.PeriodFrom, ds.Bundle.PeriodTo, ds.Bundle.DataThrough, ds.PublishedAtUtc, from, to, ds.Bundle.InventoryStatus, missing, notes);
+        new(ds.Bundle.Source, ds.Revision, ds.Bundle.PeriodFrom, ds.Bundle.PeriodTo, ds.Bundle.DataThrough, ds.PublishedAtUtc, from, to, ds.Bundle.InventoryStatus, missing, notes, ds.Bundle.Calculation);
 
     // =================================================================================================================
     // Model & Defect
@@ -177,7 +179,8 @@ public static class AnalysisCalculator
         if (!defects.Any(r => r.ConfirmedCause is not null)) missing.Add("Confirmed source or cause: not recorded. The stage is where a defect was FOUND.");
         var notes = new List<string> { "Live app entries record shop, machine, stage and phenomenon, not model: this screen reads the workbook dataset." };
         DateOnly? sFrom = b.StageDefects.Count == 0 ? null : b.StageDefects.Min(r => r.Date), sTo = b.StageDefects.Count == 0 ? null : b.StageDefects.Max(r => r.Date);
-        if (excludedWarm > 0 || excludedSetting > 0) notes.Add($"Warm-up ({N(excludedWarm)}) and machine setting ({N(excludedSetting)}) are casting losses, not defects: see Casting loss on Overview"
+        if (excludedWarm > 0 || excludedSetting > 0) notes.Add(b.IsConfirmed ? $"Rejection percentages here use days with recorded production. Warm-up ({N(excludedWarm)}) is shown apart and is part of the official CR. Setting is no rejection{(excludedSetting > 0 ? $" ({N(excludedSetting)} wheels)" : "")}."
+            : $"Warm-up ({N(excludedWarm)}) and machine setting ({N(excludedSetting)}) are casting losses, not defects: see Casting loss on Overview"
             + (sTo > b.DataThrough ? $" (stage sheets run to {D(sTo!.Value)}; the register, and so the Casting loss card, to {D(b.DataThrough)})." : "."));
         return new ModelDefectDto(Header(ds, from, to, missing, notes), mode, stage, model, total, excludedWarm, excludedSetting, rows, modelTotals, checks, models, LowVolumeThreshold, sFrom, sTo);
     }
@@ -497,7 +500,13 @@ public static class AnalysisCalculator
         var defects = SheetFigure(b, d, CastingDefectRows) ?? r.CastingDefects;   // GDC Stage first, its covered zero included
         var setting = r.MachineSetting ?? SheetFigure(b, d, SettingRows);
         int? cr; string rule;
-        if (warm is int w && defects is int df && setting is int st)
+        // R127: on the stage-wise calculation setting is a deduction from machining. It never adds to CR, and a day without it is complete.
+        if (b.IsConfirmed && warm is int cw && defects is int cd)
+        {
+            if (r.CrRegister is not int reg) { cr = cw + cd; rule = "NoRegister"; }
+            else { cr = reg; rule = reg == cw + cd ? "Matches" : "Unresolved"; }
+        }
+        else if (!b.IsConfirmed && warm is int w && defects is int df && setting is int st)
         {
             var b0 = w + df;
             if (r.CrRegister is not int reg) { cr = b0 + st; rule = "NoRegister"; }
@@ -563,27 +572,34 @@ public static class AnalysisCalculator
         var complete = reg.Where(r => RateDay(r) && res[r.Date].Complete).ToList();
         var rejects = complete.Sum(r => (long)res[r.Date].Rejects!.Value);
         var gdcComplete = complete.Sum(r => (long)r.GdcProduction!.Value);
+        // R127: a register month holds every booking, so a part without entries is no reject. A workbook's missing part stays unknown.
+        var every = reg.Select(r => res[r.Date]).Sum(f => (long)f.KnownRejects); var known = b.IsConfirmed ? !reg.Any(r => r.CastingCountWithoutNumber) : reg.All(r => res[r.Date].Complete);
         var missing = new List<string>();
         var noGdc = reg.Where(r => r.GdcProduction is null).Select(r => D(r.Date)).ToList();
         if (noGdc.Count > 0) missing.Add("GDC count missing: " + string.Join(", ", noGdc) + ".");
+        if (reg.Where(r => r.CastingCountWithoutNumber).Select(r => D(r.Date)).ToList() is { Count: > 0 } blank) missing.Add("A casting count has no number: " + string.Join(", ", blank) + ". The period has no plant rejection rate.");
         var zeros = reg.Where(UnconfirmedZero).Select(r => r.Date).ToList();
-        if (zeros.Count > 0) missing.Add("0 cast, not confirmed as no casting: " + string.Join(", ", zeros.Select(D)) + ". Left out of the rates.");
+        if (zeros.Count > 0) missing.Add("0 cast, not confirmed as no casting: " + string.Join(", ", zeros.Select(D)) + ". " + (b.IsConfirmed ? "No rate for these days." : "Left out of the rates."));
         var partsUnknown = days.Where(d => d.Rule == "RegisterTotal").Select(d => d.Date).ToList();
         if (partsUnknown.Count > 0) missing.Add("CR parts not recorded (register CR used): " + string.Join(", ", partsUnknown.Select(D)) + ".");
-        var notes = new List<string>
-        {
+        List<string> notes = b.IsConfirmed ? [
+            "CR = warm-up + casting defects, Post Operations included. Setting is not part of it.",
+            "Machining production is without setting. MR is without setting."] :
+        [
             "CR = warm-up + casting defects (GDC Stage) + machine setting. Setting counts once.",
             "Register CR = warm-up + defects: setting added. = all three: kept. Otherwise unresolved, shown as recorded.",
             "Machining production is used as uploaded; no second setting deduction.",
-        };
+        ];
         // The parts add up to CR except on unresolved register days: that difference is stated (days with every part known).
-        var adjustment = days.Where(d => d.Rule == "Unresolved").Sum(d => d.Cr!.Value - (d.WarmUp!.Value + d.CastingDefects!.Value + d.Setting!.Value));
+        var adjustment = days.Where(d => d.Rule == "Unresolved").Sum(d => d.Cr!.Value - (d.WarmUp!.Value + d.CastingDefects!.Value + (b.IsConfirmed ? 0 : d.Setting!.Value)));
         return new CastingLossDto(Header(ds, from, to, missing, notes), days.Sum(d => d.WarmUp ?? 0), days.Sum(d => d.CastingDefects ?? 0), days.Sum(d => d.Setting ?? 0), cr,
             days.Sum(d => d.CrRegister ?? 0), days.Where(d => d.Rule == "SettingAdded").Sum(d => d.Setting ?? 0), days.Count(d => d.Rule == "Unresolved"), gdc,
             gdcCr > 0 ? (double)crCounted / gdcCr : null, gdcComplete > 0 ? (double)rejects / gdcComplete : null, OverallTarget, WarmUpTarget, days.Count(d => d.OverWarmUpTarget), days,
             adjustment, crCounted, days.Where(d => d.GdcProduction is null).Select(d => d.Date).ToList(), rejects,
             gdcComplete, reg.Where(r => RateDay(r) && !res[r.Date].Complete).Select(r => r.Date).ToList(),
-            gdcCr, reg.Where(r => RateDay(r) && res[r.Date].Cr is null).Select(r => r.Date).ToList(), zeros, partsUnknown);
+            gdcCr, reg.Where(r => RateDay(r) && res[r.Date].Cr is null).Select(r => r.Date).ToList(), zeros, partsUnknown,
+            b.StageDefects.Where(x => x.Stage == AnalysisStages.PostOps && In(x.Date, from, to)).Sum(x => x.Quantity),
+            every, gdc, gdc > 0 && known ? (double)every / gdc : null, gdc > 0 && (b.IsConfirmed ? known : days.All(d => d.Cr is not null)) ? (double)cr / gdc : null);
     }
 
     // =================================================================================================================
@@ -635,15 +651,18 @@ public static class AnalysisCalculator
         var castDef = stage.Where(x => x.DefectClass == DefectClasses.CastingDefect).ToList();
         Row("castingdefects", "Casting defects", reg?.CastingDefects, Sheet(castDef, x => x.DefectClass == DefectClasses.CastingDefect), "Register: casting defects", "GDC Stage: defect columns", FromStage(castDef));
         var setRows = stage.Where(x => x.DefectClass == DefectClasses.MachineSetting).ToList();
+        if (!b.IsConfirmed || setRows.Count > 0 || reg?.MachineSetting > 0)   // R127: the stage-wise calculation has no setting in it, and the register sends none
         Row("setting", "Machine setting", reg?.MachineSetting, Sheet(setRows, x => x.DefectClass == DefectClasses.MachineSetting), "Register: machine setting", "Machining stage: setting column", FromStage(setRows));
         // Astra, PR #14: the calculated CR needs all three sheet figures (an unknown part is never read as 0).
         var wS = Sheet(warm, WarmUpRows); var dS = Sheet(castDef, CastingDefectRows); var sS = Sheet(setRows, SettingRows);
-        int? crCalc = wS is int w1 && dS is int d1 && sS is int s1 ? w1 + d1 + s1 : null;
+        int? crCalc = wS is int w1 && dS is int d1 ? b.IsConfirmed ? w1 + d1 : sS is int s1 ? w1 + d1 + s1 : null : null;
         var fig = reg is null ? null : Resolve(b, reg);
         string? crExplain = fig?.CrRule switch
         {
             "SettingAdded" => $"Register CR = warm-up + defects; the plant rule adds {fig.Setting:N0} setting (CR {fig.Cr:N0}).",
             "AlreadyIncluded" => "Register CR already includes setting; kept.",
+            "Unresolved" when b.IsConfirmed => $"Register CR {fig.CrRegister:N0} is not warm-up + defects ({fig.WarmUp + fig.CastingDefects:N0}): unresolved, kept as recorded.",
+            "NoRegister" when b.IsConfirmed => $"No register CR: {fig.Cr:N0} = warm-up {fig.WarmUp:N0} + defects {fig.CastingDefects:N0} is used.",
             "Unresolved" => $"Register CR {fig.CrRegister:N0} is neither warm-up + defects ({fig.WarmUp + fig.CastingDefects:N0}) nor that + setting ({fig.WarmUp + fig.CastingDefects + fig.Setting:N0}): unresolved, kept as recorded.",
             "RegisterTotal" => "CR parts not all recorded: register CR used as recorded.",
             "NoRegister" => $"No register CR: {fig.Cr:N0} = warm-up {fig.WarmUp:N0} + defects {fig.CastingDefects:N0} + setting {fig.Setting:N0} is used.",
@@ -651,7 +670,7 @@ public static class AnalysisCalculator
         };
         if (fig is not null && crExplain is not null && fig.CrRegister is not null && crCalc is not null && crCalc != fig.CrRegister && fig.CrRule is "SettingAdded" or "AlreadyIncluded")
             crExplain += $" Difference {crCalc - fig.CrRegister:+#,0;-#,0;0}.";
-        Row("cr", "CR (casting rejection)", reg?.CrRegister, crCalc, "Register: CR", "Warm-up + casting defects + setting (stage sheets)", FromStage(warm.Concat(castDef).Concat(setRows)), crExplain);
+        Row("cr", "CR (casting rejection)", reg?.CrRegister, crCalc, "Register: CR", b.IsConfirmed ? "Warm-up + casting defects (stage sheets)" : "Warm-up + casting defects + setting (stage sheets)", FromStage(b.IsConfirmed ? warm.Concat(castDef) : warm.Concat(castDef).Concat(setRows)), crExplain);
         var machRows = vols.Where(v => v.Basis == VolumeBases.MachiningProcessed).ToList();
         Row("machining", "Machining production", reg?.MachiningProduction, SumOrNull(machRows.Select(v => v.Quantity)), "Register: machining production (as uploaded)", "Model-wise production: machining pieces", FromVol(machRows));
         var mrRows = stage.Where(MrRows).ToList();

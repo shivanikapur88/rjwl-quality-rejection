@@ -1190,6 +1190,15 @@ public sealed class RegisterService
             return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
         var existing = await _store.GetAsync(r.SubmissionId);
         if (existing is not null) return await ReplayAsync(u, r, existing);
+        var answer = await SubmitNewAsync(u, r);
+        // R127: the same entry can arrive twice at one moment (an answer that was slow, then a second try). The copy that comes second
+        // met the rules against the first one, so a failed leak test was refused as a retest of its own wheel although it was stored.
+        return answer.Error is not null && await _store.GetAsync(r.SubmissionId) is { } stored ? await ReplayAsync(u, r, stored) : answer;
+    }
+
+    /// <summary>Every rule for an entry this register does not hold yet.</summary>
+    private async Task<ServiceResult<SubmitResult>> SubmitNewAsync(CurrentUser u, SubmitRequest r)
+    {
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
         if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
         var role = RoleOf(u);

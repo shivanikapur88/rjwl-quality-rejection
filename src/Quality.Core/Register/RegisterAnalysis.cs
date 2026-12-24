@@ -25,7 +25,7 @@ public static class RegisterAnalysis
         {
             Date = d.Date, GdcProduction = checked((int?)d.GdcProduction), WarmUp = d.WarmUp, CastingDefects = d.CastingDefects, MachineSetting = d.MachineSetting,
             CrRegister = d.Cr, MachiningProduction = checked((int?)d.MachiningProduction), MrRegister = d.Mr, CramMachining = d.CramMachining, CramPt = d.CramPt, CramFinal = d.CramFinal,
-            NoCastingConfirmed = d.GdcProduction == 0, Sheet = RegisterSheet,
+            NoCastingConfirmed = d.GdcProduction == 0, CastingCountWithoutNumber = m.CastingWithoutNumber.Contains(d.Date), Sheet = RegisterSheet,
         }).ToList();
         var defects = new List<StageDefectRow>(); var volumes = new List<VolumeRow>();
         foreach (var r in m.Rows)
@@ -57,7 +57,7 @@ public static class RegisterAnalysis
         var rework = m.Rework.Where(x => x.Operations > 0).Select(x => new ReworkRow { Date = x.Date, Model = null, Cause = x.Key, Operations = x.Operations, Sheet = Rework }).ToList();
         return new AnalysisBundle
         {
-            Source = source, PeriodFrom = m.First, PeriodTo = m.Last, DataThrough = m.Days.Count == 0 ? m.First : m.Days.Max(d => d.Date),
+            Source = source, Calculation = AnalysisBundle.Confirmed, PeriodFrom = m.First, PeriodTo = m.Last, DataThrough = m.Days.Count == 0 ? m.First : m.Days.Max(d => d.Date),
             ShopCodes = shopCodes, Register = register, StageDefects = defects, Volumes = volumes, Rework = rework,
         };
     }

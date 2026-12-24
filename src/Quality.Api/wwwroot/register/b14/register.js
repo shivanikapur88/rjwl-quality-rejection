@@ -5051,6 +5051,11 @@
 
   async function go(view) {
     S.view = view; S.view0 = view;
+    if (view === 'management' && S.q) {   // R127: the dashboard's link names the month and the section
+      const p = new URLSearchParams(location.hash.slice(1));
+      if (p.get('view') === view && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.get('month') || '')) S.q.sheetMonth = p.get('month');
+      S.q.openSection = p.get('view') === view && p.get('section') === 'cavity' ? 'Die-wise rejection' : null;
+    }
     if (location.hash !== '#view=' + view) { try { history.replaceState(null, '', '#view=' + view); } catch { } }
     const app = $('app');
     const body = el('div');
@@ -8537,15 +8542,23 @@
   }
   const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
     'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
-    'Basis pending','Includes zero','Zero production','No count on some days']);
+    'Basis pending','Includes zero','Zero production','No count on some days','Rejects above casting']);
   function managementPanel(report) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
     const ist = utc => {
       const parsed = timeOf(String(utc).replace(' ', 'T'));
       return parsed ? new Date(parsed.ms + 330 * 60000).toISOString().slice(0,16).replace('T',' ') + ' IST' : utc;
     };
-    const print = el('button', { type: 'button', class: 'btn', text: 'Print or save PDF', onclick: () => {
+    const later = [];
+    // R127: the summary for the Plant Head. Booking lists stay in the complete print and in Excel, and the page says so.
+    const SUMMARY = ['Executive summary', 'Stage-wise calculation', 'Die-wise rejection', 'Stage performance', 'Defect Pareto', 'Plant Head review', 'Period trends', 'Open review'];
+    const printed = short => {
+      if (!short) later.splice(0).forEach(b => { if (b.isConnected) b.click(); });
       const clone = panel.cloneNode(true);
+      if (short) {
+        clone.querySelectorAll('details').forEach(n => { if (!SUMMARY.includes(n.dataset.section)) n.remove(); });
+        clone.querySelectorAll('[data-list]').forEach(n => n.replaceWith(el('p', { text: T('{0} rows. See the Excel report.', n.dataset.list) })));
+      }
       clone.querySelectorAll('[hidden]').forEach(n=>n.hidden=false);
       clone.querySelectorAll('.mgDrill').forEach(n=>n.replaceWith(raw(n.textContent)));
       clone.querySelectorAll('.mgNav,.mgCompare').forEach(n=>n.remove());
@@ -8553,20 +8566,32 @@
       clone.classList.add('mgPrint');
       document.body.append(clone);
       try { window.print(); } finally { clone.remove(); }
-    } });
-    panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Machining management report' }),
-      el('p', { class: 'mgMeta' }, raw([report.month, report.shift, ist(report.generatedUtc)].join(' · ')))));
+    };
+    const print = el('button', { type: 'button', class: 'btn', text: 'Print or save PDF', onclick: () => printed(false) });
+    const printShort = report.confirmedRules === true && el('button', { type: 'button', class: 'btn', text: 'Print summary', onclick: () => printed(true) });
+    panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Rejection management report' }),
+      el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · ')))));
     const total = report.tables[0].rows[0];
     const formatted = (c, v) => v == null ? '—' : c.endsWith('%') && Number.isFinite(v) ? v.toFixed(2) + '%' : String(v);
+    // R127: the official plant figures first, each from its own row of the stage-wise calculation
+    const stageWise = report.tables.find(t => t.name === 'Stage-wise calculation');
+    if (stageWise?.rows.length) {
+      const at = name => stageWise.rows.find(r => r[1] === name) || [];
+      const tiles = [['Casting production', at('Casting production')[2], at('Casting production')[6]],
+        ...['Consolidated CR', 'Actual MR', 'Overall CRAM', 'Plant rejection'].map(n => [n + ' %', at(n)[4], at(n)[6]])];
+      panel.append(el('div', { class: 'mgStats mgPlant', role: 'group', 'aria-label': tr('Official plant figures') }, tiles.map(([name, value, state]) =>
+        el('div', {}, el('span', { text: name }), el('strong', {}, raw(formatted(name, value))), state && state !== 'Recorded' ? el('small', { class: 'mgWarning', text: state }) : null))));
+      panel.append(el('h3', { text: 'Machine Shop' }));
+    }
     if (total) panel.append(el('div', { class: 'mgStats' }, report.tables[0].columns.slice(1).map((c,i) =>
       el('div', {}, el('span', { text: c }), el('strong', {}, raw(formatted(c,total[i+1])))))));
     else panel.append(el('p', { class: 'note', text: 'No approved production or MR figures in this selection.' }));
     panel.append(el('p', { text: report.confirmedRules === true ? 'New machining counts include setting. Setting is deducted once.' : 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
-      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print);
+      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print, printShort || null);
     // These controls navigate an approved snapshot. Do not recompute rates from a filtered subset.
     const views = [
-      ['Plant Head', 'Executive summary', 'Plant Head review', 'Period trends', 'Month-end adjustments', 'DPR reconciliation'],
-      ['Quality review', 'Stage performance', 'Top five MR defects', 'Defect Pareto', 'Machine defect heatmap',
+      ['Plant Head', 'Executive summary', 'Stage-wise calculation', 'Plant Head review', 'Period trends', 'Month-end adjustments', 'DPR reconciliation'],
+      ['Quality review', 'Stage-wise calculation', 'Die-wise rejection', 'Stage performance', 'Top five MR defects', 'Defect Pareto', 'Machine defect heatmap',
         'Machine and cavity', 'Customer and model', 'Recurring MR defects'],
       ['Shift review', 'Shift comparison', 'Daily reconciliation', 'Open review', 'HOLD and ageing', 'Recorded rework decisions']
     ];
@@ -8669,6 +8694,8 @@
     }
     back.onclick=()=>restore();
     const notes = {
+      'Stage-wise calculation':'Official figures for the selected shifts, open days included. Casting rates use casting production. Machining and CRAM rates use production without setting. Percentages are never added.',
+      'Die-wise rejection':'Casting-related rejection by model and cavity, over casting production. Machining MR is not included. Post Operations, PT and FI placement and the period basis await plant confirmation.',
       'Period trends':'Rates use recorded production days. Check coverage before comparing periods. The April year start is provisional.',
       'Stage performance':'Compare stages separately. Only casting has production by cavity. MC shows MR only.',
       'Machine defect heatmap':'Darker cells show more MR rejects. Rates use production on that machine.',
@@ -8682,10 +8709,10 @@
       'Open review': 'These bookings are outside the approved totals.',
       'Daily reconciliation': 'The calendar shows every day. A dash means no figure is available. Check missing counts by day, shift and model.'
     };
-    const order = ['Executive summary','Stage performance','Defect Pareto','Machine defect heatmap'];
+    const order = ['Executive summary','Stage-wise calculation','Die-wise rejection','Stage performance','Defect Pareto','Machine defect heatmap'];
     const priority = t=>order.includes(t.name)?order.indexOf(t.name):order.length;
     for (const t of [...report.tables].sort((a,b)=>priority(a)-priority(b))) {
-      const detail = el('details', { open: t.name==='Executive summary' },
+      const detail = el('details', { open: t.name==='Executive summary', 'data-section': t.name },
         el('summary', { text: t.name }));
       if (report.confirmedRules && t.name==='Open review') detail.append(el('p',{text:'Machine Shop queue. Pending counts by station cover all stages. Received after shift close covers every shop. Adjustments are a subset.'}));
       if (notes[t.name]) detail.append(el('p', { text: notes[t.name] }));
@@ -8693,15 +8720,18 @@
         const matrix=t.name==='MR wheels by machine';
         if (extra) detail.append(el('h3',{text:t.name,'data-matrix':matrix}));
         if (!t.rows.length) { detail.append(el('p', { text: 'No matching entries.' })); return; }
+        // words read from the left, figures line up on the right
+        const words = t.columns.map((c, i) => t.rows.some(r => typeof r[i] === 'string' && !/^[+\-−]?[\d.,]+%?$/.test(r[i])));
         const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': tr(t.name) },
-          el('thead', {}, el('tr', {}, t.columns.map(c => (t.name === 'MR by defect and model' && c !== 'Defect') || (matrix && c !== 'Machine') ? el('th',{},raw(c)) : el('th', { text: c })))));
+          el('thead', {}, el('tr', {}, t.columns.map((c, i) => (t.name === 'MR by defect and model' && c !== 'Defect') || (matrix && c !== 'Machine') ? el('th',{},raw(c)) : el('th', { class: words[i] ? 'mgText' : null, text: c })))));
         const rows = el('tbody');
+        const long = extra && t.rows.length > 300;   // R127: thousands of booking rows are drawn only when asked for, and always for printing
         const peak = matrix ? t.rows.reduce((a,r)=>Math.max(a,...r.slice(1)),1) : 1;
-        for (const row of t.rows) {
+        const draw = () => { for (const row of t.rows) {
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up'].includes(label) ||
+            const cell = el('td', { class: words[i] ? /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value) ? 'mgText mgId' : 'mgText' : null }, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
               label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
@@ -8710,16 +8740,21 @@
               cell.replaceChildren(button);
             }
             if (['Check','State','Coverage','Status','Basis','Link','Comparison','Source','Follow-up'].includes(label) &&
-                value.split(' · ').some(part => managementWarnings.has(part))) cell.className='mgWarning';
+                value.split(' · ').some(part => managementWarnings.has(part))) cell.classList.add('mgWarning');
             if (typeof v==='number' && ((['Defect Pareto','Top five MR defects'].includes(t.name) && (i===2 || i===3)) ||
                 (['Period trends','Daily movement'].includes(t.name) && label.endsWith('%'))))
               cell.append(el('meter', { min: 0, max: 100, value: v, 'aria-hidden': 'true' }));
             return cell;
           });
           rows.append(el('tr', { 'data-machine':t.name==='MR detail'?row[2]:t.name==='Machine defect heatmap'?row[0]:null,'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
-        }
+        } };
+        if (long && !['MR detail'].includes(t.name)) {
+          const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(t.rows.length)) });
+          open.onclick = () => { draw(); open.remove(); };
+          detail.append(open); later.push(open);
+        } else draw();
         table.append(rows);
-        detail.append(el('div', { class: 'mgScroll', 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
+        detail.append(el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
       }
       renderTable(t, false);
       for (const extra of t.breakdown || []) renderTable(extra, true);
@@ -8764,7 +8799,10 @@
         });
         body.append(el('section',{class:'card'},check,checks));
       }
-      const sid = nid('mrShift'), feedback = el('p', { role: 'status' });
+      const sid = nid('mrShift'), did = nid('mrDay'), feedback = el('p', { role: 'status' });
+      // R127: one production day for the daily report. The machining review download stays monthly.
+      const lastDay = new Date(Date.UTC(+q.sheetMonth.slice(0, 4), +q.sheetMonth.slice(5, 7), 0)).getUTCDate();
+      const dayBox = el('input', { id: did, type: 'date', min: q.sheetMonth + '-01', max: q.sheetMonth + '-' + lastDay });
       const select = el('select', { id: sid }, ['S1+S2', 'S1', 'S2'].map(value => el('option', { value, text: value })));
       const save = el('button', { type: 'button', class: 'btn', text: 'Download machining review', onclick: async () => {
         const month = q.sheetMonth, shift = select.value;
@@ -8779,17 +8817,17 @@
       body.append(el('section', { class: 'card' },
         el('h2', { text: 'Machine Shop MR review' }),
         el('p', { class: 'note', text: confirmedRules() ? 'New machining counts include setting. Setting is deducted once.' : 'Approved entries only. Compare gross and net production before choosing a rate. The DPR is unchanged.' }),
-        el('label', { for: sid, text: 'Reported shifts' }), select, save, feedback));
+        el('label', { for: sid, text: 'Reported shifts' }), select, el('label', { for: did, text: 'Day (blank for the whole month)' }), dayBox, save, feedback));
       const result = el('div');
       const show = el('button', { type:'button', class:'btn', text:'Management report', onclick: async () => {
-        const month = q.sheetMonth, shift = select.value;
-        const path = '/api/register/reports/management?month=' + month + '&shift=' + encodeURIComponent(shift);
-        show.disabled = select.disabled = save.disabled = true;
+        const month = q.sheetMonth, shift = select.value, one = dayBox.value;
+        const path = '/api/register/reports/management?month=' + month + '&shift=' + encodeURIComponent(shift) + (one ? '&day=' + encodeURIComponent(one) : '');
+        show.disabled = select.disabled = dayBox.disabled = save.disabled = true;
         result.replaceChildren();
         feedback.textContent = tr('Loading…');
         try {
           const data = await sessionCall(path);
-          if (!result.isConnected || select.value !== shift || q.sheetMonth !== month) return;
+          if (!result.isConnected || select.value !== shift || dayBox.value !== one || q.sheetMonth !== month) return;
           const panel = managementPanel(data);
           const excel = el('button', { type:'button', class:'btn', text:'Download latest Excel report', onclick: async () => {
             excel.disabled = true;
@@ -8800,11 +8838,12 @@
           panel.querySelector('button').after(excel);
           result.append(panel);
           feedback.textContent = '';
-          panel.focus();
+          const wanted = managementOnly && q.openSection && panel.querySelector(`[data-section="${q.openSection}"]`);
+          if (wanted) { wanted.open = true; wanted.firstChild.focus(); wanted.scrollIntoView(); q.openSection = null; } else panel.focus();
         } catch (e) { if (!e.stale) feedback.textContent = e.message; }
-        finally { show.disabled = select.disabled = save.disabled = false; }
+        finally { show.disabled = select.disabled = dayBox.disabled = save.disabled = false; }
       } });
-      select.addEventListener('change', () => { result.replaceChildren(); feedback.textContent = ''; });
+      for (const box of [select, dayBox]) box.addEventListener('change', () => { result.replaceChildren(); feedback.textContent = ''; });
       const actions = el('div',{class:'mgActions'});
       save.before(actions);
       actions.append(save,show);
@@ -8856,6 +8895,19 @@
       body.append(el('section', { class: 'card' }, el('h2', { text: 'For the morning dashboard' }),
         el('p', { class: 'muted', text: "The register month in the DPR layout. Upload it with the dashboard's \"Upload sheets\"; days whose shifts are still open are left blank and named in the file." }),
         el('div', { class: 'row' }, btn), out));
+      const said = el('div', { role: 'status' });
+      const next = el('button', { type: 'button', class: 'btn', text: 'Download in the new layout', onclick: async () => {
+        next.disabled = true;
+        try {
+          const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}&layout=stage-wise-1`, `Register_DPR_${q.sheetMonth}_new_layout.xlsx`);
+          said.replaceChildren(el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }));
+        } catch (e) { if (!e.stale) said.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
+        finally { next.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'New plant layout' }),
+        el('p', { class: 'muted', text: 'First day on row 46, with overall CRAM, overall plant rejection and setting wheels in their own columns. The blank layout still needs plant approval.' }),
+        el('p', { class: 'note warn', text: 'Do not upload this file to the morning dashboard. The dashboard reads only the earlier layout.' }),
+        el('div', { class: 'row' }, next), said));
     }
     const runs = el('section', { class: 'card' }, el('h2', { text: 'Earlier reconciliations' }));
     body.append(runs);
