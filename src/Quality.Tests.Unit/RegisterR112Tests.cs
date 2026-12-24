@@ -55,11 +55,12 @@ public class RegisterR112Tests
         Assert.Equal(196L,row[2]);
         Assert.Equal(4L,row[3]);   // Sonnet review L7: the setting deducted is shown
         Assert.Equal(1.02m,row[4]);
-        Assert.Equal("Period comparison",row[5]);
+        // R126: the day they were found on has no count. The figures are the same; the state says so (Astra R125 L1).
+        Assert.Equal("No count on some days",row[5]);
         foreach (var dimension in new[]{"Model","Customer"})
         {
             var line = Counts(report,stage).Single(r=>(string)r[0]==dimension);
-            Assert.Equal(new object?[]{dimension,dimension=="Model"?"SYN-A":"SYN-C1",2L,196L,1.02m,"MC actual excluding setting","Period comparison"},line);
+            Assert.Equal(new object?[]{dimension,dimension=="Model"?"SYN-A":"SYN-C1",2L,196L,1.02m,"MC actual excluding setting","No count on some days"},line);
         }
         // Machine links between stages are still not approved.
         Assert.All(Counts(report,stage).Where(r=>(string)r[0]=="Machine"),r=>Assert.Equal("Mapping pending",r[^1]));

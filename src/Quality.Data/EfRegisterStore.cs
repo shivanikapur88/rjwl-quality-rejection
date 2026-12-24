@@ -130,6 +130,15 @@ public sealed class EfRegisterStore : IRegisterStore
         finally { _db.ChangeTracker.Clear(); }
     }
 
+    public async Task<T> InChainAsync<T>(string chain, Func<Task<T>> work)
+    {
+        if (_db.Database.CurrentTransaction is not null) { await HoldKeyAsync(chain); return await work(); }
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        try { await HoldKeyAsync(chain); var r = await work(); await tx.CommitAsync(); return r; }
+        catch { await tx.RollbackAsync(); throw; }
+        finally { _db.ChangeTracker.Clear(); }
+    }
+
     public async Task<long> AddReconciliationAsync(ReconciliationRun run)
     {
         var row = new ReconciliationRow { Month = run.Month, RunBy = run.RunBy, RunAt = run.RunAt, FileName = run.FileName, FileSha256 = run.FileSha256, Source = run.Source,

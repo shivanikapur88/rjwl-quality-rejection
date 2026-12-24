@@ -1,5 +1,7 @@
 # R125 requirements traceability
 
+The current matrix is [R126_TRACEABILITY.md](R126_TRACEABILITY.md).
+
 Rules only. Every model, machine, person and figure in the repository is synthetic. The plant's workbooks, replies and master values stay outside Git; a private copy of this matrix carries the master-data comparison.
 
 **Status**

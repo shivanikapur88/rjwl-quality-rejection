@@ -81,7 +81,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         "Casting production" => Stages.Gdc,
         "Downstream link review" or "Downstream source exceptions" => "PO • PT • FI",
         "Cavity source exceptions" => "MC • PO • PT • FI",
-        "Rate comparison" or "Rejects outside the analysis rate" => "All stages",
+        "Rate comparison" or "Rejects outside the analysis rate" or "Rejects on days without a count" => "All stages",
         "Later positive output in selection" or "Output exceptions" => "GDC • MC",
         _ => name.Contains(" | ") ? name[..name.IndexOf(" | ",StringComparison.Ordinal)] : "Machine Shop"
     };
@@ -135,7 +135,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (heading is "Coverage" or "Check" or "State" or "Comparison" or "Basis" or "Link" or "Status" or "Source" &&
                 value is string label && label.Split(" · ").Any(s=>s is "Conflicting counts" or "Review" or "Review required"
                     or "Missing production" or "Rejects at zero" or "Check deductions" or "Mixed basis" or "Basis pending"
-                    or "Mapping pending" or "Incomplete" or "Above target" or "Review age" or "Includes zero" or "Zero production"))
+                    or "Mapping pending" or "Incomplete" or "Above target" or "Review age" or "Includes zero" or "Zero production" or MissingDay))
                 sheet.WarningCells.Add((row,col));
         }
         if (table.Rows.Count > 0)

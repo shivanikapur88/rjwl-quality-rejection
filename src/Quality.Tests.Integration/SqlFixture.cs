@@ -28,7 +28,7 @@ public sealed class SqlFixture : IAsyncLifetime
     public string MasterCs => Db("Master");
     public string GdcCs => Db("Gdc");
     public string CncCs => Db("Cnc");
-    public bool Rcsi { get; } = !string.Equals(Environment.GetEnvironmentVariable("QR_TEST_RCSI"), "OFF", StringComparison.OrdinalIgnoreCase);
+    public bool Rcsi { get; init; } = !string.Equals(Environment.GetEnvironmentVariable("QR_TEST_RCSI"), "OFF", StringComparison.OrdinalIgnoreCase);
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public static string DbDir => Path.Combine(AppContext.BaseDirectory, "db");
 

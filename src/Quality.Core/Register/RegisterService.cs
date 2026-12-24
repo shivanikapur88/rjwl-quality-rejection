@@ -165,6 +165,11 @@ public interface IRegisterStore
     Task<IReadOnlyList<StationMapChange>> SetStationMachinesAsync(string stationCode, IReadOnlyCollection<int> machineIds, int changedBy, DateTime at, DateTime? effectiveFrom = null, bool dryRun = false);
     /// <summary>Runs <paramref name="work"/> in one transaction: every store call inside joins it; nothing is kept if it throws.</summary>
     Task<T> InTransactionAsync<T>(Func<Task<T>> work);
+    /// <summary>R126 (Astra R125 M1): one decision on a booking and its changes: a transaction that takes the chain's lock first. Unlike
+    /// <see cref="InTransactionAsync"/> it does not keep the rows it reads locked, so a maker's save of another booking never waits for it.
+    /// What the decision relies on is protected by name: the chain's lock (what is in force, HOLD closing, results), the wheel's lock (no
+    /// retest) and the write itself, which changes the entry only at the status and version that were checked.</summary>
+    Task<T> InChainAsync<T>(string chain, Func<Task<T>> work) => InTransactionAsync(async () => { await HoldKeyAsync(chain); return await work(); });
     /// <summary>B3: a reconciliation of the register with the plant's DPR workbook, kept for the month (append only).</summary>
     Task<long> AddReconciliationAsync(ReconciliationRun run);
     Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit);
@@ -1800,15 +1805,16 @@ public sealed class RegisterService
         if (IsLeakAmendment(s) && r.Decision == Decisions.Approve)
         {
             var leakRoot = await RootOfAsync(s);
-            return await _store.InTransactionAsync(async () =>
+            // R65 (Astra R64 leak race): the chain's lock first (shared with corrections of its amendments), then the wheel's.
+            return await _store.InChainAsync(ChainKey(leakRoot.SubmissionId), async () =>
             {
-                // R65 (Astra R64 leak race): the chain's lock first (shared with corrections of its amendments), then the wheel's.
-                // R125: before anything is read, as in the branches below. This transaction keeps what it reads locked, so reading first
-                // and waiting for the chain afterwards could stop the correction that holds it, and the approval ended as "shift_busy".
-                await _store.HoldKeyAsync(ChainKey(leakRoot.SubmissionId));
                 var (e2, d2, st2) = await CheckDecisionAsync(u, s, r, Now, note1);
                 if (e2 is not null) return ServiceResult<SubmissionView>.Fail(e2);
                 if (await AmendmentLeakAsync(s, locked: true) is { } leakNow) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leakNow);
+                // R126: checked and stamped again after the wait for the wheel, as a save is (R62): the month can become final meanwhile
+                (e2, d2, st2) = await CheckDecisionAsync(u, s, r, Now, note1);
+                if (e2 is not null) return ServiceResult<SubmissionView>.Fail(e2);
+                if (_hook?.BeforeDecisionWrite is { } waiting) await waiting();
                 if (!await _store.TryDecideAsync(id, s.Status, s.CurrentVersion, d2!, st2!))
                 {
                     var now2 = (await _store.GetAsync(id))!;
@@ -1825,7 +1831,7 @@ public sealed class RegisterService
             var root = await RootOfAsync(s);
             // R75 (Astra R74 H1): a welding amendment is checked again under the chain's lock against the booking in force NOW, so two
             // pending amendments of a three-weld booking (to 1, then back to 3) cannot both be approved
-            return await _store.InTransactionAsync(async () => { await _store.HoldKeyAsync(ChainKey(root.SubmissionId)); return await DecideNowAsync(async () =>
+            return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () =>
             {
                 var cur = await _store.GetAsync(id) ?? s;
                 var inForceNow = await WeldBaseAsync(cur, cur.SubmissionId);
@@ -1838,7 +1844,7 @@ public sealed class RegisterService
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 string n = (cur.Current.Operations ?? 0).ToString(inv), m = (inForceNow?.Operations ?? 0).ToString(inv);
                 return new ServiceError(ErrorKind.Conflict, "approval_weld_count", WeldRules.AtApproval(n, m), [n, m]);
-            }); });
+            }));
         }
         // R84 (Astra R83 follow-up M1): approving a rejection amendment makes its booking the one in force. Its booking rules (one
         // wheel per punch, the cavity HOLD rule, the Machine Shop casting date, the casting checks) are checked again under the chain's
@@ -1848,8 +1854,8 @@ public sealed class RegisterService
         if (s.Kind == RegisterKinds.Rejection && s.AmendsSubmissionId is not null && r.Decision == Decisions.Approve)
         {
             var root = await RootOfAsync(s);
-            return await _store.InTransactionAsync(async () => { await _store.HoldKeyAsync(ChainKey(root.SubmissionId)); return await DecideNowAsync(async () =>
-                await AmendmentRulesNowAsync(await _store.GetAsync(id) ?? s)); });
+            return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () =>
+                await AmendmentRulesNowAsync(await _store.GetAsync(id) ?? s)));
         }
         // R65 (Astra R64 H1): approving a production amendment makes its count the one in force. It is checked again, under the same
         // shop-shift lock new counts are booked under, against the production recorded for that machine and shift since the amendment
@@ -1869,6 +1875,7 @@ public sealed class RegisterService
             var (err, d, newStatus) = await CheckDecisionAsync(u, s, r, Now, note1);
             if (err is not null) return ServiceResult<SubmissionView>.Fail(err);
             if (recheck is not null && await recheck() is { } refused) return ServiceResult<SubmissionView>.Fail(refused);
+            if (_hook?.BeforeDecisionWrite is { } waiting) await waiting();
             if (!await _store.TryDecideAsync(id, s.Status, s.CurrentVersion, d!, newStatus!))
             {
                 var now = (await _store.GetAsync(id))!;
@@ -2010,9 +2017,8 @@ public sealed class RegisterService
         // result already recorded for this version answers the request: a replay only when it is the same signer, the same result
         // AND the same booking (the binding is stored with the result, db/25); then the amendment in force must be the one shown,
         // and its author never records its result
-        var bound = await _store.InTransactionAsync(async () =>
+        var bound = await _store.InChainAsync(ChainKey(s.SubmissionId), async () =>
         {
-            await _store.HoldKeyAsync(ChainKey(s.SubmissionId));
             var now = await _store.GetAsync(s.SubmissionId) ?? s;
             var eff = await EffectiveOfAsync(now);
             // R71 (Astra R70 M1): the result of the version pressed, read again under the lock whatever the version now (a correction
@@ -2023,6 +2029,7 @@ public sealed class RegisterService
                 return (Result: BookingChanged(eff), Eff: eff);
             if (eff?.Authors is { } authors && authors.Contains(u.Id))
                 return (Result: Fail<SubmissionView>(ErrorKind.Forbidden, "outcome_amender", "You made the amendment in force for this rework booking, so another eligible Section Incharge records its result. Nothing was recorded."), Eff: eff);
+            if (_hook?.BeforeDecisionWrite is { } waiting) await waiting();
             var write = await _store.TryAddOutcomeAsync(s.SubmissionId, s.CurrentVersion, d);
             return (Result: write == OutcomeWrite.Added ? null : await NotAddedAsync(write), Eff: eff);
         });
