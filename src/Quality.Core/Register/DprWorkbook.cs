@@ -93,7 +93,7 @@ public static class DprWorkbook
     {
         var notes = new List<string>(m.Notes); var problems = new List<string>();
         var stageWise = profile?.IsStageWise == true;
-        var trends = stageWise ? DprProfile.Trends(m, source, problems) : EarlierTrends(m, source);
+        var trends = stageWise ? DprProfile.Trends(m, source, problems, notes) : EarlierTrends(m, source);
         if (!stageWise && m.LeftOut.Values.Sum() is int lo && lo > 0)
             notes.Add($"{lo} rejects are booked but left out of the rejection rate (a machine-shift with no production count), as on the morning screen; they are in Rej. Trends column {Xlsx.ColName(DprLayout.TLeftOut)}, not in CR, MR or the stage sheets.");
         var sheets = new List<Xlsx.SheetBuilder> { trends };
@@ -416,7 +416,10 @@ public static class DprWorkbook
                     if (tr[r, c] is null || tr[r, c] is string sb && string.IsNullOrWhiteSpace(sb)) continue;
                     var tot = Production(tr[r, c], DprSheets.Trends, r, c, null);
                     var sum = stageWise && c == DprProfile.PlantTotal ? plantTotals.Values.Sum() : days.Sum(d => (stageWise && c == DprProfile.SettingWheels ? d.SettingUsage : TrendsValue(d, c)) ?? 0);
-                    if (tot is long t && t != sum)
+                    // R127: setting is deducted from the month also on a day without a sufficient count, which has no production of its own to add
+                    if (stageWise && c == DprLayout.TMc && tot is long whole && whole != sum && days.Where(DprProfile.Uncovered).ToList() is { Count: > 0 } open)
+                        notes.Add($"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}: the total is {whole}, the days add up to {sum}. Setting wheels without a sufficient count on {string.Join(", ", open.Select(d => d.Date.ToString("d MMM", CultureInfo.InvariantCulture)))}.");
+                    else if (tot is long t && t != sum)
                         Control(DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"the \"{Trunc(label, 30)}\" row is not the sum of the days", t.ToString(CultureInfo.InvariantCulture), sum.ToString(CultureInfo.InvariantCulture));
                 }
                 UncountedFigures(r, null, $"a figure on the \"{Trunc(label, 30)}\" row");

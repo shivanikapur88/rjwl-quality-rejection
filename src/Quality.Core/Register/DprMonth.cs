@@ -90,6 +90,10 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
     /// <summary>B4 (Astra H4): rejects booked but left out of the rejection rate on each day (warm-up, casting and MR of a
     /// machine-shift whose production count is missing), the morning screen's rule. 0 or absent: nothing left out.</summary>
     public IReadOnlyDictionary<DateOnly, int> LeftOut { get; init; } = new Dictionary<DateOnly, int>();
+    /// <summary>R127, the register side: the month's casting and machining production on the plant's calculation (<see cref="PlantRates"/>). It can differ
+    /// from the sum of the days: a day without a sufficient count has no net production, but its setting wheels are still deducted from the month. Null
+    /// when the month has no usable count. Not set for a month read from a workbook.</summary>
+    public (long? Casting, long? Machining)? Official { get; init; }
     /// <summary>The register side: which basis the figures are on (<see cref="RegisterDpr.RateBasis"/> or <see cref="RegisterDpr.BookedBasis"/>).</summary>
     public string Basis { get; init; } = "";
     /// <summary>R127, read from a workbook: the layout it was recognised as (<see cref="DprProfile"/>).</summary>
@@ -205,7 +209,9 @@ public static class RegisterDpr
         var states = new Dictionary<DateOnly, string>();
         for (var d = first; d <= last; d = d.AddDays(1))
             states[d] = days.Any(x => x.Date == d) ? DprDayState.Complete : omitted?.ContainsKey(d) == true ? DprDayState.Open : DprDayState.NoEntries;
-        return new DprMonth(month, days, rows, rework, notes) { DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
+        var exported = inMonth.Where(f => included.Contains(f.ProductionDate)).ToList();
+        var whole = PlantRates.Of(exported, f => castingShops.Contains(f.ShopId) ? Stages.Gdc : machiningShops.Contains(f.ShopId) ? Stages.Machining : null);
+        return new DprMonth(month, days, rows, rework, notes) { Official = (whole.Casting, whole.Machining), DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
     }
 }
 

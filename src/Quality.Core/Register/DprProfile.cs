@@ -25,11 +25,11 @@ public sealed record DprProfile(string Version, int FirstRow)
     {
         [DprLayout.TGdc] = (Rx(@"(?:gdc|casting)\s+(?:production|prod\.?)" + Qty), "casting production"),
         [DprLayout.TCr] = (Rx(@"(?:consolidated\s+|total\s+)?(?:cr|casting\s+" + Rej + ")" + Qty), "consolidated CR"),
-        [DprLayout.TMc] = (Rx(@"(?:m/?c|machining|machine\s+shop)\s+(?:production|prod\.?)(?:\s*\(?\s*(?:net\s+of|excl(?:\.|uding)?|without)\s+setting\s*\)?)?" + Qty), "machining production excluding setting"),
+        [DprLayout.TMc] = (Rx(@"(?:actual\s+)?(?:m/?c|machining|machine\s+shop)\s+(?:production|prod\.?)(?:\s*\(?\s*(?:net\s+of|excl(?:\.|uding)?|without)\s+setting(?:\s+wheels?)?\s*\)?)?" + Qty), "machining production excluding setting"),
         [DprLayout.TMr] = (Rx(@"(?:actual\s+)?(?:mr|machining\s+" + Rej + ")" + Qty), "actual MR"),
         [DprLayout.TCram] = (Rx(@"(?:consolidated\s+|overall\s+|total\s+)?cram(?:\s+" + Rej + ")?" + Qty), "consolidated CRAM"),
         [DprLayout.TWarm] = (Rx(@"warm[-\s]?up(?:\s+(?:shots?|" + Rej + "))?" + Qty), "warm-up rejection"),
-        [SettingWheels] = (Rx(@"(?:machine\s+)?setting(?:\s+wheels?)?" + Qty), "setting wheels"),
+        [SettingWheels] = (Rx(@"(?:actual\s+)?(?:machine\s+)?setting(?:\s+wheels?)?" + Qty), "setting wheels"),
         [PlantTotal] = (Rx(@"(?:total|overall)\s+(?:plant\s+)?" + Rej + Qty), "total plant rejection"),
     };
     /// <summary>The other columns of the new layout: calculated, a target, or not recorded by the register.</summary>
@@ -104,7 +104,7 @@ public sealed record DprProfile(string Version, int FirstRow)
     private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>"Rej. Trends" in the new layout. Rates are formulas on true fractions; a rate without production stays blank.</summary>
-    internal static Xlsx.SheetBuilder Trends(DprMonth m, string source, List<string> problems)
+    internal static Xlsx.SheetBuilder Trends(DprMonth m, string source, List<string> problems, List<string> notes)
     {
         var s = new Xlsx.SheetBuilder(DprSheets.Trends) { HeadRow = StageWise.FirstRow - 1 };
         s.Set(0, 0, "Rejection trends: exported from the shop-floor register").Set(1, 0, source).Set(2, 0, Marker + StageWise.Version);
@@ -136,13 +136,30 @@ public sealed record DprProfile(string Version, int FirstRow)
             if (v is long sum) { var l = Xlsx.ColName(c); s.Set(last, c, new XlsxFormula($"SUM({l}{StageWise.FirstRow + 1}:{l}{last})", sum)); }
             return v;
         }
-        var cast = Total(DprLayout.TGdc, x => x.GdcProduction); var made = Total(DprLayout.TMc, x => x.MachiningProduction);
+        var cast = Made(m, s, last, DprLayout.TGdc, StageWise.FirstRow + 1, x => x.GdcProduction, m.Official?.Casting, notes, "Casting production");
+        var made = Made(m, s, last, DprLayout.TMc, StageWise.FirstRow + 1, x => x.MachiningProduction, m.Official?.Machining, notes, "Machining production without setting");
         var (cr, mr, cram) = (Total(DprLayout.TCr, x => x.Cr), Total(DprLayout.TMr, x => x.Mr), Total(DprLayout.TCram, x => x.Cram));
         Total(DprLayout.TWarm, x => x.WarmUp); Total(SettingWheels, x => x.SettingUsage);
         Rates(last, cr ?? 0, mr ?? 0, cram ?? 0, cast, made);
         if (m.LeftOut.Values.Sum() is > 0 and var left) problems.Add($"{DprSheets.Trends}: {left} rejects are left out of the rate; the new layout has every reject in its totals. Use the earlier layout for this month.");
         return s;
     }
+
+    /// <summary>R127: the month's production as the management report has it. Where the days do not add up to it, the cell shows the correction and a note
+    /// names the days; where the month has no usable count, the cell and every rate over it stay blank.</summary>
+    private static long? Made(DprMonth m, Xlsx.SheetBuilder s, int row, int col, int firstRow, Func<DprDay, long?> of, long? official, List<string>? notes, string name)
+    {
+        if (!m.Days.Any(d => of(d) is not null) && (m.Official is null || official is null)) return null;
+        var sum = m.Days.Sum(d => of(d) ?? 0); var whole = m.Official is null ? sum : official;
+        if (whole is null) { notes?.Add($"{name}: some days have no number or another basis (with and without setting), so the month has no total and no rate over it."); return null; }
+        var l = Xlsx.ColName(col); var gap = whole.Value - sum;
+        s.Set(row, col, new XlsxFormula($"SUM({l}{firstRow}:{l}{row}){(gap == 0 ? "" : gap.ToString("+0;-0", CultureInfo.InvariantCulture))}", whole.Value));
+        if (gap != 0) notes?.Add($"{name}: the month has {N(whole.Value)}, the days add up to {N(sum)}. Setting wheels are deducted from the month also on days without a sufficient count: " +
+            string.Join(", ", m.Days.Where(Uncovered).Select(d => $"{d.Date:d MMM} ({N(d.SettingUsage!.Value)})")) + ".");
+        return whole;
+    }
+    /// <summary>Setting wheels on a day without a sufficient machining count.</summary>
+    internal static bool Uncovered(DprDay d) => d.SettingUsage is > 0 && d.MachiningProduction is null;
 
     /// <summary>The new layout's summary sheets that the register can fill. "Transfer &amp; Return" is not one of them: the register does not record
     /// transfers or returns, so the sheet is left out rather than written empty.</summary>
@@ -170,9 +187,9 @@ public sealed record DprProfile(string Version, int FirstRow)
         if (days.Count > 0)
         {
             var r = 3 + days.Count; cram.Set(r, 0, "Total"); long S(Func<DprDay, long?> f) => days.Sum(d => f(d) ?? 0);
-            if (days.Any(d => d.MachiningProduction != null)) cram.Set(r, 1, new XlsxFormula($"SUM(B4:B{r})", S(d => d.MachiningProduction)));
+            var made = Made(m with { Days = days }, cram, r, 1, 4, d => d.MachiningProduction, m.Official?.Machining, null, "");
             foreach (var (c, v) in new[] { (2, S(d => d.CramMachining)), (3, S(d => d.CramPt)), (4, S(d => d.CramFinal)) }) cram.Set(r, c, new XlsxFormula($"SUM({Xlsx.ColName(c)}4:{Xlsx.ColName(c)}{r})", v));
-            Row(r, days.Any(d => d.MachiningProduction != null) ? S(d => d.MachiningProduction) : null, S(d => d.CramMachining), S(d => d.CramPt), S(d => d.CramFinal));
+            Row(r, made, S(d => d.CramMachining), S(d => d.CramPt), S(d => d.CramFinal));
         }
         yield return cram;
     }

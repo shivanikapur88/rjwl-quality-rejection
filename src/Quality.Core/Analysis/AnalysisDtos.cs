@@ -63,7 +63,8 @@ public sealed record CastingLossDto(AnalysisHeaderDto Header, int WarmUp, int Ca
     int UnresolvedDays, long GdcProduction, double? CrRate, double? OverallRate, double OverallTarget, int WarmUpTarget, int DaysOverWarmUpTarget,
     IReadOnlyList<CastingLossDayDto> Days, int UnresolvedAdjustment, int CrInRate, IReadOnlyList<DateOnly> MissingCountDays, long OverallRejectsInRate,
     long OverallGdcInRate, IReadOnlyList<DateOnly> MissingRejectionDays, long CrGdcInRate = 0, IReadOnlyList<DateOnly>? MissingCrDays = null,
-    IReadOnlyList<DateOnly>? UnconfirmedZeroDays = null, IReadOnlyList<DateOnly>? PartsUnknownDays = null, int PostOps = 0);
+    IReadOnlyList<DateOnly>? UnconfirmedZeroDays = null, IReadOnlyList<DateOnly>? PartsUnknownDays = null, int PostOps = 0,
+    long PlantRejects = 0, long PlantProduction = 0, double? PlantRate = null, double? PlantCrRate = null);   // R127: every reject over all casting production, as the management report
 
 // ---------------- Rework ----------------
 public sealed record ReworkCauseDto(string Cause, int Operations, double Share);

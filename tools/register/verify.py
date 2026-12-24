@@ -208,6 +208,7 @@ def kit(a):
         examples = a.out / 'examples'; shutil.rmtree(examples, ignore_errors=True); examples.mkdir()   # R127: one month through every output, worked out a second time
         if step('daily, monthly and DPR examples', ['dotnet', str(UNIT), '-noColor', '-class', '*R127Examples*'], R127_EXAMPLES_DIR=str(examples)):
             step('every output against a second calculation', [py, f'{here}/r127_reconcile.py', str(examples), str(k), str(examples / 'result.json')])
+            step('a long table in the short print', ['node', f'{here}/r127-long.cjs', str(examples / 'monthly.json')])
     return s.close()
 
 

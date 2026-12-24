@@ -16,8 +16,10 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
     /// <param name="Casting">Defects found at GDC and Post Operations and the warm-up shots, by name.</param>
     /// <param name="After">Casting defects found at the Machine Shop, PT and FI, by name.</param>
     public sealed record Line(int? ModelId, int? DieId, string Model, string Cavity, bool Mapped, long? Production,
-        IReadOnlyDictionary<string, long> Casting, IReadOnlyDictionary<string, long> After, long PostOps, string State)
+        IReadOnlyDictionary<string, long> Casting, IReadOnlyDictionary<string, long> After, long PostOps, string State, bool Unreadable = false)
     {
+        /// <summary>At least one casting count of this row has no number.</summary>
+        public bool Blank { get; init; }
         public long CastingTotal => Casting.Values.Sum();
         public long AfterTotal => After.Values.Sum();
         public long Total => CastingTotal + AfterTotal;
@@ -49,17 +51,18 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
         {
             var mapped = g.Key.ModelId is int m && g.Key.DieId is int d && dies.ContainsKey((m, d));
             var made = g.Where(Made).ToArray(); var lost = g.Where(f => Block(f) != null && f.Payload.Quantity is > 0).ToArray();
-            long? production = made.Any(f => f.Payload.Produced is not null) ? made.Sum(f => (long)(f.Payload.Produced ?? 0)) : null;
+            // as everywhere: a count without a number is missing, so the row has no production and no rate
+            long? production = made.Length > 0 && made.All(f => f.Payload.Produced is not null) ? made.Sum(f => (long)f.Payload.Produced!.Value) : null;
             Dictionary<string, long> Sum(string block) => lost.Where(f => Block(f) == block).GroupBy(Defect, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.Sum(f => (long)f.Payload.Quantity!.Value), StringComparer.Ordinal);
             var units = lost.Sum(f => (long)f.Payload.Quantity!.Value);
             var days = made.Where(f => f.Payload.Produced is not null).Select(f => f.ProductionDate).ToHashSet();
             // A reject found at GDC was cast that day: its cavity should have a count. One found later was cast on another day.
             var gap = lost.Any(f => f.Payload.DetectionStage == Stages.Gdc && !days.Contains(f.ProductionDate));
-            string[] flags = [mapped ? "" : "Mapping pending", production == null ? units > 0 ? "Missing production" : "" : production == 0 ? units > 0 ? "Rejects at zero" : "Zero production" :
+            string[] flags = [mapped ? "" : "Mapping pending", production == null ? units > 0 || made.Length > 0 ? "Missing production" : "" : production == 0 ? units > 0 ? "Rejects at zero" : "Zero production" :
                 units > production ? Above : "", gap && production is not null ? ManagementReport.MissingDay : ""];
             lines.Add(new(g.Key.ModelId, g.Key.DieId, g.Key.ModelId is int id ? names.GetValueOrDefault(id, $"#{id}") : "Unassigned", Cavity(g.Key.ModelId, g.Key.DieId, g.Key.Unreadable), mapped, production,
                 Sum(CastingBlock), Sum(AfterBlock), lost.Where(f => f.Payload.DetectionStage == Stages.PostOps && Block(f) == CastingBlock).Sum(f => (long)f.Payload.Quantity!.Value),
-                flags.Any(x => x != "") ? string.Join(" · ", flags.Where(x => x != "")) : "Recorded"));
+                flags.Any(x => x != "") ? string.Join(" · ", flags.Where(x => x != "")) : "Recorded", g.Key.Unreadable) { Blank = made.Any(f => f.Payload.Produced is null) });
         }
         return new(lines.OrderBy(x => x.Model, StringComparer.Ordinal).ThenBy(x => x.ModelId).ThenBy(x => int.TryParse(x.Cavity, out var n) ? n : int.MaxValue).ThenBy(x => x.Cavity, StringComparer.Ordinal).ThenBy(x => x.DieId).ToArray());
     }
@@ -79,7 +82,7 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
         if (all.Count <= room) return all;
         // not enough room: the recorded names come first, still in catalogue order
         var first = all.Where(used.Contains).Concat(all.Where(x => !used.Contains(x))).ToList();
-        return used.Count <= room ? all.Where(first.Take(room).ToHashSet(StringComparer.Ordinal).Contains).ToList() : [.. first.Take(room - 1), Other];
+        return used.Count <= room ? all.Where(first.Take(room).ToHashSet(StringComparer.Ordinal).Contains).ToList() : [.. first.Where(x => x != Other).Take(room - 1), Other];
     }
     public const string Other = "Other defects";
 
@@ -132,7 +135,7 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
         {
             sheet.TotalRows.Add(last); sheet.Set(last, 0, "Total");
             void Sum(int c, long v) { var l = Xlsx.ColName(c); sheet.Set(last, c, new XlsxFormula($"SUM({l}{FirstRow + 1}:{l}{last})", v)); }
-            long? made = rows.Any(x => x.Production is not null) ? rows.Sum(x => x.Production ?? 0) : null;
+            long? made = Lines.Any(x => x.Blank) || !rows.Any(x => x.Production is not null) ? null : rows.Sum(x => x.Production ?? 0);
             if (made is long m) Sum(2, m);
             for (var c = 0; c < casting.Count; c++) Sum(CastingFirst + c, rows.Sum(x => Value(x.Casting, casting, casting[c])));
             for (var c = 0; c < after.Count; c++) Sum(AfterFirst + c, rows.Sum(x => Value(x.After, after, after[c])));
@@ -175,7 +178,7 @@ public sealed partial record ManagementReport
                 foreach (var (defect, n) in values.OrderByDescending(v => v.Value).ThenBy(v => v.Key, StringComparer.Ordinal))
                     byDefect.Rows.Add([l.Model, l.Cavity, block, defect, n]);
 
-        var label = report.Lines.ToDictionary(l => (l.ModelId, l.DieId, l.Cavity == "Unreadable"), l => (l.Model, l.Cavity));
+        var label = report.Lines.ToDictionary(l => (l.ModelId, l.DieId, l.Unreadable), l => (l.Model, l.Cavity));
         var behind = table.Detail("Bookings behind cavity rejection", "Model", "Cavity", "Block", "Defect", "Day", "Shift", "Stage", "Rejects", "Booking");
         foreach (var f in x.Facts.Where(f => DieWiseReport.Block(f) != null && f.Payload.Quantity is > 0)
             .Select(f => (Fact: f, Name: label[(f.Payload.ModelId, f.Payload.DieId, f.Payload.DieId == null && f.Payload.CavityUnreadable == true)]))

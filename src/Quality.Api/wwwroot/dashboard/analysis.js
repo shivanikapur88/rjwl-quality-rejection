@@ -739,7 +739,10 @@
       + (outside ? `. The Overview range extends beyond the dataset, which covers ${dd(h.periodFrom)} – ${dd(h.periodTo)}.` : '.')));
     // Astra, PR #14 (minimal text): two figures, each with its own divisor; every day left out is named once.
     const out = [...new Set([...c.missingCountDays, ...c.missingRejectionDays, ...(c.missingCrDays || []), ...(c.unconfirmedZeroDays || [])])].sort();
-    box.append(make('p', 'small', `${stageWise ? 'Official rejection percentage' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
+    // R127: the plant figure counts every reject over all casting production, as the management report. The rate of the days with a count stands apart.
+    if (stageWise) box.append(make('p', 'small', `Plant rejection ${pct(c.plantRate, 2)} = ${fmt(c.plantRejects)} ÷ ${fmt(c.plantProduction)} cast (target 5%) · Consolidated CR ${pct(c.plantCrRate, 2)} = ${fmt(c.cr)} ÷ ${fmt(c.plantProduction)}. `
+      + (c.missingCountDays.length ? `Rejects of days without a casting count are included: ${c.missingCountDays.map(dd).join(', ')}.` : 'Every day has a casting count.')));
+    box.append(make('p', 'small', `${stageWise ? 'On days with recorded production:' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
       + (out.length ? ` · left out: ${out.map(dd).join(', ')}` : '') + ` · ${plural(c.daysOverWarmUpTarget, 'day')} over ${c.warmUpTarget} warm-up shots.`));
     for (const m of h.missing) box.append(make('p', 'warning small', m));
     const gdc = report && report.shops.find(s => s.shopCode === 'GDC');
@@ -768,11 +771,11 @@
     }
     // Fable check: graphs on top, tables below: the day table opens on request, like the Overview's other "Show as table".
     const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = false;
-    tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', stageWise ? 'Setting (not in CR)' : 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
+    tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', ...(stageWise ? [] : ['Setting']), 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), num(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
-        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
+        num(d.castingDefects), ...(stageWise ? [] : [num(d.setting)]), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
       onClick: () => { lossDay = d.date; lossFocus = 'row:' + dd(d.date); renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
-    })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
+    })), { num: stageWise ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
     box.append(tableBox);
     box.append(make('p', 'muted small note', h.notes.join(' ')));
     bodyEl.replaceChildren(box);

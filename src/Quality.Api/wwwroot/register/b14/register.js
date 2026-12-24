@@ -8754,7 +8754,7 @@
           detail.append(open); later.push(open);
         } else draw();
         table.append(rows);
-        detail.append(el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
+        detail.append(el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
       }
       renderTable(t, false);
       for (const extra of t.breakdown || []) renderTable(extra, true);

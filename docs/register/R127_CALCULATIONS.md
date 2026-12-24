@@ -50,7 +50,8 @@ Adding the three percentages would give 8.25%, which is wrong: their bases diffe
 | DPR export, earlier layout | Setting counted in CR | Unchanged. It stays the default |
 | DPR export, stage-wise layout | None | The columns the plant supplied, live formulas, true fractions |
 | Analysis of an uploaded earlier workbook | Setting is a part of CR | Unchanged, and now labelled "earlier workbook basis" |
-| Analysis of a stage-wise workbook | Would have added setting to CR | Setting never enters CR |
+| Analysis of a register month on the dashboard | Added setting to CR, and left out rejects on days without a count | Setting never enters CR. "Plant rejection" counts every reject, as the report. "On days with recorded production" stands beside it |
+| Month total of the stage-wise DPR | New | Production by the shared rule, also when the days do not add up to it. A note names those days |
 | Excel and print of the report | From the report | The same. Recalculated and compared, see below |
 
 Two outputs differ on purpose. The **analysis rate** leaves out rejects on days without a count and shows warm-up apart. The **earlier DPR basis** counts setting in CR. Each has its own title: "Official rejection percentage", "Rejection percentage on days with recorded production", "Warm-up rejection" and "Rejections awaiting production reconciliation".

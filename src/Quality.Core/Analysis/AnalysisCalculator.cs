@@ -179,7 +179,7 @@ public static class AnalysisCalculator
         if (!defects.Any(r => r.ConfirmedCause is not null)) missing.Add("Confirmed source or cause: not recorded. The stage is where a defect was FOUND.");
         var notes = new List<string> { "Live app entries record shop, machine, stage and phenomenon, not model: this screen reads the workbook dataset." };
         DateOnly? sFrom = b.StageDefects.Count == 0 ? null : b.StageDefects.Min(r => r.Date), sTo = b.StageDefects.Count == 0 ? null : b.StageDefects.Max(r => r.Date);
-        if (excludedWarm > 0 || excludedSetting > 0) notes.Add(b.IsConfirmed ? $"Rejection percentages here use days with recorded production. Warm-up ({N(excludedWarm)}) is shown apart and is part of the official CR. Setting ({N(excludedSetting)}) is no rejection."
+        if (excludedWarm > 0 || excludedSetting > 0) notes.Add(b.IsConfirmed ? $"Rejection percentages here use days with recorded production. Warm-up ({N(excludedWarm)}) is shown apart and is part of the official CR. Setting is no rejection{(excludedSetting > 0 ? $" ({N(excludedSetting)} wheels)" : "")}."
             : $"Warm-up ({N(excludedWarm)}) and machine setting ({N(excludedSetting)}) are casting losses, not defects: see Casting loss on Overview"
             + (sTo > b.DataThrough ? $" (stage sheets run to {D(sTo!.Value)}; the register, and so the Casting loss card, to {D(b.DataThrough)})." : "."));
         return new ModelDefectDto(Header(ds, from, to, missing, notes), mode, stage, model, total, excludedWarm, excludedSetting, rows, modelTotals, checks, models, LowVolumeThreshold, sFrom, sTo);
@@ -572,11 +572,13 @@ public static class AnalysisCalculator
         var complete = reg.Where(r => RateDay(r) && res[r.Date].Complete).ToList();
         var rejects = complete.Sum(r => (long)res[r.Date].Rejects!.Value);
         var gdcComplete = complete.Sum(r => (long)r.GdcProduction!.Value);
+        // R127: a register month holds every booking, so a part without entries is no reject. A workbook's missing part stays unknown.
+        var every = reg.Select(r => res[r.Date]).Sum(f => (long)f.KnownRejects); var known = b.IsConfirmed || reg.All(r => res[r.Date].Complete);
         var missing = new List<string>();
         var noGdc = reg.Where(r => r.GdcProduction is null).Select(r => D(r.Date)).ToList();
         if (noGdc.Count > 0) missing.Add("GDC count missing: " + string.Join(", ", noGdc) + ".");
         var zeros = reg.Where(UnconfirmedZero).Select(r => r.Date).ToList();
-        if (zeros.Count > 0) missing.Add("0 cast, not confirmed as no casting: " + string.Join(", ", zeros.Select(D)) + ". Left out of the rates.");
+        if (zeros.Count > 0) missing.Add("0 cast, not confirmed as no casting: " + string.Join(", ", zeros.Select(D)) + ". " + (b.IsConfirmed ? "No rate for these days." : "Left out of the rates."));
         var partsUnknown = days.Where(d => d.Rule == "RegisterTotal").Select(d => d.Date).ToList();
         if (partsUnknown.Count > 0) missing.Add("CR parts not recorded (register CR used): " + string.Join(", ", partsUnknown.Select(D)) + ".");
         List<string> notes = b.IsConfirmed ? [
@@ -595,7 +597,8 @@ public static class AnalysisCalculator
             adjustment, crCounted, days.Where(d => d.GdcProduction is null).Select(d => d.Date).ToList(), rejects,
             gdcComplete, reg.Where(r => RateDay(r) && !res[r.Date].Complete).Select(r => r.Date).ToList(),
             gdcCr, reg.Where(r => RateDay(r) && res[r.Date].Cr is null).Select(r => r.Date).ToList(), zeros, partsUnknown,
-            b.StageDefects.Where(x => x.Stage == AnalysisStages.PostOps && In(x.Date, from, to)).Sum(x => x.Quantity));
+            b.StageDefects.Where(x => x.Stage == AnalysisStages.PostOps && In(x.Date, from, to)).Sum(x => x.Quantity),
+            every, gdc, gdc > 0 && known ? (double)every / gdc : null, gdc > 0 && (b.IsConfirmed || days.All(d => d.Cr is not null)) ? (double)cr / gdc : null);
     }
 
     // =================================================================================================================
@@ -647,6 +650,7 @@ public static class AnalysisCalculator
         var castDef = stage.Where(x => x.DefectClass == DefectClasses.CastingDefect).ToList();
         Row("castingdefects", "Casting defects", reg?.CastingDefects, Sheet(castDef, x => x.DefectClass == DefectClasses.CastingDefect), "Register: casting defects", "GDC Stage: defect columns", FromStage(castDef));
         var setRows = stage.Where(x => x.DefectClass == DefectClasses.MachineSetting).ToList();
+        if (!b.IsConfirmed || setRows.Count > 0 || reg?.MachineSetting > 0)   // R127: the stage-wise calculation has no setting in it, and the register sends none
         Row("setting", "Machine setting", reg?.MachineSetting, Sheet(setRows, x => x.DefectClass == DefectClasses.MachineSetting), "Register: machine setting", "Machining stage: setting column", FromStage(setRows));
         // Astra, PR #14: the calculated CR needs all three sheet figures (an unknown part is never read as 0).
         var wS = Sheet(warm, WarmUpRows); var dS = Sheet(castDef, CastingDefectRows); var sS = Sheet(setRows, SettingRows);

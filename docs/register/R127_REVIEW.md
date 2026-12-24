@@ -22,7 +22,21 @@ Each item was confirmed on R126 first. "Reproduced" means a test showed it. "See
 | 10 | There was no management report of one day | A "Day" field beside the month and shift | Seen in code |
 | 11 | A printed month ran to 216 pages: figures broken over two lines, headings apart from their tables, near-empty pages | 66 pages with nothing left out, and "Print summary" with 17 | Reproduced |
 
-Numbers 10 and 11 are for a synthetic month of 1,737 bookings.
+Number 11 is for a synthetic month of 1,737 bookings.
+
+A reviewer who did not write the code then checked this round. Nine points came back; all were confirmed and corrected before the final build:
+
+| No. | In the first R127 build | Now |
+|---|---|---|
+| 12 | The dashboard called the rate of the days with a count "Official". Rejects on a day without a count were missing: 2.50% where the management report has 4.00% | The dashboard shows the plant figure with every reject, as the report, and the other rate under its own name |
+| 13 | The month's machining production in the stage-wise DPR was the sum of the days. Setting on a day without a sufficient count was not deducted: 5.00% where the report has 5.56% | The total follows the shared rule. A note names the days. Counts on two bases give no total |
+| 14 | A table of more than 300 rows without booking numbers was printed in the short report as headings without rows | The short print says how many rows there are and where to find them |
+| 15 | A dashboard column "Setting (not in CR)" always showed 0 | Removed: the register's setting wheels are in the reports |
+| 16 | A cavity named "Unreadable" in the master stopped the management report | It is a cavity like any other |
+| 17 | A defect named "Other defects" was counted twice on the cavity sheet when there were more names than columns | Counted once |
+| 18 | The second calculation could pass although most of a DPR was unreadable | Each output has a least number of comparisons, and every day must be found |
+| 19 | An old casting count without a number gave no total in the report, but one on the cavity sheet | No total in either |
+| 20 | "Actual setting wheels" and "excluding setting wheels" were not known as DPR headings | Known. A gross count is still refused |
 
 ## One calculation
 

@@ -115,6 +115,7 @@ for name, file, facts, was in (('Monthly-Management-Report', 'monthly', now, bef
 for name, first in (('DPR-new-layout', 46), ('DPR-earlier-layout', 41)):
     book, s = books[name], books[name]['Rej. Trends']; new = first == 46; number = lambda v: None if v in (None, '') else v
     trend = {r[0].strftime('%Y-%m-%d'): r for r in s.iter_rows(min_row=first, max_row=first + 30, values_only=True) if hasattr(r[0], 'strftime')}
+    same(f'{name}: the days of the month found on the sheet', sorted(trend), [f'2036-09-{d:02}' for d in range(1, 31)])
     for d in sorted(trend):
         g, r = figures([f for f in now if f['day'] == d]), trend[d]
         if d not in days: same(f'{name}: {d} has no entries', [number(r[c]) for c in (1, 2, 6, 7, 10)], [None] * 5); continue
@@ -133,6 +134,11 @@ for name, first in (('DPR-new-layout', 46), ('DPR-earlier-layout', 41)):
         for defect in sorted({r['defect'] for r in now if r['category'] == category and r['stage'] in stages}):
             c = heads.index(defect) + 1; got = sum(v for (v,) in w.iter_rows(min_row=5, min_col=c, max_col=c, values_only=True) if isinstance(v, (int, float)))
             same(f'{name}: {sheet}, {defect}', got, sum(int(r['quantity']) for r in now if r['category'] == category and r['stage'] in stages and r['defect'] == defect))
+# an output that was read only in part must not pass on the strength of the others
+LEAST = {'monthly report, server': 14, 'monthly report, Excel after recalculation': 100, 'monthly report, groups': 60, 'monthly report, cavity sheet': 20, 'monthly report, printed page': 9, 'monthly report, printed summary': 9,
+         'daily report, server': 14, 'daily report, Excel after recalculation': 20, 'daily report, groups': 15, 'daily report, cavity sheet': 15, 'daily report, printed page': 9, 'daily report, printed summary': 9, 'DPR-new-layout': 205, 'DPR-earlier-layout': 70}
+for k, n in LEAST.items():
+    if checks[k] < n: bad.append(f'{k}: only {checks[k]} figures were compared, expected at least {n}')
 result = {'comparisons': sum(checks.values()), 'differences': len(bad), 'by output': dict(checks), 'first differences': bad[:40]}
 if len(sys.argv) > 3: Path(sys.argv[3]).write_text(json.dumps(result, indent=1), encoding='utf-8')
 for k, v in checks.items(): print(f'  {k}: {v} compared')
