@@ -104,7 +104,7 @@ public static class DprWorkbook
         foreach (var name in stageWise ? [DprSheets.Gdc, DprProfile.PostOps, .. DprSheets.Stage.Skip(1)] : DprSheets.Stage)
         {
             var gdc = name == DprSheets.Gdc;
-            var sh = new Xlsx.SheetBuilder(name);
+            var sh = new Xlsx.SheetBuilder(name) { HeadRow = stageWise ? 2 : null };
             sh.Set(1, 0, name + ": exported from the shop-floor register");
             var cols = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var (h, c) in layout.Stage.TryGetValue(name, out var l) ? l : []) cols.TryAdd(DprReconcile.Norm(h), c);
@@ -146,7 +146,7 @@ public static class DprWorkbook
             }
             sheets.Add(sh);
         }
-        var rw = new Xlsx.SheetBuilder(DprSheets.Rework);
+        var rw = new Xlsx.SheetBuilder(DprSheets.Rework) { HeadRow = stageWise ? 4 : null };
         rw.Set(0, 0, "Detailed Rework Data: exported from the shop-floor register (operations)");
         var rcols = layout.Rework.ToList();
         int NextRw() => rcols.Count == 0 ? 2 : rcols.Max(c => c.Col) + 2;
@@ -183,7 +183,7 @@ public static class DprWorkbook
         // MR sheet's SETTING column therefore carry 0; the wheels used to set machines are an operational count on their own sheet,
         // which the morning dashboard does not read (it reads its sheets by name).
         var usageRows = m.Rows.Where(r => r.SettingUsage > 0).OrderBy(r => r.Date).ThenBy(r => r.Model, StringComparer.OrdinalIgnoreCase).ToList();
-        var su = new Xlsx.SheetBuilder(SettingUsageSheet);
+        var su = new Xlsx.SheetBuilder(SettingUsageSheet) { HeadRow = stageWise ? 2 : null };
         su.Set(0, 0, "Machine setting usage: an operational count, not a rejection (adds 0 to MR, CR and total rejection)");
         foreach (var (c, t) in new[] { (0, "Date"), (1, "Model"), (2, "Wheels used for setting") }) su.Set(2, c, t);
         for (var i = 0; i < usageRows.Count; i++) su.Set(3 + i, 0, usageRows[i].Date).Set(3 + i, 1, usageRows[i].Model).Set(3 + i, 2, usageRows[i].SettingUsage);

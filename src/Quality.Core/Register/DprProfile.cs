@@ -106,7 +106,7 @@ public sealed record DprProfile(string Version, int FirstRow)
     /// <summary>"Rej. Trends" in the new layout. Rates are formulas on true fractions; a rate without production stays blank.</summary>
     internal static Xlsx.SheetBuilder Trends(DprMonth m, string source, List<string> problems)
     {
-        var s = new Xlsx.SheetBuilder(DprSheets.Trends);
+        var s = new Xlsx.SheetBuilder(DprSheets.Trends) { HeadRow = StageWise.FirstRow - 1 };
         s.Set(0, 0, "Rejection trends: exported from the shop-floor register").Set(1, 0, source).Set(2, 0, Marker + StageWise.Version);
         string[] heads = ["Date", "Casting production", "Consolidated CR", "CR %", "CR target", "Heat treatment qty", "Machining production (excluding setting)", "Actual MR", "MR %", "MR target",
             "Consolidated CRAM", "CRAM %", "CRAM target", "Overall plant rejection %", "Overall target", "Dispatch qty", "", "Warm-up rejection", "Setting wheels", "Total plant rejection qty"];
@@ -148,12 +148,12 @@ public sealed record DprProfile(string Version, int FirstRow)
     /// transfers or returns, so the sheet is left out rather than written empty.</summary>
     internal static IEnumerable<Xlsx.SheetBuilder> Summaries(DprMonth m)
     {
-        var warm = new Xlsx.SheetBuilder(WarmUps); warm.Set(0, 0, "Warm-up shots by day and model (counted once, in CR)").Set(2, 0, "Date").Set(2, 1, "Model").Set(2, 2, "Warm-up shots");
+        var warm = new Xlsx.SheetBuilder(WarmUps) { HeadRow = 2 }; warm.Set(0, 0, "Warm-up shots by day and model (counted once, in CR)").Set(2, 0, "Date").Set(2, 1, "Model").Set(2, 2, "Warm-up shots");
         var rows = m.Rows.Where(x => x.Sheet == DprSheets.Gdc && x.WarmUp > 0).OrderBy(x => x.Date).ThenBy(x => x.Model, StringComparer.OrdinalIgnoreCase).ToList();
         for (var i = 0; i < rows.Count; i++) warm.Set(3 + i, 0, rows[i].Date).Set(3 + i, 1, rows[i].Model).Set(3 + i, 2, rows[i].WarmUp);
         warm.Set(3 + rows.Count, 0, "Total").Set(3 + rows.Count, 2, rows.Count == 0 ? 0 : new XlsxFormula($"SUM(C4:C{3 + rows.Count})", rows.Sum(x => (long)x.WarmUp)));
         yield return warm;
-        var cram = new Xlsx.SheetBuilder(CramAll); cram.Set(0, 0, "Casting rejection found after casting, over machining production without setting");
+        var cram = new Xlsx.SheetBuilder(CramAll) { HeadRow = 2 }; cram.Set(0, 0, "Casting rejection found after casting, over machining production without setting");
         foreach (var (c, h) in new[] { "Date", "Machining production (excluding setting)", "Machine shop CRAM", "PT", "FI", "Consolidated CRAM", "Machine shop CRAM %", "PT %", "FI %", "CRAM %" }.Select((h, c) => (c, h))) cram.Set(2, c, h);
         void Row(int r, long? made, long mc, long pt, long fi)
         {

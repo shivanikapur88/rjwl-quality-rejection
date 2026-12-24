@@ -45,6 +45,8 @@ public static class Xlsx
         public bool MeasureRows { get; init; }
         public bool IndexPage { get; init; }
         public int FrozenRows { get; init; }
+        /// <summary>R127: the heading row of a plain data sheet: bold, wrapped, with readable column widths and a landscape page. Null leaves the sheet as before.</summary>
+        public int? HeadRow { get; init; }
         public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
         public HashSet<(int Row,int Column)> WarningCells { get; } = [];
         public HashSet<int> HeaderRows { get; } = [];
@@ -202,6 +204,7 @@ public static class Xlsx
                 if (sharedStrings) Rel($"rId{sheets.Count + 2}", "sharedStrings", "sharedStrings.xml");
                 w.WriteEndElement();
             });
+            var headed = sheets.Any(sh => sh.HeadRow is not null);
             if (sheets.Any(sh => sh.FrozenRows > 0))
                 Part("xl/styles.xml", w => w.WriteRaw(ReviewStyles()), raw: true);
             else
@@ -210,8 +213,9 @@ public static class Xlsx
                 "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
                 "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
                 "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-                "<cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
-                "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"10\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>" +
+                $"<cellXfs count=\"{(headed ? 5 : 4)}\">" + "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+                "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"10\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+                (headed ? "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" : "") + "</cellXfs>" +
                 "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"), raw: true);
             void Text(XmlWriter w, string s)
             {
@@ -237,6 +241,14 @@ public static class Xlsx
                         var n = sh.FrozenRows;
                         w.WriteRaw($"<sheetPr><tabColor rgb='FF087568'/><pageSetUpPr fitToPage='1'/></sheetPr><sheetViews><sheetView workbookViewId='0' showGridLines='0'><pane ySplit='{n}' topLeftCell='A{n+1}' activePane='bottomLeft' state='frozen'/></sheetView></sheetViews>");
                     }
+                    if (sh.HeadRow is int head)
+                    {
+                        // a heading far down the page is not frozen: it would leave no room for the days
+                        var pane = head < 10 ? $"<pane ySplit='{head + 1}' topLeftCell='A{head + 2}' activePane='bottomLeft' state='frozen'/>" : "";
+                        w.WriteRaw($"<sheetPr><pageSetUpPr fitToPage='1'/></sheetPr><sheetViews><sheetView workbookViewId='0'>{pane}</sheetView></sheetViews>");
+                        var last = sh.Rows.TryGetValue(head, out var names) ? names.Keys.Max() : 0;
+                        w.WriteRaw($"<cols><col min='1' max='{last + 1}' width='13' customWidth='1'/></cols>");
+                    }
                     if (sh.ColumnWidths.Count > 0)
                     {
                         w.WriteStartElement("cols", Main);
@@ -257,6 +269,7 @@ public static class Xlsx
                     foreach (var (r, cells) in sh.Rows)
                     {
                         w.WriteStartElement("row", Main); w.WriteAttributeString("r", (r + 1).ToString(CultureInfo.InvariantCulture));
+                        if (sh.HeadRow == r) { w.WriteAttributeString("ht", "62"); w.WriteAttributeString("customHeight", "1"); }
                         var header = sh.HeaderRows.Contains(r);
                         var total = sh.TotalRows.Contains(r);
                         var note = sh.NoteRows.Contains(r);
@@ -284,6 +297,11 @@ public static class Xlsx
                             }
                             switch (v)
                             {
+                                case string s when sh.HeadRow == r:
+                                    w.WriteAttributeString("s", "4"); w.WriteAttributeString("t", sharedStrings ? "s" : "inlineStr");
+                                    if (sharedStrings) w.WriteElementString("v", Main, sstIndex[s].ToString(CultureInfo.InvariantCulture));
+                                    else { w.WriteStartElement("is", Main); Text(w, s); w.WriteEndElement(); }
+                                    break;
                                 case string s when sharedStrings:
                                     w.WriteAttributeString("t", "s"); w.WriteElementString("v", Main, sstIndex[s].ToString(CultureInfo.InvariantCulture)); break;
                                 case string s:
@@ -327,6 +345,7 @@ public static class Xlsx
                         }
                         w.WriteEndElement();
                     }
+                    if (sh.HeadRow is not null) w.WriteRaw("<pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='0'/>");
                     if (sh.FrozenRows > 0)
                         w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='" + (sh.IndexPage ? "portrait" : "landscape") + "' fitToWidth='1' fitToHeight='" + (sh.CompactPage ? "1" : sh.IndexPage ? "2" : "0") + "'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
                     w.WriteEndElement();

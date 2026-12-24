@@ -1,0 +1,67 @@
+# R127 review guide
+
+Use synthetic data only. The register stays disabled in the release, with two approval levels. Plant installation, parallel running, live capture and retirement of the sheets and DPR remain on hold. No open plant decision is settled by the software in this round.
+
+R127 builds the stage-wise calculation the plant supplied into every report, adds the reports that go with it, and tests people working at the same moment more widely.
+
+## What was wrong or missing
+
+Each item was confirmed on R126 first. "Reproduced" means a test showed it. "Seen in code" means it was read and then covered by a test.
+
+| No. | On R126 | In R127 | Confirmed by |
+|---|---|---|---|
+| 1 | CRAM found at machining had no rate, no named days without a count, and no place in the plant total of the management report | Its own rate on production without setting, its own warnings, and a part of overall CRAM | Reproduced |
+| 2 | The official plant figures were in the morning report only. The Plant Head report compared machining figures only | "Stage-wise calculation" gives all of them, with exceptions and adjustments, and the effect of each approval | Seen in code |
+| 3 | A warm-up reject on a day without a casting count read only "Warm-up shown apart" | It reads "No count that day" and is counted as an exception | Reproduced |
+| 4 | The analysis added setting to CR for every workbook | Only for a workbook on the earlier basis. The screen names the basis | Reproduced |
+| 5 | The management report had no cavity report | "Die-wise rejection", with a sheet in the plant's column layout and the bookings behind each figure | Seen in code |
+| 6 | The DPR reader and writer knew one layout. In the new one two columns have another meaning | Two layouts, recognised by headings and first day row. An uncertain workbook is refused with the sheet and cell | Reproduced |
+| 7 | A DPR casting count without a number was read as zero | It is missing, so there is no rate. New bookings always need a number, so this protects old records | Reproduced |
+| 8 | A failed leak test, or the rejection of a HOLD, sent twice at the same moment: the second copy was refused although the entry was stored | Both copies are answered as stored, and one entry is kept | Reproduced |
+| 9 | The comparison of a private review page covered two of its lists | It covers all 14, reads what the page really offers, and ends with its own code when a list was not compared | Reproduced |
+| 10 | There was no management report of one day | A "Day" field beside the month and shift | Seen in code |
+| 11 | A printed month ran to 216 pages: figures broken over two lines, headings apart from their tables, near-empty pages | 66 pages with nothing left out, and "Print summary" with 17 | Reproduced |
+
+Numbers 10 and 11 are for a synthetic month of 1,737 bookings.
+
+## One calculation
+
+[R127_CALCULATIONS.md](R127_CALCULATIONS.md) has the five formulas, a worked example, every output before and after, and what a figure says when a count is missing. The rule is written once, in `PlantRates.cs`.
+
+## The two DPR layouts
+
+The earlier layout stays the default. Management asks for the stage-wise one with its own button, or with `layout=stage-wise-1` on the DPR export.
+
+**Before the plant changes its DPR:** the published morning dashboard knows only the earlier layout. It would read the new column S, setting wheels, as setting inside CR and show wrong figures without a warning. That dashboard is not part of this round and is untouched. See decision 35.
+
+## People working at the same moment
+
+Eighteen cases, each with snapshot reading on and off, released together at a gate: several makers on one wheel or one HOLD, decisions beside makers who save, PASS and FAIL together, one entry approved alone and in a selection, a reversal beside a change, an approval sent twice, a month that becomes final during the wait, a lost answer, and a late entry after the shift was closed.
+
+| Kept in every case | |
+|---|---|
+| One wheel, one HOLD, one result, one signature | No second record |
+| A refusal | Always one the rules expect, and nothing is stored |
+| A final month | No approval gets in |
+| Records without their other half | None |
+
+Set `QR_RACE_OUT` to a folder and the tests write attempts, refusals and waiting times there, one file for each case and mode.
+
+    dotnet test src/Quality.Tests.Integration --filter "FullyQualifiedName~R127_W10"
+
+## Check the figures yourself
+
+    python tools/register/verify.py calc
+    python tools/register/verify.py kit DEMO.json AXE.js
+
+The second one also writes one synthetic month in every form and works each figure out again without the register (`r127_reconcile.py`). It needs LibreOffice, Node with Playwright, and the Python packages openpyxl and PyMuPDF.
+
+## Install
+
+Replace the application and the tablet files. No database script, setting or published month changes. See [INSTALL.md](INSTALL.md).
+
+## Still open
+
+* The decisions in [R127_TRACEABILITY.md](R127_TRACEABILITY.md): 34 of 35 are open. Number 26 is answered.
+* The plant's own files did not arrive for this round: the DPR sample, the cavity sample, the updated flow and the model and cavity master. The layouts follow the plant's written description. They should be compared with the files before anyone relies on them.
+* Physical tablets, printers and barcodes, and Windows with IIS.
