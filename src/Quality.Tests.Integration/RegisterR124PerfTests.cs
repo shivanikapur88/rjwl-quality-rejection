@@ -144,6 +144,13 @@ public sealed partial class RegisterTests
                 cmd.Parameters.AddWithValue("@rej", rej); cmd.Parameters.AddWithValue("@amd", amd); cmd.Parameters.AddWithValue("@rw", rw); cmd.Parameters.AddWithValue("@d", d.ToDateTime(TimeOnly.MinValue));
                 await cmd.ExecuteNonQueryAsync();
             }
+            // R128: the allocation list of the day, 40 cells, read as after a change
+            var dir = Directory.CreateTempSubdirectory(); var flow = Path.Combine(dir.FullName, "input.json"); 
+            await File.WriteAllTextAsync(flow, JsonSerializer.Serialize(new MakerFlow([.. new[] { "1", "2", "3A", "4", "5" }.Select(x => new MakerOperation(x, "SYN-Op", ["SYN-A"]))],
+                [.. Enumerable.Range(1, 40).Select(i => new DailyCell(d, $"SYN-{i}", f.G1, f.Model, f.Die1))])));
+            var (second, As) = await SameFloorAsync(f, new Dictionary<string, string?> { ["Register:CastingCells"] = string.Join(',', Enumerable.Range(1, 40).Select(i => $"SYN-{i}")), ["Register:RequireDailyAssignments"] = "true", ["Register:MakerFlowPath"] = flow, ["Register:AllocationJournal"] = Path.Combine(dir.FullName, "versions.json") },
+                s => s.AddSingleton<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<Quality.Data.MasterDbContext>>(new Counted(count)));
+            await using var _ = second; var publisher = await As("SupA");
             string month = "from=2036-09-01&to=2036-09-30", list = "/api/register/submissions", reports = "/api/register/reports", day = $"from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}";
             foreach (var (name, who, url) in new (string, HttpClient, string)[]
             {
@@ -152,6 +159,8 @@ public sealed partial class RegisterTests
                 ("review summary, one day", f.SupA, $"/api/register/review/summary?shopId={f.Cnc}&{day}"), ("review rows, one day", f.SupA, $"/api/register/review/rows?shopId={f.Cnc}&{day}"), ("maker's own list", f.OpM, $"{list}?{day}&limit=200"),
                 ("maker's context", f.OpM, "/api/register/context"), ("one booking with a correction", f.Pqm, $"{list}/{rej}"), ("handover", f.Pqm, $"/api/register/shifts/handover?shopId={f.Cnc}&productionDate={d:yyyy-MM-dd}&shiftCode=S1"),
                 ("morning report", f.Mgmt, $"{reports}/morning?date={d:yyyy-MM-dd}"), ("period report, month", f.Mgmt, $"{reports}/period?{month}"), ("management report, month", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1"), ("management report, as the screen opens it", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1&lists=on-demand"),
+                ("daily management report", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1&day={d:yyyy-MM-dd}"), ("review list, page 51", f.SupA, $"{list}?{month}&limit=200&skip=10000"),
+                ("two reviewers at once, first page", f.SupA, "2:" + $"{list}?{month}&limit=200"), ("two reviewers at once, rows of one day", f.SupA, "2:" + $"/api/register/review/rows?shopId={f.Cnc}&{day}"), ("allocation refresh, 40 cells", publisher, $"/api/register/allocations?day={d:yyyy-MM-dd}"),
                 ("machining workbook", f.Mgmt, "/api/register/export/machining-review?month=2036-09&shift=S1"), ("DPR workbook", f.Pqm, "/api/register/export/dpr?month=2036-09"), ("sheet views, month", f.Mgmt, $"/api/register/sheets/views?{month}"),
                 ("leak tests", f.SupA, $"{list}?{month}&kind=LeakTest&limit=200"), ("rework", f.SupA, $"{list}?{month}&kind=Rework&limit=200"),
             })
@@ -159,10 +168,10 @@ public sealed partial class RegisterTests
                 var ms = new List<double>(); var n = 0; long bytes = 0; var status = 0; var before = GC.GetTotalAllocatedBytes(); 
                 for (var i = 0; i <= repeat; i++)
                 {
-                    count.Take(); var sw = Stopwatch.StartNew(); var r = await who.GetAsync(url); bytes = (await r.Content.ReadAsByteArrayAsync()).LongLength; status = (int)r.StatusCode;
+                    count.Take(); var sw = Stopwatch.StartNew(); var other = url.StartsWith("2:") ? f.SupB.GetAsync(url[2..]) : null; var r = await who.GetAsync(url.StartsWith("2:") ? url[2..] : url); if (other != null) Assert.Equal(r.StatusCode, (await other).StatusCode); bytes = (await r.Content.ReadAsByteArrayAsync()).LongLength; status = (int)r.StatusCode;
                     if (i > 0) ms.Add(sw.Elapsed.TotalMilliseconds); else before = GC.GetTotalAllocatedBytes(); n = count.Take();
                 }
-                lines.Add(new { size, name, status, commands = n, medianMs = Math.Round(ms.Order().ElementAt(ms.Count / 2)), minMs = Math.Round(ms.Min()), maxMs = Math.Round(ms.Max()), kB = bytes / 1024, allocatedMB = (GC.GetTotalAllocatedBytes() - before) / 1048576 / repeat });
+                lines.Add(new { size, name, status, commands = n, medianMs = Math.Round(ms.Order().ElementAt(ms.Count / 2)), minMs = Math.Round(ms.Min()), maxMs = Math.Round(ms.Max()), p95Ms = ms.Count >= 20 ? Math.Round(ms.Order().ElementAt((int)Math.Ceiling(ms.Count * 0.95) - 1)) : (double?)null, samplesMs = ms.Select(x => Math.Round(x, 1)), kB = bytes / 1024, allocatedMB = (GC.GetTotalAllocatedBytes() - before) / 1048576 / repeat });
             }
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(lines, new JsonSerializerOptions { WriteIndented = true }) + "\n");
         }
