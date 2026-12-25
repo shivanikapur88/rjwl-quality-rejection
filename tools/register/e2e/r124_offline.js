@@ -289,8 +289,8 @@ async function late_decision_keeps_form(browser, base) {
     const sec = page.locator('section', { has: page.getByRole('heading', { name: 'Amendments and reversals to approve (1)' }) });
     await sec.getByRole('button', { name: 'Return', exact: true }).click(); await page.locator('#dlg[open] textarea').fill('Synthetic note'); await page.locator('#dlgOk').click(); await until(() => answer, 'the decision');
     await page.locator('nav.tabs button', { hasText: /^Posted/ }).click(); await page.getByRole('button', { name: 'Amend', exact: true }).first().click();
-    await page.getByRole('button', { name: 'Submit for the plant QM' }).waitFor(); await page.locator('#app form textarea, #app form input[name=reason], #app form [name=remarks]').first().fill('SYN typed'); answer(); await sleep(700);
-    assert.equal(await page.getByRole('button', { name: 'Submit for the plant QM' }).count(), 1, 'the form stays'); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#app form textarea, #app form input')].some(x => x.value === 'SYN typed')), 'with its values'); assert.deepEqual(st.errors, []);
+    await page.getByRole('button', { name: 'Submit for the HOD' }).waitFor(); await page.locator('#app form textarea, #app form input[name=reason], #app form [name=remarks]').first().fill('SYN typed'); answer(); await sleep(700);
+    assert.equal(await page.getByRole('button', { name: 'Submit for the HOD' }).count(), 1, 'the form stays'); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#app form textarea, #app form input')].some(x => x.value === 'SYN typed')), 'with its values'); assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }
 

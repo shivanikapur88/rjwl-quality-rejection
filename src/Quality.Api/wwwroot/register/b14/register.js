@@ -2510,7 +2510,7 @@
       p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId))].filter(Boolean).join(' · ');
     return [!detailsOnly && d.title,p.machineId && machineName(p.machineId),p.modelId && modelLabel(p.modelId),
       p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId) || dieName(p.dieId)),
-      p.detectedLocal?.replace('T',' '),p.detectionShift].filter(Boolean).join(' · ');
+      p.detectedLocal && localSaid(p.detectedLocal),p.detectionShift].filter(Boolean).join(' · ');
   }
   const recentKey = (station,kind,category) => 'qr.recent.' + owner() + '.' + JSON.stringify([station,kind,category]);
   function recentDefects(key) {
@@ -8010,7 +8010,7 @@
     } catch (x) {
       toast(x.message);
     }
-    if (S.view === 'review') go('review');
+    if (S.view === 'review') { if (g && g.key) S.q.rFocus = 'open-' + g.key; go('review'); }   // R128 L21: the decided card is gone; the focus stays at its row
   }
 
   /** R55: amendments and reversals skip verification; the plant QM sees them under the summary, as before.

@@ -24,7 +24,7 @@ const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
 const results = [], shots = [], axeRuns = [];
 const check = (name, good, detail = '') => { results.push({ name, ok: !!good, detail: String(detail || '') }); console.log(`${good ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); return !!good; };
 const HOLD_NOTE = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
-const NO_MACHINES = 'No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager.';
+const NO_MACHINES = 'No machines are in service at this station for this shift. Check the station and shift or ask the Section Incharge.';
 const HOLD_REFUSED = 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
 
 const PEOPLE = [

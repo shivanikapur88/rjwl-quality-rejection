@@ -255,6 +255,10 @@ async function save_and_next(browser, base) {
       assert.equal(await page.locator('#app form').count(), 1); assert.deepEqual(await page.locator('#app form .error:visible').allInnerTexts(), []); assert.equal(st.posts.length, before + 1);
     }
     assert.equal(new Set(st.posts.map(p => p.body.submissionId)).size, 2); assert.deepEqual(st.errors, []);
+    // L22: the last saved entry and the problem report name the day as every other screen does
+    await page.getByRole('button', { name: 'Cancel', exact: true }).first().click(); await page.locator('#actTitle').waitFor(); await page.getByText(/Last saved on this tablet/).first().waitFor();
+    assert.ok(!/\b20\d\d-\d\d-\d\d\b/.test(await page.locator('#app').innerText()), 'a raw date on the shift screen');
+    await page.getByRole('button', { name: 'Report a Problem', exact: true }).first().click(); await page.locator('#dlg[open]').waitFor(); assert.ok(!/\b20\d\d-\d\d-\d\d\b/.test(await page.locator('#dlg').innerText()));
   } finally { await context.close(); }
 }
 
@@ -263,7 +267,7 @@ async function open_in_sight(browser, base) {
   for (const width of [390, 800]) {
     const { context, page, st } = await R.rowsPage(browser, base, 'QualityManager', 42, () => [[R.rowEntry(1, 'Submitted'), R.rowEntry(2, 'Submitted')]], () => ({ json: {} }), { width, height: 900 });
     try {
-      const open = page.locator('button[aria-expanded]').filter({ hasText: 'Open' }).first(); await open.waitFor(); await open.evaluate(b => b.scrollIntoView({ block: 'center' }));
+      const open = page.locator('button[aria-expanded]').filter({ hasText: 'Open' }).first(); await open.waitFor(); await open.evaluate(b => scrollTo(0, scrollY + b.getBoundingClientRect().top - 300));   // up and down only: nobody has scrolled the table
       assert.equal(await open.evaluate(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && document.elementFromPoint(r.right - 4, r.top + r.height / 2) === b; }), true, `Open is in sight at ${width}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await open.click(); const wrong = page.getByRole('button', { name: 'Wrong Entry', exact: true }).first(); await wrong.waitFor();
@@ -273,6 +277,8 @@ async function open_in_sight(browser, base) {
         await page.locator('#dlg[open]').waitFor({ state: 'detached' }); await sleep(100);
         assert.equal(await page.evaluate(() => document.activeElement.innerText), 'Wrong Entry', `the focus after ${how} at ${width}`);
       }
+      await page.route('**/decision', r => r.fulfill({ json: {} })); await page.getByRole('button', { name: 'Correct Entry', exact: true }).first().focus(); await page.keyboard.press('Enter');
+      await until(() => page.evaluate(() => /^open-/.test(document.activeElement.id)), 'the focus at the row after a decision');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }

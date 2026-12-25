@@ -1444,7 +1444,7 @@ async function visible_hold(browser, base) {
     await until(page, async () => await card.count() === 1, 'one card for A, with its entry number');
     const text = await card.innerText();
     assert.match(text, /version history is unclear/, 'the card says why it cannot be confirmed');
-    assert.match(text, /Show this entry number to the Quality Manager/, 'the card says what to do');
+    assert.match(text, /Show this entry number to the Section Incharge/, 'the card says what to do');
     assert.equal(await list.locator('li').filter({ hasText: MISSING }).count(), 0, 'no generic unreadable server card beside it');
     assert.equal(await list.locator('li.entry').count(), 1, 'A is listed once');
     assert.equal(await page.getByRole('button', { name: 'Correct and send again', exact: true }).count(), 0, 'no Correct and send again');
@@ -1458,7 +1458,7 @@ async function visible_hold(browser, base) {
       assert.match(t, /1 entry awaits a check of its version history and is not counted\./, sec + ': says the entry awaits a check');
       assert.doesNotMatch(t, MISSING, sec + ': not said to be "not shown in full"');
     }
-    assert.equal((text.match(/Quality Manager/g) || []).length, 1, 'the Quality Manager instruction once on the card');
+    assert.equal((text.match(/Section Incharge/g) || []).length, 1, 'the Section Incharge instruction once on the card');
     assert.equal((await page.evaluate(a => Outbox.get(a), a)).ambiguous, true, 'A is kept as an ambiguous history');
     await card.evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'visible_hold');
     assert.deepEqual(st.errors, []);
@@ -1620,7 +1620,7 @@ async function waiting_chips(browser, base) {
 
 // ---------------------------------------------------------------- Astra R82 eleventh review (e525311)
 const AMBIG = 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.';
-const CANNOT = 'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.';
+const CANNOT = 'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Section Incharge.';
 /** Marks the returned rejection `id` as this tablet's own entry with an ambiguous history (as another tab would). */
 const markAmbiguous = (page, id, payload) => {
   const H0 = require('./r58_workflow.js').helpers;
@@ -2027,7 +2027,7 @@ async function save_failed_after_cancel(browser, base) {
         await card.waitFor({ timeout: 6000 });
         const text = await card.innerText();
         assert.match(text, /An Entry Was Not Saved/i, 'the note says an entry was not saved');
-        assert.match(text, /This entry was not saved or sent\. Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager\./);
+        assert.match(text, /This entry was not saved or sent\. Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Section Incharge\./);
         assert.match(text, /Production · SYN-M1: 47\n[^]*Machining · .+ · shift S1\n+Save pressed at /, 'the note names the entry (machine and count), its station, day and shift, and the press time: ' + JSON.stringify(text));
         const toast = await page.locator('#toast').innerText();
         assert.match(toast, /This entry was not saved or sent\. Enter it again only in the shift shown here/, 'the message on screen asks for the entry again');
@@ -2149,8 +2149,8 @@ async function failed_entry_context(browser, base) {
     assert.ok(pressed.includes(at), `Save pressed at the press (${pressed.join(' or ')}), not at the failure (${failed}): ${at}`);
     assert.match(text, /New Entry|New entry/, 'a new entry, not a correction');
     assert.notEqual(at, failed, 'not the time of the failure');
-    assert.match(text, /Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager\./);
-    assert.equal(await card.getByRole('button', { name: 'Recorded on paper and informed the Quality Manager' }).count(), 1, 'the paper-slip outcome is offered');
+    assert.match(text, /Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Section Incharge\./);
+    assert.equal(await card.getByRole('button', { name: 'Recorded on paper and informed the Section Incharge' }).count(), 1, 'the paper-slip outcome is offered');
     console.log(`  r82 fourteenth M1/L1: "${place}", Save pressed at ${at} (failed at ${failed})`);
     // the shift changes to S2 and the language is switched (the page reloads): the warning stays and names shift S1
     const ctx = await page.evaluate(() => fetch('/api/register/context').then(r => r.json()));
@@ -2201,13 +2201,13 @@ async function failed_entry_handover(browser, base) {
     assert.match(await page.locator('#closeNotSaved').innerText(), /1 entry of this shift was not saved on this tablet/, 'the handover says so');
     assert.ok(await close.isDisabled(), 'Close my shift is off while the warning is unresolved');
     await shot(page, 'failed_entry_handover');
-    await card.getByRole('button', { name: 'Recorded on paper and informed the Quality Manager' }).click();
+    await card.getByRole('button', { name: 'Recorded on paper and informed the Section Incharge' }).click();
     await until(page, async () => !(await nsCard(page).count()) && !(await page.locator('#closeNotSaved').count()), 'the warning goes');
     await until(page, async () => (await page.getByRole('button', { name: 'Close my shift', exact: true }).count()) === 1 && !(await page.getByRole('button', { name: 'Close my shift', exact: true }).isDisabled()), 'Close is on again');
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('rjwl.register.ns1.')).map(k => JSON.parse(localStorage.getItem(k)).length).reduce((a, b) => a + b, 0)), 0, 'nothing kept on the tablet');
     assert.equal(st.posts.filter(p => p.path.endsWith('/submissions')).length, 0, 'nothing sent');
     assert.deepEqual(st.errors, []);
-    console.log('  r82 fourteenth M1 (handover): warning shown, Close off; after "Recorded on paper and informed the Quality Manager" Close on');
+    console.log('  r82 fourteenth M1 (handover): warning shown, Close off; after "Recorded on paper and informed the Section Incharge" Close on');
   } finally { await context.close(); }
 }
 
@@ -2237,8 +2237,8 @@ async function failed_correction_variants(browser, base) {
   const id = require('./r58_workflow.js').helpers.uuid(9141), fails = [];
   for (const [name, how, expect, keep] of [
     ['store failed', 'fail', /This correction was not saved or sent\. The entry it corrects is still on this tablet; please correct it again\./, 40],
-    ['original removed meanwhile', 'gone', /This entry has changed or is no longer on this tablet\. Your correction was not saved\. Check your entries before trying again\. If you are unsure, ask the Quality Manager\./, null],
-    ['newer register version', 'outdated', /This correction was not saved\. Reload the register, find the original entry and correct it again\. If you cannot find it, ask the Quality Manager\./, 40]]) {
+    ['original removed meanwhile', 'gone', /This entry has changed or is no longer on this tablet\. Your correction was not saved\. Check your entries before trying again\. If you are unsure, ask the Section Incharge\./, null],
+    ['newer register version', 'outdated', /This correction was not saved\. Reload the register, find the original entry and correct it again\. If you cannot find it, ask the Section Incharge\./, 40]]) {
     const st = { errors: [] };
     const { context, page } = await H.makerPage(browser, base, st, { stations: [NS_STATION], submit: () => null });
     try {

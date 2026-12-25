@@ -103,7 +103,7 @@ async function amendment_return_names_reviser(browser, base) {
     await sec.getByRole('button', { name: 'Return', exact: true }).click();
     await page.locator('#dlg[open] textarea').fill('Synthetic note');
     await page.locator('#dlgOk').click();
-    await page.locator('#toast:visible').filter({ hasText: 'Returned to the Quality Manager who raised it.' }).waitFor();
+    await page.locator('#toast:visible').filter({ hasText: 'Returned to the Section Incharge who raised it.' }).waitFor();
     assert.equal(sent.decision, 'Return');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
