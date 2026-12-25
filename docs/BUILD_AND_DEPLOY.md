@@ -61,8 +61,8 @@ No secrets are in source. The API refuses to start without these settings (user-
 | `Register:Enabled` | optional, default **false** (B7, Astra H7). The shop-floor register (`/register/`, `/api/register/*`) refuses every operation until this is `true`; the rest of the API is unaffected |
 | `Register:Participants` | optional; employee codes (comma, semicolon or space separated) of the people of a supervised trial. When set, only they may use the register. On a server with `Register:SyntheticData` off and no `Register:Cutover`, the register refuses everyone until this list is set |
 | `Register:SyntheticData` | optional, default false; `true` only on a test server with synthetic data (screens show "Synthetic data – not plant figures") |
-| `Register:Cutover` | optional; the date from which the register's approved entries count as plant figures in reports. A reporting rule only: it does not decide who may record ([register README](register/README.md), *Migration*) |
-| `Register:ApprovalLevels` | Set explicitly to **2** for confirmed rules. The packaged configuration ships with 2 and the register off. The missing-key fallback of 1 is for legacy regression only. Keep the register disabled pending approval. See the R117 installation guide. |
+| `Register:Cutover` | optional; the date from which the register's approved entries count as plant figures in reports. A reporting rule only: it does not decide who may record (`docs/register/README.md` in the source repository, *Migration*) |
+| `Register:ApprovalLevels` | Set explicitly to **2** for confirmed rules. The packaged configuration ships with 2 and the register off. The missing-key fallback of 1 is for legacy regression only. Keep the register disabled pending approval. See the installation guide of this release (`INSTALL.md`). |
 
 Connection strings: add `Connect Timeout=5` so that, while a database is down, requests fail after about 5 seconds instead of the default 15 per attempt (a report touches several databases). After a database restart the API recovers by itself; readiness clears the connection pools when a database could not be reached (measured: "ok" again within about 10 seconds of the databases being online).
 
@@ -88,7 +88,7 @@ python3 tools/register/verify.py package ../release-folder
 ```bash
 python3 tools/register/verify.py release ../release-folder
 ```
-Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel as a Windows service). Set `ASPNETCORE_ENVIRONMENT=Production`. `Directory.Build.props` sets `UseAppHost=false`, so there is no `.exe`; IIS and `dotnet Quality.Api.dll` work, or remove that line.
+Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel as a Windows service). [WINDOWS_IIS_GUIDE.md](WINDOWS_IIS_GUIDE.md) has the steps for IIS: site, application pool, secrets, folder rights, keys, replacing files and going back. It has not been carried out on Windows yet. Set `ASPNETCORE_ENVIRONMENT=Production`. `Directory.Build.props` sets `UseAppHost=false`, so there is no `.exe`; IIS and `dotnet Quality.Api.dll` work, or remove that line.
 3. Check: `GET /api/health` → 200; `GET /api/health/ready` → 200 with every component `ok` (`register` reads `off` while `Register:Enabled` is not set; when it is set, `ok` only if the API login holds the register's grants); `https://<server>/dashboard/` shows the sign-in page.
 4. Sign in as the bootstrap administrator in the app, create the real users, then remove the `Bootstrap:*` settings and restart.
 5. **Run one instance.** The login throttle counters are in memory per instance. With several instances behind a load balancer the limits apply per instance; move them to a shared store first if that matters.
@@ -128,7 +128,7 @@ dotnet build src/Quality.Mobile -f net10.0-android -c Debug
 Output: `src/Quality.Mobile/bin/Debug/net10.0-android/com.yourcompany.qualityrejection-Signed.apk`, signed with the **debug** key. For testing only: it cannot be upgraded by a release-signed build, and it accepts the development certificate for `10.0.2.2`/`localhost`.
 
 ### Signed release APK
-1. Decide the package id ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) #3) and set `ApplicationId` in `src/Quality.Mobile/Quality.Mobile.csproj`. Bump `ApplicationVersion` for every release.
+1. Decide the package id (`docs/BUSINESS_DECISIONS.md` in the source repository, #3) and set `ApplicationId` in `src/Quality.Mobile/Quality.Mobile.csproj`. Bump `ApplicationVersion` for every release.
 2. Create a keystore once and **back it up**. Losing it means installed apps can never be updated.
 ```bash
 keytool -genkey -v -keystore qualityrejection.keystore -alias qr -keyalg RSA -keysize 2048 -validity 10000
@@ -152,7 +152,7 @@ The app is .NET MAUI, so the same screens and logic run on iOS. **Apple allows i
 
 ### What RJWL needs
 * A **Mac** with the current Xcode required by .NET 10 MAUI (`dotnet workload install maui-ios` tells you if Xcode is too old), the .NET 10 SDK, and the `maui-ios` workload. Visual Studio on Windows can also build iOS when paired with that Mac (set `QR_ENABLE_IOS=true`).
-* An **Apple Developer account** in RJWL's name, an **App ID** equal to the app's `ApplicationId` (decide the final id first: decision #10), and a way to put the app on company devices: **TestFlight** (simple, test builds expire after 90 days), **Apple Business Manager custom app** (private App Store distribution), or the **Apple Developer Enterprise Program** (in-house distribution; Apple restricts eligibility). See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) #20.
+* An **Apple Developer account** in RJWL's name, an **App ID** equal to the app's `ApplicationId` (decide the final id first: decision #10), and a way to put the app on company devices: **TestFlight** (simple, test builds expire after 90 days), **Apple Business Manager custom app** (private App Store distribution), or the **Apple Developer Enterprise Program** (in-house distribution; Apple restricts eligibility). See `docs/BUSINESS_DECISIONS.md` in the source repository, #20.
 * iPhones or iPads with **iOS 15 or later**.
 
 ### Build on the Mac

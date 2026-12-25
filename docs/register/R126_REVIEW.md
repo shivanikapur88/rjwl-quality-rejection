@@ -45,7 +45,7 @@ One of the two complete SQL runs now has snapshot reading off, which is SQL Serv
 
     python tools/register/practice/private_package_check.py PAGE.html REFERENCE.xlsx RESULT.xlsx
 
-Run it outside Git, on authorised files only. The screen shows counts. The names are in the result file, and the tool refuses to write it inside a source folder. A name with an addition, for example in brackets, is another name. Two spellings are shown side by side and never joined. See the [practice guide](../../tools/register/practice/README.md).
+Run it outside Git, on authorised files only. The screen shows counts. The names are in the result file, and the tool refuses to write it inside a source folder. A name with an addition, for example in brackets, is another name. Two spellings are shown side by side and never joined. See the practice guide (`tools/register/practice/README.md`).
 
 ## Install
 

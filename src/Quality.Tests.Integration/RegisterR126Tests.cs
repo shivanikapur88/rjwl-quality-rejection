@@ -21,13 +21,11 @@ public sealed partial class RegisterTests
         await work(new RegisterTests(own));
     }
 
-    /// <summary>The second person acts at the moment the decision is about to be written. Waited: they had no answer after 1.2 seconds.</summary>
-    private static async Task<(Res Decision, Res Other, bool Waited)> AtTheWrite(Floor f, Func<Task<Res>> decide, Func<Task<Res>> other)
+    /// <summary>The second person acts at the moment the decision is about to be written. Waited (R128): SQL Server showed him waiting for a
+    /// lock of the open decision; before, he had no answer after 1.2 seconds, which a busy machine also shows.</summary>
+    private async Task<(Res Decision, Res Other, bool Waited)> AtTheWrite(Floor f, Func<Task<Res>> decide, Func<Task<Res>> other)
     {
-        var hook = f.App.Services.GetRequiredService<RegisterReadHook>(); Task<Res>? second = null; var waited = false;
-        hook.BeforeDecisionWrite = async () => { hook.BeforeDecisionWrite = null; second = other(); await Task.WhenAny(second, Task.Delay(1200)); waited = !second.IsCompleted; };
-        try { var first = await decide(); Assert.NotNull(second); return (first, await second!, waited); }
-        finally { hook.BeforeDecisionWrite = null; }
+        var x = await AtTheWriteSeen(f, decide, other); return (x.Decision, x.Other, x.Lock is not null);
     }
 
     private static void Is(HttpStatusCode status, string? code, Res r, string what) =>
@@ -66,15 +64,18 @@ public sealed partial class RegisterTests
         Is(HttpStatusCode.OK, null, await Start(f.OpM, "MC-LINE", d, "A", f.M1), "start"); var tester = await MakerAsync(f, d, "LEAK");
         RegisterPayload rework = R76Fault(f.Model, 1), reject = Rej(f.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: f.Model, die: f.Die1);
         RegisterPayload Leak(string wheel) => new() { MachineId = f.M1, WheelId = wheel, CastingDate = d.AddDays(-1), LeakResult = "Fail" };
-        var n = 0;
+        var n = 0; List<double> beside = [], alone = [];
         async Task Beside(string what, Func<Task<Res>> decide)
         {
             foreach (var (kind, save) in new (string, Func<Task<Res>>)[] {
                 ("rework", () => Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rework, rework)), ("a reject", () => Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, reject)),
                 ("a leak test", () => Submit(tester, "LEAK", d, "A", RegisterKinds.LeakTest, Leak($"SYN-R126-{n++}"))) })
             {
-                var (first, other, waited) = await AtTheWrite(f, decide, save);
-                Is(HttpStatusCode.OK, null, first, $"{what} beside {kind}"); Is(HttpStatusCode.Created, null, other, $"{kind} beside {what}"); Assert.False(waited, $"{kind} waited for {what}");
+                // R128: the decision's transaction is open and holds the booking's lock; the save has its answer before the decision goes on
+                var x = await AtTheWriteSeen(f, decide, save);
+                Is(HttpStatusCode.OK, null, x.Decision, $"{what} beside {kind}"); Is(HttpStatusCode.Created, null, x.Other, $"{kind} beside {what}");
+                Assert.True(x.Open == 1 && x.Holds.Contains("qr-register-chain"), $"{what}: {x.Open} open transactions, holding {x.Holds}"); Assert.True(x.Lock is null, $"{kind} waited for {what}: {x.Lock}");
+                var clock = System.Diagnostics.Stopwatch.StartNew(); Is(HttpStatusCode.Created, null, await save(), $"{kind} alone"); alone.Add(clock.Elapsed.TotalMilliseconds); beside.Add(x.Took.TotalMilliseconds);
             }
         }
         // each call decides a change (or a booking) of its own
@@ -92,6 +93,7 @@ public sealed partial class RegisterTests
             var ready = new Queue<Guid>(); for (var i = 0; i < 3; i++) ready.Enqueue(await Posted(f, f.OpM, "MC-LINE", d, RegisterKinds.Rework, rework));
             await Beside(word, () => Result(f.SupA, ready.Dequeue(), word, null));
         }
+        SavesKeepTheirPace(beside, alone);
         // the reviewer's own case: four makers keep saving while the HOD approves changes. Nobody is told to try again.
         var makers = new List<HttpClient> { f.OpM };
         while (makers.Count < 4) makers.Add(await MakerAsync(f, d, "MC-LINE"));

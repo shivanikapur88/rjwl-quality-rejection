@@ -1,7 +1,6 @@
 """Exercise the packaged synthetic workbook. Supply the generated Worked-shift.xlsx."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import subprocess
 import sys
 import openpyxl
 
@@ -43,9 +42,7 @@ with TemporaryDirectory() as temp:
         for sheet, cell, new_value in edits:
             wb[sheet][cell] = new_value
         wb.save(root/(name+'.xlsx'))
-    subprocess.run(['soffice','-env:UserInstallation='+(root/'profile').as_uri(),
-                    '--headless','--convert-to','xlsx','--outdir',str(dest),
-                    *map(str,sorted(root.glob('*.xlsx')))], check=True)
+    from office import recalculate; recalculate(sorted(root.glob('*.xlsx')), dest)
     for name in cases:
         wb = openpyxl.load_workbook(dest/(name+'.xlsx'),data_only=True)
         assert not any(c.data_type=='e' for s in wb for row in s for c in row),name

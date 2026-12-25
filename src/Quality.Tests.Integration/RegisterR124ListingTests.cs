@@ -39,10 +39,10 @@ public sealed partial class RegisterTests
         Assert.NotNull(await listing);
     }
 
-    [Fact]
+    [Fact(Skip = Measuring.Off, SkipType = typeof(Measuring), SkipUnless = nameof(Measuring.R124_LISTING))]
     public async Task R124_measure_the_listing_beside_bookings()
     {
-        if (Environment.GetEnvironmentVariable("R124_LISTING") is not { Length: > 0 } path) return;
+        var path = Environment.GetEnvironmentVariable("R124_LISTING")!;
         int Env(string n, int otherwise) => int.Parse(Environment.GetEnvironmentVariable(n) ?? otherwise.ToString());
         await using var own = new SqlFixture(); await own.InitializeAsync();
         await new RegisterTests(own).ListingCostAsync(own.Prefix + "_Master", Env("R124_ROOTS", 20000), Env("R124_AMENDS", 1), Env("R124_REPEAT", 5), path);
