@@ -8831,13 +8831,12 @@
     const later = [];
     // R127: the summary for the Plant Head. Booking lists stay in the complete print and in Excel, and the page says so.
     const SUMMARY = ['Executive summary', 'Stage-wise calculation', 'Die-wise rejection', 'Stage performance', 'Defect Pareto', 'Plant Head review', 'Period trends', 'Open review'];
-    let printing = false;   // R128: a second press while the lists are read prints nothing more
+    let printWaits = false;   // R128: a second press while the lists are read prints nothing more
     const printed = async short => {
-      if (printing) return; printing = true;
-      try { await printNow(short); } finally { printing = false; }
-    };
-    const printNow = async short => {
-      if (!short && omitted().length && !await complete()) return;
+      if (!short && omitted().length) {
+        if (printWaits) return; printWaits = true;
+        try { if (!await complete()) return; } finally { printWaits = false; }
+      }
       if (!short) later.splice(0).forEach(b => { if (b.isConnected) b.click(); });
       const clone = panel.cloneNode(true);
       if (short) {
