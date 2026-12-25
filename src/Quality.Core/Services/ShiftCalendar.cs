@@ -132,6 +132,10 @@ public sealed class ShiftCalendar
     /// has its historical hours only on a production day <paramref name="on"/> before the S1/S2 cutover.</summary>
     public bool HasWindow(string? code, DateOnly? on = null) => code is not null && (_byStart.Any(x => x.Code == code) || (_retiredByStart.Any(x => x.Code == code) && InHistory(on)));
 
+    /// <summary>R128 D11: <paramref name="code"/> is a shift of production day <paramref name="on"/>: a retired one only before the S1/S2
+    /// cutover, and one that came with the cutover only from it. With no cutover set, every active or historical shift.</summary>
+    public bool InForce(string? code, DateOnly on) => HasWindow(code, on) && (HistoricalUntil is not DateOnly until || on >= until || HistoricalCodes.Contains(code!));
+
     /// <summary>R62 (Astra R61 M6): a retired shift whose historical hours cannot be established. R63 (Astra R62 M5): it is not a shift
     /// of the named historical schedule (or that schedule is incomplete in the table), or the booking is dated on or after the S1/S2
     /// cutover. Its machines are never checked against the whole day: the check says so.</summary>

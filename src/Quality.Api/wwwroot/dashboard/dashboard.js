@@ -765,7 +765,8 @@
     el('prodTemplate').addEventListener('click', () => {
       const d = cal ? cal.productionDate : isoDay(new Date());
       // Example rows only: replace the shop and machine codes with your own (the codes shown in "Top machines" or the app).
-      const csv = `shop,machine,date,shift,produced\nGDC,YOUR-MACHINE-CODE,${d},A,1200\nGDC,YOUR-MACHINE-CODE,${d},B,1150\n`;
+      // R128 D11: one example row for each shift in use, from the plant's calendar
+      const csv = 'shop,machine,date,shift,produced\n' + shifts.map((s, i) => `GDC,YOUR-MACHINE-CODE,${d},${s.shiftCode},${1200 - 50 * i}\n`).join('');
       const a = make('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'production-counts-template.csv';
       document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     });

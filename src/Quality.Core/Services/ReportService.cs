@@ -439,6 +439,7 @@ public sealed class ProductionCountService
                 if (m is null) { problems.Add(new(n, $"Machine '{r.MachineCode}' is not a machine of {shop.ShopCode}.")); continue; }
                 var shift = (r.ShiftCode ?? "").Trim();
                 if (!cal.IsKnownShift(shift)) { problems.Add(new(n, $"Unknown shift '{r.ShiftCode}'.")); continue; }
+                if (!cal.InForce(shift, r.ProductionDate)) { problems.Add(new(n, $"Shift '{shift}' was not in use on {r.ProductionDate:yyyy-MM-dd}.")); continue; }   // R128 D11
                 if (r.ProductionDate > today) { problems.Add(new(n, "Production date is in the future.")); continue; }
                 if (r.ProductionDate < today.AddDays(-400)) { problems.Add(new(n, "Production date is more than 400 days ago.")); continue; }
                 if (r.ProducedQuantity < 0 || r.ProducedQuantity > MaxProduced) { problems.Add(new(n, $"Produced quantity must be 0 to {MaxProduced}.")); continue; }

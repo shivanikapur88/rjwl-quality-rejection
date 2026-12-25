@@ -437,7 +437,7 @@ public static class BindingReasons
 public sealed record EffectiveBooking(Guid SubmissionId, int Version, RegisterPayload Payload, IReadOnlyList<int>? Authors = null);
 public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Pending, int Returned, int MissingCounts, int UnconfirmedZero,
     int Unsynced, DateTime? LastSync, IReadOnlyList<MachineShiftRow> Machines, IReadOnlyList<string> Exceptions, IReadOnlyList<int> Supervisors, IReadOnlyList<ShiftAttendance> Attendance,
-    IReadOnlyList<PendingHandover>? Handovers = null, string? Note = null, CloseReceipt? Close = null, int AwaitingApproval = 0, int AdjustmentsAwaitingApproval = 0, int AwaitingVerification = 0, int AwaitingAnotherHod = 0);
+    IReadOnlyList<PendingHandover>? Handovers = null, string? Note = null, CloseReceipt? Close = null, int AwaitingApproval = 0, int AdjustmentsAwaitingApproval = 0, int AwaitingVerification = 0, int AwaitingAnotherHod = 0, int CountsAwaitingApproval = 0);
 /// <summary>B3 (Astra H4): an operator stint of this shop-shift whose tablet has not reported that nothing is left on it.</summary>
 public sealed record PendingHandover(Guid AttendanceId, int UserId, string Name, string? StationCode, DateTime StartedAt, DateTime? EndedAt);
 public sealed record DefectCount(string Defect, int Qty);
@@ -1313,7 +1313,7 @@ public sealed class RegisterService
             {
                 var close = await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode);
                 lateClose = ShiftCloseStatus.IsFinal(close?.Status) && await LateAfterClose(close!);
-                if (ShiftCloseStatus.IsFinal(close?.Status) && !lateClose) return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
+                if (ShiftCloseStatus.IsFinal(close?.Status) && !lateClose) return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment.");
             }
             if (!amendment)
             {
@@ -1328,7 +1328,7 @@ public sealed class RegisterService
                 // came first (review L1: a stint ended at a move and marked handed over later stops at the move).
                 if (lateClose && (origin == null || origin.Id != r.AttendanceId || r.SavedAtUtc!.Value.UtcDateTime < origin.StartedAt ||
                         Earliest(origin.HandoverAt, origin.EndedAt) is DateTime stop && r.SavedAtUtc.Value.UtcDateTime >= stop))
-                    return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
+                    return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment.");
                 if (!lateClose && StintEndedFor(mine, station.Code, r.AttendanceId,
                         await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode)))
                     return Fail<SubmitResult>(ErrorKind.Conflict, "stint_ended", StintEnded);
@@ -2992,7 +2992,13 @@ public sealed class RegisterService
         var rosterStations = (await StationsDuringAsync(from, to))
             .Select(st => st with { Kinds = ActionsAt(st) }).ToList();
         var roster = StationMachines.Producing(shopId, rosterStations, await RosterAsync(shopId, date, shift));
-        var machines = MachineShiftRules.Classify(roster, facts);
+        // R128 D15: a machine whose count was entered but is not approved yet is not one without a count
+        string? Waits(int machineId)
+        {
+            var counts = all.Where(s => s.Kind == RegisterKinds.Production && s.AmendsSubmissionId is null && s.Current.MachineId == machineId).ToList();
+            return counts.Any(s => SubmissionStatus.IsAwaitingReview(s.Status)) ? "awaiting" : counts.Any(s => s.Status == SubmissionStatus.Returned) ? "returned" : null;
+        }
+        var machines = MachineShiftRules.Classify(roster, facts).Select(m => m.State == MachineShiftState.CountMissing ? m with { CountWaits = Waits(m.MachineId) } : m).ToList();
         int pending = all.Count(s => s.Status == SubmissionStatus.Submitted), returned = all.Count(s => s.Status == SubmissionStatus.Returned);
         int verified = all.Count(s => s.Status == SubmissionStatus.Verified);   // R55: verified, awaiting the approver
         // R57 (Astra R56 M4): the same queues as the morning screen. With two levels a submitted amendment or reversal skips
@@ -3001,7 +3007,7 @@ public sealed class RegisterService
         // R61 (Astra R60 H3): a HOD's month-end resolution waits for ANOTHER HOD (Awaiting.AnotherHod), never for verification
         int anotherHod = all.Count(s => AwaitingOf(s, _options.TwoLevel) == Awaiting.AnotherHod);
         int toVerify = pending - adjustments - (_options.TwoLevel ? anotherHod : 0);
-        int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
+        int counted = machines.Count(m => m.CountWaits == "awaiting"), missing = machines.Count(m => m.State == MachineShiftState.CountMissing) - counted, unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
         var ex = new List<string>();
         if (machines.Any(m => m.State == MachineShiftState.Conflict)) ex.Add(MachineShiftState.Conflict);
         if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} pending for verification" : $"{toVerify} awaiting approval");
@@ -3010,6 +3016,7 @@ public sealed class RegisterService
         if (adjustments > 0) ex.Add(adjustments == 1 ? "1 adjustment awaiting the HOD's approval" : $"{adjustments} adjustments awaiting the HOD's approval");
         if (returned > 0) ex.Add($"{returned} returned for correction");
         if (missing > 0) ex.Add($"{missing} machine{(missing > 1 ? "s" : "")} without a production count");
+        if (counted > 0) ex.Add($"{counted} machine{(counted > 1 ? "s" : "")} with a production count awaiting approval");
         if (unconfirmed > 0) ex.Add($"{unconfirmed} machine{(unconfirmed > 1 ? "s" : "")} ran with no rejects punched and none confirmed");
         if (unsynced > 0) ex.Add($"{unsynced} saved on a tablet and not yet confirmed by the server");
         // B3 (Astra H4): every operator who worked this shop-shift hands over: their tablet reported nothing of the shift left on
@@ -3030,7 +3037,7 @@ public sealed class RegisterService
         foreach (var id in sups) { var user = await _master.GetUserAsync(id); if (user is { IsActive: true } && RegisterRoleMap.For(user.Role?.RoleName ?? "") == RegisterRoles.QualityManager) supervisors.Add(id); }
         supervisors.AddRange((await _store.GetCoversAsync(shopId, date, shift)).Select(c => c.UserId));
         return new HandoverView(shopId, date, shift, status, pending, returned, missing, unconfirmed, unsynced, await _store.LastReceiptAsync(shopId, date, shift), machines, ex, supervisors.Distinct().OrderBy(x => x).ToList(),
-            attendance, handovers, close?.Note, AwaitingApproval: verified, AdjustmentsAwaitingApproval: adjustments, AwaitingVerification: _options.TwoLevel ? toVerify : 0, AwaitingAnotherHod: anotherHod);
+            attendance, handovers, close?.Note, AwaitingApproval: verified, AdjustmentsAwaitingApproval: adjustments, AwaitingVerification: _options.TwoLevel ? toVerify : 0, AwaitingAnotherHod: anotherHod, CountsAwaitingApproval: counted);
     }
 
     /// <summary>
