@@ -74,6 +74,7 @@ Found by our own check of R127 and corrected here. "Reproduced" means that a tes
 | 22 Low | No record of who changed a maker's stations or added and retired a cavity | Recorded | Covered |
 | 23 Low | "Save and book the next" showed a program error over a filled form | The next form opens | Reproduced: `r128_tablet.js` |
 | 24 Low | A second press on "Print or save PDF" while the lists were read printed twice | Printed once | Reproduced: `r128-reports.cjs` |
+| 25 Medium | Two people who decided selections at the same moment, or a selection beside a decision on one of its entries, could get "Please try again" from the database. Nothing was half stored | A selection no longer keeps everything it reads locked. It holds its number and its entries, checks all of them, and then writes | Reproduced: `RegisterR128SelectionTests` |
 
 One slowdown was made in this round and removed again before the final commit. The new line under a cut table laid out the management report once for each of its tables, closed ones too, which cost about a quarter of a second. Tables are now measured together, and one in a closed section waits until the section opens.
 
@@ -128,6 +129,8 @@ R127 sent every list of the management report at once. The largest new one, the 
 
 The eighteen cases of R127 stay, with snapshot reading on and off. `r128-identity.cjs` shows the refusal of a used number between a real tablet screen and a real server. The identity cases are new and run beside them. The test that a decision never holds up another person's save (`R126_M1`) no longer depends on how busy the computer is: it holds the decision open and reads from SQL Server what each save waits for. The time limit of 1,200 ms stays, measured against the same save alone.
 
+Number 25 was found late. In an otherwise clean run, one of the eighteen cases failed once, in the second of its two passes. SQL Server's report showed why: a selection ran at the strictest isolation level and kept the end of the decisions table locked. R126 had removed this for single decisions, but not for selections. A second cause appeared while testing the correction: with snapshot reading off, a selection wrote one entry and then read the next, and could meet another selection that did the same. The first of the three new tests holds the other decision open between its two writes, so with snapshot reading on it fails every time on R127. The other two let people act together, with snapshot reading on and off, and failed in both modes on R127.
+
 ## Check it yourself
 
     python tools/register/verify.py fast
@@ -143,6 +146,7 @@ A run that could not start ends with code 3 and is never counted as a pass. Test
 No limit was raised and no test was removed. What changed, and why:
 
 * **The time of day.** An entry for a shift that has not begun is refused now. About 25 server tests set their clock so that the shift they book in has begun. `run.sh` gives the walkthrough's test database three shifts that have all begun by the time it starts, and runs `r59_screens.js` one production day later behind the test clock. Without this, the new rule would let the walkthrough pass only late in the evening.
+* **The count of deadlocks** in the eighteen cases waits for SQL Server's report when the server's own counter has moved. The report can come up to two minutes late, so the count could still say 0. The failed answer itself was always counted.
 * **One refusal code** is more precise: `approval_reversed_since` instead of `approval_rules`.
 * **The wording.** Some scripts look for the new texts: Section Incharge and HOD, "1 booking", who approves an amendment, and the time a wheel was found with the day as on the other screens.
 

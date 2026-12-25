@@ -638,6 +638,20 @@ public sealed class EfRegisterStore : IRegisterStore
         if (rc < 0) throw new RegisterShiftBusyException();
     }
 
+    public async Task HoldEntriesAsync(IReadOnlyCollection<Guid> ids)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("HoldEntriesAsync runs inside the caller's transaction.");
+        // one request, one entry after the other in one fixed order (a set in one statement would be locked in an order the server chooses)
+        await _db.Database.ExecuteSqlRawAsync("""
+            DECLARE @all nvarchar(max) = {0}, @k int = 0, @s nvarchar(20);
+            WHILE @k * 36 < LEN(@all)
+            BEGIN
+                SELECT @s = Status FROM qa.RegisterSubmissions WITH (UPDLOCK, ROWLOCK) WHERE SubmissionId = CAST(SUBSTRING(@all, @k * 36 + 1, 36) AS uniqueidentifier);
+                SET @k += 1;
+            END
+            """, string.Concat(ids.Distinct().Order().Select(i => i.ToString("D"))));
+    }
+
     public async Task<DecisionGroup?> GetDecisionGroupAsync(Guid groupId) =>
         await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().Where(x => x.GroupId == groupId)
             .Select(x => new DecisionGroup(x.GroupId, x.Decision, x.DecidedBy, DateTime.SpecifyKind(x.DecidedAt, DateTimeKind.Utc), x.Note, x.MemberCount, x.Members)).FirstOrDefaultAsync();
@@ -648,7 +662,7 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("TryAddDecisionGroupAsync runs inside the group's transaction.");
         // the group number's lock first: a second copy of the same group waits here, then finds the row
-        await HoldKeyAsync($"qr-register-group:{g.GroupId:D}");
+        await HoldKeyAsync(RegisterService.GroupKey(g.GroupId));
         if (await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
         // R62 (Astra R61 H1): a number closed by a refusal or a settle (or reserved by db/24) is never recorded
         if (await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
@@ -657,9 +671,9 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
-    public Task<DecisionGroup?> CloseGroupIdAsync(Guid groupId) => InTransactionAsync(async () =>
+    // R128: the number's lock alone; two people closing two different numbers never wait for each other
+    public Task<DecisionGroup?> CloseGroupIdAsync(Guid groupId) => InChainAsync(RegisterService.GroupKey(groupId), async () =>
     {
-        await HoldKeyAsync($"qr-register-group:{groupId:D}");
         if (await GetDecisionGroupAsync(groupId) is { } g) return g;
         if (!await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == groupId))
         {

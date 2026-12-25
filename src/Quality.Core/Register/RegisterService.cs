@@ -170,6 +170,9 @@ public interface IRegisterStore
     /// What the decision relies on is protected by name: the chain's lock (what is in force, HOLD closing, results), the wheel's lock (no
     /// retest) and the write itself, which changes the entry only at the status and version that were checked.</summary>
     Task<T> InChainAsync<T>(string chain, Func<Task<T>> work) => InTransactionAsync(async () => { await HoldKeyAsync(chain); return await work(); });
+    /// <summary>R128: keeps these entries for the caller's transaction, always in the same order, so that two selections that share entries
+    /// wait for each other instead of each holding what the other needs. Reading them stays possible.</summary>
+    Task HoldEntriesAsync(IReadOnlyCollection<Guid> ids) => Task.CompletedTask;
     /// <summary>B3: a reconciliation of the register with the plant's DPR workbook, kept for the month (append only).</summary>
     Task<long> AddReconciliationAsync(ReconciliationRun run);
     Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit);
@@ -1164,6 +1167,7 @@ public sealed class RegisterService
         return await UniqueHoldOwnerAsync(shop, h.Day, h.Shift, tag, root?.SubmissionId, false);
     }
 
+    public static string GroupKey(Guid groupId) => "qr-register-group:" + groupId.ToString("D");
     public static string ChainKey(Guid rootId) => "qr-register-chain:" + rootId.ToString("N");
 
     private async Task<(RegisterPayload? InForce, IReadOnlySet<Guid> Own)> InForceAsync(Submission target, Guid? exclude)
@@ -2352,9 +2356,16 @@ public sealed class RegisterService
         var at = Now;
         try
         {
-            await _store.InTransactionAsync(async () =>
+            // R128: as a single decision (R126), a selection does not keep everything it reads locked. It used to, up to the end of the
+            // decisions, so an approval of one of its entries on its own could meet it half-way and one of the two was refused with
+            // "Please try again". What it relies on is held by name: the group's number, its entries, and each write at the version checked.
+            await _store.InChainAsync(GroupKey(r.GroupId), async () =>
             {
+                await _store.HoldEntriesAsync(items.Select(i => i.SubmissionId).ToList());
                 if (!await _store.TryAddDecisionGroupAsync(new DecisionGroup(r.GroupId, r.Decision, u.Id, at, groupNote, items.Count, members))) throw new GroupRecorded();
+                // every entry is checked before the first one is written: a selection that reads after it has written can wait for another
+                // selection that does the same, and one of the two would be ended
+                var writes = new List<(Submission Entry, SubmissionDecision Decision, string Status, string Name)>();
                 for (var k = 0; k < items.Count; k++)
                 {
                     var i = items[k];
@@ -2367,9 +2378,11 @@ public sealed class RegisterService
                         throw new GroupAbort(new ServiceError(ErrorKind.Validation, "group_amendment", $"Nothing was decided: {Which(s)} is an amendment or reversal; approve it on its own.", [i.SubmissionId.ToString()]));
                     var (err, d, status) = await CheckDecisionAsync(u, s, new DecideRequest(i.Version, r.Decision, null, null), at, note);
                     if (err is not null) throw new GroupAbort(new ServiceError(err.Kind, err.Code, $"Nothing was decided: {Which(s)}: {err.Message}", [i.SubmissionId.ToString()]));
-                    if (!await _store.TryDecideAsync(s.SubmissionId, s.Status, s.CurrentVersion, d!, status!))
-                        throw new GroupAbort(new ServiceError(ErrorKind.Conflict, "decided_meanwhile", $"Nothing was decided: {Which(s)} was decided or changed meanwhile.", [i.SubmissionId.ToString()]));
+                    writes.Add((s, d!, status!, Which(s)));
                 }
+                foreach (var (s, d, status, name) in writes)
+                    if (!await _store.TryDecideAsync(s.SubmissionId, s.Status, s.CurrentVersion, d, status))
+                        throw new GroupAbort(new ServiceError(ErrorKind.Conflict, "decided_meanwhile", $"Nothing was decided: {name} was decided or changed meanwhile.", [s.SubmissionId.ToString()]));
                 return true;
             });
         }

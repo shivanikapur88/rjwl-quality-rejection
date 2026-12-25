@@ -131,6 +131,7 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 | T18 | Check | An older change never undoes a later cancellation, and two copies are never both cancelled as copies of each other | Implemented | `RegisterService.cs` | To approve | `RegisterR128IdentityTests` | – |
 | T19 | Check | Nothing is booked or closed in a shift that has not started | Implemented, by the server's clock and without tolerance | `RegisterService.cs` (`NotBegunAsync`) | Entry form | `R128_D5_nothing_is_booked_or_closed_in_a_shift_that_has_not_started` | – |
 | T20 | Check | A Section Incharge sees the figures of their own shops, named as a part, without the plant verdict | Implemented | `RegisterService.cs`, `RegisterSheets.cs` | Morning, Period, sheets | `R128_D6_the_rejection_sheets_show_a_section_incharge_their_own_shops`, `r128-reports.cjs` | Decision 21 |
+| T21 | Found in R128 | People who decide selections at the same moment each get an answer from the rules, never "try again" from the database | Implemented | `RegisterService.cs` (`GroupDecideOnceAsync`), `EfRegisterStore.cs` (`HoldEntriesAsync`) | To verify, To approve | `RegisterR128SelectionTests` | – |
 
 ## The five workflows, screen by screen
 

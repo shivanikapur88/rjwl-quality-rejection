@@ -58,8 +58,13 @@ public sealed partial class RegisterTests
         {
             // the server names the database in every deadlock report; only this test's own database counts
             const string dead = "SELECT COUNT(*) FROM (SELECT CAST(t.target_data AS xml) x FROM sys.dm_xe_session_targets t JOIN sys.dm_xe_sessions s ON s.address = t.event_session_address WHERE s.name = N'system_health' AND t.target_name = N'ring_buffer') r CROSS APPLY r.x.nodes('//event[@name=\"xml_deadlock_report\"]') e(n) WHERE CAST(e.n.query('.') AS nvarchar(max)) LIKE N'%' + DB_NAME() + N'%'";
-            var before = await Sql(dead); var e = new Evidence(number, name, expected);
-            await work(e); await AuditAsync(number); e.Done(mode, await Sql(dead) - before);
+            // R128: that report is written some seconds after the deadlock itself (up to two minutes), so its number alone could still say 0.
+            // The server's own counter moves at once; when it moved, the report is waited for before the case is judged.
+            const string total = "SELECT CAST(MAX(cntr_value) AS int) FROM sys.dm_os_performance_counters WHERE counter_name LIKE N'Number of Deadlocks/sec%' AND instance_name LIKE N'[_]Total%'";
+            var (before, met) = (await Sql(dead), await Sql(total)); var e = new Evidence(number, name, expected);
+            await work(e); await AuditAsync(number); var clock = Stopwatch.StartNew(); var now = await Sql(dead);
+            if (await Sql(total) > met) while (now == before && clock.Elapsed < TimeSpan.FromSeconds(130)) { await Task.Delay(1000, TestContext.Current.CancellationToken); now = await Sql(dead); }
+            e.Done(mode, now - before);
         }
 
         /// <summary>Until every one of the others has finished or stands in a queue of the server: no fixed wait.</summary>
