@@ -10,12 +10,16 @@
 //   switched_off_waits         the register switched off during a send: the entry waits and is sent again (D12)
 //   clock_wrong_at_save        a tablet clock minutes wrong: Save says so and keeps the values (D13)
 //   clock_refused_can_be_saved a detection time refused for the clock: put right by the measured difference once the maker confirms it (D13)
+//   clock_right_again_before_sending  R129: the clock was wrong at Save and right again at the send: the difference seen at Save explains it; without one the entry
+//                              says what to do and offers no form that could only be refused; a clock behind, and a right one, too
 //   clock_little_ahead_waits   under two minutes ahead: sent again by itself, never refused (D13)
 //   casting_cell_first         GDC names the empty casting cell, not the machine (D16)
 //   count_awaiting_approval    the handover says a count waits for approval (D15)
 //   save_and_next              "Save and book the next" saves once and opens an empty form (R127: an error of the program under the saved form)
 //   open_in_sight              the review table keeps Open in sight at 390 and 800 (R127: cut or off the screen); after Escape or Cancel on
 //                              "Wrong Entry" the focus is on that button again (R127: on the page)
+//   nothing_under_open         R129: no column lies under Open at 1280, 800 and 390; on a phone every figure stands under its heading; Hindi has the button's word
+//   group_refusal_words        R129: a refused selection says once that nothing was decided, in Hindi too, with the day as on the other screens
 //   dashboard                  every control of the dashboard is 44 px high on a touch tablet; no cavity link; the count template names S1 and S2
 //   words                      role names, changed fields in words, one booking, an empty Punch card, Hindi notes (D17, L22)
 // Run alone: node tools/register/e2e/r128_tablet.js [check names]
@@ -205,6 +209,39 @@ async function clock_refused_can_be_saved(browser, base) {
     await until(async () => (await t.rows()).length === 0, 'no copy stays'); assert.deepEqual(t.st.errors, []);
   } finally { await t.context.close(); }
 }
+async function clock_right_again_before_sending(browser, base) {
+  const online = t => { t.st.down = false; return t.page.evaluate(() => window.dispatchEvent(new Event('online'))); };
+  { // 30 minutes ahead at Save without a network, right again before the send (automatic date and time)
+    const t = await clockTablet(browser, base, 0);
+    try {
+      await t.fill('SYN jump'); t.st.down = true; await t.setClock(30); await t.save(); await until(async () => (await t.rows()).length === 1, 'kept on the tablet');
+      const wrong = (await t.rows())[0].payload.detectedLocal; await t.setClock(0); await online(t); await until(async () => (await t.rows()).some(x => x.state === 'refused'), 'the refusal');
+      const card = t.page.locator('li.entry', { hasText: 'Not accepted' }).first(); await card.waitFor(); assert.match(await card.innerText(), /tablet clock was about (29|30|31) minutes ahead of the server/);
+      const sum = t.page.locator('section[aria-labelledby=msTitle]'); assert.match(await sum.innerText(), /Not accepted/); assert.doesNotMatch(await sum.innerText(), /Not yet sent/, 'the summary says what the card says');
+      await card.getByRole('button', { name: 'Correct and send again' }).click(); await t.page.locator('#dlg[open]').waitFor(); await t.page.locator('#dlgOk').click(); await t.page.locator('#app form').waitFor(); await t.save(); await until(() => t.st.taken.length === 1, 'accepted');
+      const b = t.st.taken[0]; assert.ok(Math.abs(Date.parse(b.payload.detectedLocal + ':00+05:30') - (Date.parse(wrong + ':00+05:30') - 30 * 60000)) <= 120000, 'put right by the difference seen at Save'); assert.match(b.payload.remarks, /Tablet clock (29|30|31) min ahead/);
+      await until(async () => (await t.rows()).length === 0, 'no copy stays'); assert.deepEqual(t.st.errors, []);
+    } finally { await t.context.close(); }
+  }
+  { // the same, but no difference was seen at Save (an earlier version of the app saved it): never a form that can only be refused
+    const t = await clockTablet(browser, base, 0);
+    try {
+      await t.fill('SYN unknown'); t.st.down = true; await t.setClock(30); await t.save(); await until(async () => (await t.rows()).length === 1, 'kept on the tablet'); const id = (await t.rows())[0].id;
+      assert.ok((await t.rows())[0].clockAtSave > 0); await t.page.evaluate(async id => { const x = await Outbox.get(id); delete x.clockAtSave; await Outbox.put(x); }, id); await t.setClock(0); await online(t); await until(async () => (await t.rows()).some(x => x.state === 'refused'), 'the refusal'); const posts = t.st.posts.length;
+      const card = t.page.locator('li.entry', { hasText: 'Not accepted' }).first(); await card.waitFor(); assert.match(await card.innerText(), /How far it was ahead is not known/); assert.match(await card.innerText(), /press Discard and book the wheel again/);
+      assert.equal(await card.getByRole('button', { name: 'Correct and send again' }).count(), 0); assert.equal(await card.getByRole('button', { name: 'Discard' }).count(), 1); assert.equal(t.st.posts.length, posts); assert.deepEqual(t.st.errors, []);
+      await hindi(t.page, true); assert.match(await t.page.evaluate(() => I18N.T('Not accepted: the tablet clock was ahead when this wheel was booked, so its detection time ({0}) is later than now. How far it was ahead is not known, so the time cannot be put right here. Note the values, press Discard and book the wheel again. If its shift is over, show it to the Quality Manager first.', '10:00')), /हटाएँ.*फिर से बुक/);
+    } finally { await t.context.close(); }
+  }
+  { // a refusal of the time while the clock was right all along is not blamed on it
+    const t = await clockTablet(browser, base, 0);
+    try {
+      await t.page.route('**/api/register/submissions', r => r.request().method() !== 'POST' ? r.fallback() : r.fulfill({ status: 400, headers: { date: new Date(t.server()).toUTCString() }, json: { title: 'Choose a detection time in this shift, no later than now.', status: 400, code: 'detection_time' } }));
+      await t.fill(); await t.save(); await until(async () => (await t.rows()).some(x => x.state === 'refused'), 'the refusal'); const row = (await t.rows())[0]; assert.equal(row.clock, undefined); assert.equal(row.clockAtSave, undefined);
+      await t.page.locator('li.entry', { hasText: 'Not accepted' }).first().getByRole('button', { name: 'Correct and send again' }).waitFor();
+    } finally { await t.context.close(); }
+  }
+}
 async function clock_little_ahead_waits(browser, base) {
   const t = await clockTablet(browser, base, 1.5);
   try {
@@ -264,6 +301,10 @@ async function words(browser, base) {
 }
 
 async function save_and_next(browser, base) {
+  { // R129: after Save with the keyboard the next booking is one key away, not nine
+    const t = await clockTablet(browser, base, 0);
+    try { await t.fill('SYN keys'); await t.page.locator('#app form button[type=submit]').first().focus(); await t.page.keyboard.press('Enter'); await until(() => t.st.taken.length === 1, 'saved'); await until(() => t.page.evaluate(() => document.activeElement.id === 'new-Rejection'), 'the focus on Reject'); assert.deepEqual(t.st.errors, []); } finally { await t.context.close(); }
+  }
   const { st, context, page } = await onStation(browser, base, { ...W.mc }, { submit: () => null });
   try {
     for (const twice of [false, true]) {
@@ -304,6 +345,35 @@ async function open_in_sight(browser, base) {
   }
 }
 
+async function nothing_under_open(browser, base) {
+  const R = require('./r74_workflow').helpers;
+  for (const role of ['QualityManager', 'PlantQualityManager']) for (const width of [1280, 800, 390]) for (const lang of ['en', 'hi']) {
+    const { context, page, st } = await R.rowsPage(browser, base, role, 42, () => [[R.rowEntry(1, 'Submitted'), R.rowEntry(2, 'Submitted')], [R.rowEntry(3, 'Verified')]], () => ({ json: {} }), { width, height: 900 });
+    try {
+      if (lang === 'hi') { await hindi(page, true); await page.reload(); }
+      await page.locator('table.openers button[aria-expanded]').first().waitFor();
+      const seen = await page.evaluate(() => [...document.querySelectorAll('table.openers tbody tr:not(.drill)')].map(tr => { const open = tr.cells[tr.cells.length - 1], o = open.getBoundingClientRect(), box = tr.closest('.scroll').getBoundingClientRect();
+        return { word: open.innerText.trim(), bad: [...tr.cells].slice(0, -1).filter(c => { const range = document.createRange(); range.selectNodeContents(c); const t = range.getBoundingClientRect(); return !t.width || t.right > box.right + 1 || (t.right > o.left + 1 && t.left < o.right && t.top < o.bottom && t.bottom > o.top); }).map(c => c.innerText),
+          cut: [...tr.closest('table').tHead.rows[0].cells].filter(c => c.clientWidth && c.scrollWidth > c.clientWidth + 1).map(c => c.innerText), wrapped: [...tr.closest('table').tHead.rows[0].cells].filter(c => { const n = c.firstChild; if (!n || n.nodeType !== 3 || !c.clientWidth) return false; const at = i => { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect().top; }; for (let i = 1; i < n.length; i++) if (/\S\S/.test(n.data.slice(i - 1, i + 1)) && at(i) > at(i - 1) + 5) return true; return false; }).map(c => c.innerText),
+          heads: [...tr.cells].slice(0, -1).map(c => getComputedStyle(c, '::before').content) }; }));
+      assert.ok(seen.length >= 1); for (const r of seen) { assert.deepEqual(r.bad, [], `${role} ${width} ${lang}: every figure is in sight beside Open`); assert.equal(r.word, lang === 'hi' ? 'खोलें' : 'Open'); assert.deepEqual([r.cut, r.wrapped], [[], []], `${role} ${width} ${lang}: no heading is cut or broken inside a word`); if (width === 390) assert.ok(r.heads.every(h => h && h !== 'none' && h !== '""'), 'each figure under its heading ' + r.heads); }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.deepEqual(st.errors, []);
+    } finally { await context.close(); }
+  }
+}
+async function group_refusal_words(browser, base) {
+  const R = require('./r74_workflow').helpers, title = 'Nothing was decided: entry 1 of 2 (Rejection at MC-LINE, ' + W.date + ' shift S1, 1 wheel): This entry is already verified and is awaiting approval.';
+  for (const lang of ['en', 'hi']) {
+    const { context, page, st } = await R.rowsPage(browser, base, 'QualityManager', 42, () => [[R.rowEntry(1, 'Submitted'), R.rowEntry(2, 'Submitted')]], b => ({ status: 409, json: { code: 'already_verified', title, args: ['group:' + b.groupId] } }), { width: 800, height: 1000 });
+    try {
+      if (lang === 'hi') { await hindi(page, true); await page.reload(); }
+      await page.locator('button[id^=open-]').first().click(); await page.getByRole('button', { name: lang === 'hi' ? /\D2\D/ : 'Select all 2 you can decide' }).first().click(); await page.locator('#selConfirm').click(); await page.locator('#dlgOk').click();
+      await page.locator('#selResult').waitFor(); const said = await page.locator('#selResult').innerText();
+      assert.equal((said.match(lang === 'hi' ? /तय नहीं हुआ/g : /Nothing was decided/g) || []).length, 1, 'said once: ' + said); assert.ok(!said.includes(W.date), 'the day as on the other screens: ' + said);
+      if (lang === 'hi') assert.doesNotMatch(said, /Nothing was|This entry/); assert.deepEqual(st.errors, []);
+    } finally { await context.close(); }
+  }
+}
 async function dashboard(browser, base) {
   const context = await browser.newContext({ viewport: { width: 800, height: 1100 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', acceptDownloads: true }), page = await context.newPage(), errors = [];
   try {
@@ -326,7 +396,7 @@ async function dashboard(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, refused_change_can_go, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, dashboard, words };
+const checks = { reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, refused_change_can_go, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_right_again_before_sending, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, nothing_under_open, group_refusal_words, dashboard, words };
 module.exports = async function r128(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 if (require.main === module) {

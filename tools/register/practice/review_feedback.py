@@ -37,9 +37,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R128   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R129   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R128     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R129     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):

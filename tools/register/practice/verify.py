@@ -7,7 +7,7 @@ subprocess.run(["node", str(Path(__file__).with_name("r111-hindi.cjs")), "report
 for test in ['r118_daily_test.py','r104_masters_test.py']:
  subprocess.run([sys.executable,str(Path(__file__).with_name(test))],check=True)
 subprocess.run(['node',str(Path(__file__).with_name('r111-output.cjs'))],check=True)
-with ZipFile('Register-R128-Browser-Kit.zip') as z:
+with ZipFile('Register-R129-Browser-Kit.zip') as z:
  assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  with tempfile.TemporaryDirectory() as temp:
@@ -21,7 +21,7 @@ with ZipFile('Register-R128-Browser-Kit.zip') as z:
  expected=expected.replace("Every entry has reached the server","Practice queue clear. No data sent.")
  expected=expected.replace('  const HI = {\n',Path(__file__).with_name('hindi_practice.txt').read_text(encoding='utf-8'),1)   # R128: what only the practice page says in Hindi
  assert expected in h, 'Rebuild the kit with the reviewed translation table'
- assert 'R128 · Practice' in h and 'Practice as' in h and 'R127' not in Path(__file__).with_name('top').read_text(encoding='utf-8')
+ assert 'R129 · Practice' in h and 'Practice as' in h and 'R128' not in Path(__file__).with_name('top').read_text(encoding='utf-8')
  assert "connect-src 'none'" in h and '14 November 2026' in h
  for file in ['Machine-master-blank.xlsx','Worked-shift.xlsx','Management-review.xlsx']:
   assert base64.b64encode(z.read(file)).decode() in h
@@ -33,7 +33,7 @@ with ZipFile('Register-R128-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  for tab in ['Read me','Shift reconciliation']:
-  assert w[tab]['A1'].value.startswith('R128 '), tab
+  assert w[tab]['A1'].value.startswith('R129 '), tab
  assert w['Rej. Trends (day)']['G2'].value==196
  assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
@@ -58,7 +58,7 @@ with ZipFile('Register-R128-Browser-Kit.zip') as z:
  print(f'PASS 40 files, 33 numbered images on {len(d)} readable PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Register-R128-Browser-Kit.zip') as z:
+with ZipFile('Register-R129-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  main=len(data['tables']); assert main==20 and w.sheetnames[:main]==[t['name'] for t in data['tables']]
  assert w.sheetnames[-1]=='Report index'
@@ -134,13 +134,13 @@ with ZipFile('Register-R128-Browser-Kit.zip') as z:
   assert (r[68] is None)==(not r[2]) and (r[68] is None or abs(r[68]-(casting+after)/r[2])<1e-9),r[:2]
  assert body[-1][67]==figures['Consolidated CR'][0]+figures['Overall CRAM'][0]==sum(r[67] for r in body[:-1])
  # R128 (D3): the day line of Worked-shift.xlsx and the report are the same shift: production, CR, MR, CRAM and the total
- with ZipFile('Register-R128-Browser-Kit.zip') as z: line=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)['Rej. Trends (day)']
+ with ZipFile('Register-R129-Browser-Kit.zip') as z: line=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)['Rej. Trends (day)']
  heads=[c.value for c in line[1]]; assert heads[5].startswith('CR = GDC rejection') and not any('+ setting' in x for x in heads)
  assert [c.value for c in line[2]][1:]==[220,2,2,0,4,196,6,1,1,1,3,4,13]
  assert (line['B2'].value,line['F2'].value,line['H2'].value,line['L2'].value,line['N2'].value)==(figures['Plant rejection'][1],*(figures[n][0] for n in ('Consolidated CR','Actual MR','Overall CRAM','Plant rejection')))
  assert not any('Missing production' in str(row) for row in list(w['Stage-wise calculation'].values)+list(stage.values))
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Register-R128-Browser-Kit.zip') as z:
+with ZipFile('Register-R129-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)

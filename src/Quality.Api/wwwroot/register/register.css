@@ -198,6 +198,17 @@ table.summary tr.drill > td { padding: .4rem 0 .8rem; }
 /* R128 D14: Open stays in sight at the right edge while a wide review table scrolls under it */
 table.openers > thead > tr > th:last-child, table.openers > tbody > tr:not(.drill) > td:last-child { position: sticky; right: 0; background: var(--card); box-shadow: -1px 0 0 var(--line); }
 table.openers > tbody > tr.open > td:last-child { background: var(--mute-bg); }
+/* R129: a tablet held upright has room for every column when the cells are narrower; a phone shows each row as a card */
+@media (max-width: 860px) { table.openers > thead > tr > th, table.openers > tbody > tr:not(.drill) > td { padding-left: .3rem; padding-right: .3rem; } table.openers > thead > tr > th { font-size: .8rem; overflow-wrap: normal; } table.openers .btn { padding-left: .6rem; padding-right: .6rem; } }
+@media (max-width: 700px) {
+  table.openers > thead { display: none; }
+  table.openers, table.openers > tbody, table.openers > tbody > tr.drill, table.openers > tbody > tr.drill > td { display: block; }
+  table.openers > tbody > tr:not(.drill) { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .3rem .6rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  table.openers > tbody > tr:not(.drill) > td { border: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+  table.openers > tbody > tr:not(.drill) > td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; font-weight: 400; color: var(--muted); }
+  table.openers > tbody > tr:not(.drill) > td:last-child { position: static; grid-column: 1 / -1; box-shadow: none; }
+  table.openers > tbody > tr:not(.drill) > td:last-child .btn { width: 100%; }
+}
 table.summary tr.drill ul.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: .6rem; }
 table.summary tr.drill ul.list > li { margin: 0; }
 /* R74: the open summary row's bookings, below the table at full card width */

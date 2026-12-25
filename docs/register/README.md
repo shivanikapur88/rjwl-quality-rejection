@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R129
+
+Read the [R129 review guide](R129_REVIEW.md). This round corrects what two deep checks of R128 found: older requests, copies, cancelled rejections, formulas with a fixed condition and the wording of reports. The [calculations](R128_CALCULATIONS.md) and the [requirements with the open plant decisions](R128_TRACEABILITY.md) of R128 stay valid. No formula, table or script changes.
+
 ## Round R128
 
 Read the [R128 review guide](R128_REVIEW.md), the [calculations](R128_CALCULATIONS.md) and the [requirements with the open plant decisions](R128_TRACEABILITY.md). This round makes one submission number stand for one complete action, checks percentages, headings and formulas of a DPR workbook, and corrects what our own check of every screen found. No formula, table or script changes.

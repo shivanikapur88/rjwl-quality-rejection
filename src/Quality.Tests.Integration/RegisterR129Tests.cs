@@ -24,6 +24,55 @@ public sealed partial class RegisterTests
         }
     }
 
+    /// <summary>A reader without the Machine Shop, or without the GDC shop, is told so: the screens then make no claim about counts they cannot read.</summary>
+    [Fact]
+    public async Task R129_the_reports_name_the_shops_the_reader_has()
+    {
+        var d = new DateOnly(2037, 4, 9); await using var f = await FloorAsync(d, "R129S", 2, false);
+        Is(HttpStatusCode.OK, null, await Start(f.OpM, "MC-LINE", d, "A", f.M1), "start");
+        await Posted(f, f.OpM, "MC-LINE", d, RegisterKinds.Rejection, Rej(f.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", null, f.Model, f.Die1));
+        async Task Reads(bool casting, bool machining)
+        {
+            foreach (var path in new[] { $"period?from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}", $"morning?date={d:yyyy-MM-dd}" })
+            {
+                var r = await Get(f.SupA, "/api/register/reports/" + path); Assert.Equal((path, HttpStatusCode.OK), (path, r.Status));
+                Assert.Equal((path, casting, machining), (path, r.Body.GetProperty("castingInScope").GetBoolean(), r.Body.GetProperty("machiningInScope").GetBoolean()));
+            }
+        }
+        async Task Without(int shop, Func<Task> body)
+        {
+            await SqlFixture.Scalar<int>(F.MasterCs, $"DELETE qa.UserShops WHERE UserId = {f.SupAId} AND ShopId = {shop}; SELECT 1");
+            try { await body(); }
+            finally { await SqlFixture.Scalar<int>(F.MasterCs, $"IF NOT EXISTS (SELECT 1 FROM qa.UserShops WHERE UserId = {f.SupAId} AND ShopId = {shop}) INSERT qa.UserShops (UserId, ShopId) VALUES ({f.SupAId}, {shop}); SELECT 1"); }
+        }
+        await Reads(true, true);
+        await Without(f.Cnc, () => Reads(true, false));
+        await Without(f.Gdc, () => Reads(false, true));
+    }
+
+    /// <summary>Today's behaviour, not a plant decision (decisions 7 and 9 are open): a HOLD confirmed more than 24 hours after it was opened is
+    /// neither booked nor released, and it stays in the list. One second inside the limit it is booked.</summary>
+    [Fact]
+    public async Task R129_a_hold_past_the_limit_is_neither_booked_nor_released()
+    {
+        var d = new DateOnly(2036, 9, 21); await using var f = await FloorAsync(d, "R129H", 2, true, Trial100()); const string path = "/api/register/issues";
+        async Task<Res> Book(string tag, TimeSpan after)
+        {
+            var made = DateTimeOffset.Parse($"{d:yyyy-MM-dd}T03:40:00Z"); var next = d.AddDays(1); f.Clock.Now = made; await Start(f.OpM, "MC-LINE", d, "A", f.M1); var id = Guid.NewGuid();
+            Is(HttpStatusCode.OK, null, await Post(f.OpM, path, new { id, station = "MC-LINE", date = d, shift = "A", issue = 8, modelId = f.Model, @ref = tag }), "open");
+            f.Clock.Now = made + after; await Start(f.OpM, "MC-LINE", next, "A", f.M1);
+            Is(HttpStatusCode.OK, null, await Post(f.SupA, $"{path}/{id}/resolve", new { cavity = "S1" }), "confirm");
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(f.SupA, $"{path}/{id}/finish", new { released = true })).Status);
+            var stamp = (await Post(f.OpM, path + "/confirmation", new { station = "MC-LINE", tag })).Body.GetProperty("resolved").GetString();
+            var r = await Submit(f.OpM, "MC-LINE", next, "A", "Rejection", Rej(f.M1, "MR", "MC", "MC", 1, "CHATTERING", model: f.Model, die: f.Die1) with
+            { CastingDate = d, CastingShift = "A", DetectedLocal = (f.Clock.Now + TimeSpan.FromMinutes(330)).ToString("yyyy-MM-dd'T'HH:mm"), DetectionShift = "A", DetectionSource = "hold", DeviceCapturedAt = stamp, HoldTag = tag });
+            var open = (await Get(f.SupA, path)).Body.GetRawText(); Assert.Contains(tag, open);
+            return r;
+        }
+        Is(HttpStatusCode.Conflict, "hold_mismatch", await Book("SYN-LATE", TimeSpan.FromSeconds(86401)), "past the limit");
+        var inside = await Book("SYN-TIME", TimeSpan.FromSeconds(86399)); Assert.True(inside.Status == HttpStatusCode.Created, inside.ToString());
+    }
+
     /// <summary>One wheel booked twice: one of the two always stays. The entry that is kept must be a booking that counts or still waits.</summary>
     [Theory] [InlineData(true)] [InlineData(false)]
     public Task R129_one_of_two_copies_always_stays(bool snapshot) => WithSnapshotAsync(snapshot, t => t.CopyOfCancelledAsync());

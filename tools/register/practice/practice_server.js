@@ -296,7 +296,7 @@ function createPracticeServer(data, opts) {
         const here = facts.filter(f => f.shopId === shop.id && f.productionDate === d && f.shiftCode === code);
         const gaps = here.length ? machineShift(producing(shop.id), here).filter(m => m.produced === null).length : 0;
         const [, m, n] = d.split('-').map(Number);
-        if (gaps) missing.push(`${n} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${code} ${shop.code}: ${gaps} missing counts. Approved rejects retained on detection day.`);
+        if (gaps) missing.push(`${n} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${code} ${shop.code}: ${gaps} missing count${gaps === 1 ? '' : 's'}. Approved rejects retained on detection day.`);
       }
     const q = plantRates(facts);
     const rate = (name, rejects, production, basis, onMachining) => {
@@ -327,7 +327,7 @@ function createPracticeServer(data, opts) {
     }
     return open;
   }
-  const covers = mine => { const part = !mine || shops.every(s => mine.includes(s.id)) ? [] : mine.length ? shops.filter(s => mine.includes(s.id)).map(s => s.name || s.code) : ['-']; return { wholePlant: !part.length, shops: part, castingInScope: stations.some(s => s.stage === 'GDC' && (!mine || mine.includes(s.shopId))), rejectsCounted: true }; };   // R128 D2, D8
+  const covers = mine => { const part = !mine || shops.every(s => mine.includes(s.id)) ? [] : mine.length ? shops.filter(s => mine.includes(s.id)).map(s => s.name || s.code) : ['-']; return { wholePlant: !part.length, shops: part, castingInScope: stations.some(s => s.stage === 'GDC' && (!mine || mine.includes(s.shopId))), machiningInScope: !mine || shops.some(s => s.code === 'CNC' && mine.includes(s.id)), rejectsCounted: true }; };   // R128 D2, D8
   function morning(u, date) {
     reader(u, 'The morning screen is for Quality Managers and Management.');
     const mine = readable(u), { facts, rates } = period(mine, date, date), open = openShifts(mine, date);

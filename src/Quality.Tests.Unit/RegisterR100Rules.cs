@@ -30,6 +30,7 @@ public class RegisterR100Rules
         var at=DateTime.UnixEpoch;
         var d=new DateOnly(2036,9,5);
         Assert.True(ProductionRules.HoldWindow(at,at.AddDays(1),d,d.AddDays(1)));
+        Assert.Equal(("1 missing count", "3 missing counts"), (ProductionRules.MissingCounts(1), ProductionRules.MissingCounts(3)));
         Assert.False(ProductionRules.HoldWindow(at,at.AddDays(1).AddSeconds(1),d,d.AddDays(1)));
         Assert.False(ProductionRules.HoldWindow(at,at.AddHours(1),d,d.AddDays(2)));
         Assert.False(ProductionRules.HoldWindow(at,at.AddSeconds(-1),d,d));

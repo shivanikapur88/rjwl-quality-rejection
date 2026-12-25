@@ -38,8 +38,8 @@ const I18N = (() => {
     "NOT saved: the register already holds another request under this number, so this one was not recorded. Do not send it again as a new entry before the Quality Manager has compared the two.": "सेव नहीं हुआ: इस नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है, इसलिए यह दर्ज नहीं हुआ। जब तक क्वालिटी मैनेजर दोनों को न मिला लें, इसे नई एंट्री के रूप में दोबारा न भेजें।",
     "No answer from the register yet: it may or may not have been recorded. Check it before you send anything again for this booking.": "रजिस्टर से अभी जवाब नहीं आया: हो सकता है यह दर्ज हुआ हो या नहीं। इस बुकिंग के लिए कुछ भी दोबारा भेजने से पहले इसे जाँचें।",
     "No answer from the register: this request may or may not have been recorded. It is kept on this tablet. Press the button again to send the same request, or check it under Posted.": "रजिस्टर से जवाब नहीं आया: हो सकता है यह अनुरोध दर्ज हुआ हो या नहीं। यह इस टैबलेट पर रखा है। वही अनुरोध भेजने के लिए बटन फिर दबाएँ, या इसे पोस्ट की गई में जाँचें।",
-    "Not accepted: the tablet clock was about {0} minutes ahead of the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: भेजते समय टैबलेट की घड़ी सर्वर से लगभग {0} मिनट आगे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारकर फिर से भेजें\" दबाएँ।",
-    "Not accepted: the tablet clock was about {0} minutes behind the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: भेजते समय टैबलेट की घड़ी सर्वर से लगभग {0} मिनट पीछे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारकर फिर से भेजें\" दबाएँ।",
+    "Not accepted: the tablet clock was about {0} minutes ahead of the server, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट आगे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारकर फिर से भेजें\" दबाएँ।",
+    "Not accepted: the tablet clock was about {0} minutes behind the server, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट पीछे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारकर फिर से भेजें\" दबाएँ।",
     "Not in the register": "रजिस्टर में नहीं है",
     "Not saved: the tablet clock is about {0} minutes ahead of the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.": "सेव नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट आगे है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर सेव दबाएँ। आपकी वैल्यू यहीं हैं।",
     "Not saved: the tablet clock is about {0} minutes behind the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.": "सेव नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट पीछे है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर सेव दबाएँ। आपकी वैल्यू यहीं हैं।",
@@ -55,7 +55,8 @@ const I18N = (() => {
     "The server clock could not be read, so this entry stays as it is. Try again when the network works.": "सर्वर की घड़ी नहीं पढ़ी जा सकी, इसलिए यह एंट्री जैसी है वैसी रहेगी। नेटवर्क चलने पर फिर कोशिश करें।",
     "The tablet clock is a little ahead of the server. This entry is kept and is sent again in a minute or two; do not enter it again.": "टैबलेट की घड़ी सर्वर से थोड़ी आगे है। यह एंट्री रखी है और एक-दो मिनट में फिर भेजी जाएगी; इसे दोबारा न भरें।",
     "The tablet clock is still about {0} minutes wrong. Set the tablet date and time to automatic, then press \"Correct and send again\".": "टैबलेट की घड़ी अब भी लगभग {0} मिनट गलत है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारकर फिर से भेजें\" दबाएँ।",
-    "The tablet clock was about {0} minutes wrong when this entry was sent.": "यह एंट्री भेजते समय टैबलेट की घड़ी लगभग {0} मिनट गलत थी।",
+    "The tablet clock was about {0} minutes wrong for this entry.": "इस एंट्री के लिए टैबलेट की घड़ी लगभग {0} मिनट गलत थी।",
+    "Not accepted: the tablet clock was ahead when this wheel was booked, so its detection time ({0}) is later than now. How far it was ahead is not known, so the time cannot be put right here. Note the values, press Discard and book the wheel again. If its shift is over, show it to the Quality Manager first.": "स्वीकार नहीं हुई: व्हील बुक करते समय टैबलेट की घड़ी आगे थी, इसलिए मिलने का समय ({0}) अभी के समय से बाद का है। घड़ी कितनी आगे थी यह पता नहीं है, इसलिए समय यहाँ ठीक नहीं हो सकता। मान नोट करें, \"हटाएँ\" दबाएँ और व्हील फिर से बुक करें। अगर उसकी शिफ्ट खत्म हो चुकी है, तो पहले क्वालिटी मैनेजर को दिखाएँ।",
     "This amendment was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your values and reason are kept on this tablet under Posted. Press Cancel and compare the two there.": "यह संशोधन सेव नहीं हुआ: इसके नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है (हो सकता है पहले वाला दबाना दर्ज हो गया हो)। आपकी वैल्यू और कारण इस टैबलेट पर पोस्ट की गई में रखे हैं। रद्द करें दबाएँ और वहाँ दोनों को मिलाएँ।",
     "This reversal was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your reason is kept on this tablet under Posted. Press Cancel and compare the two there.": "यह रिवर्सल सेव नहीं हुआ: इसके नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है (हो सकता है पहले वाला दबाना दर्ज हो गया हो)। आपका कारण इस टैबलेट पर पोस्ट की गई में रखा है। रद्द करें दबाएँ और वहाँ दोनों को मिलाएँ।",
     "This removes the request from this tablet. The booking stays returned.": "इससे अनुरोध इस टैबलेट से हट जाएगा। बुकिंग लौटाई हुई ही रहेगी।",
@@ -1645,6 +1646,8 @@ const I18N = (() => {
     "Expected closing": "अपेक्षित अंतिम स्टॉक",
     "Physical closing": "भौतिक अंतिम गिनती",
     "Physical minus expected": "भौतिक गिनती घटा अपेक्षित स्टॉक",
+    "Machining is not in your shops": "मशीनिंग आपकी शॉप में नहीं है",
+    "Post operations": "पोस्ट ऑपरेशन",
     "Casting is not in your shops": "कास्टिंग आपकी शॉप में नहीं है",
     "Count missing": "गिनती दर्ज नहीं है",
     'Setting above count': 'सेटिंग गिनती से ज़्यादा',
@@ -2642,7 +2645,7 @@ const I18N = (() => {
     return null;
   }
   const PATTERNS = [
-    [/^(.+) (\S+) (\S+): (\d+) missing counts\. Approved rejects retained on detection day\.$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} गिनती नहीं हैं। मंज़ूर रिजेक्ट मिलने के दिन में ही गिने गए हैं।`],   // R128 D17
+    [/^(.+) (\S+) (\S+): (\d+) missing counts?\. Approved rejects retained on detection day\.$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} गिनती नहीं हैं। मंज़ूर रिजेक्ट मिलने के दिन में ही गिने गए हैं।`],   // R128 D17
     [/^(\d+) machines? with a production count awaiting approval$/, m => `${m[1]} मशीन की प्रोडक्शन गिनती दर्ज है, मंज़ूरी बाकी`],   // R128 D15
     // R82 (Sonnet check, second pass): composed entry checks and the period's missing-count line
     [/^(.+) (\S+) (\S+): (\d+) machine counts? missing, left out$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} मशीन की प्रोडक्शन गिनती नहीं, शामिल नहीं`],

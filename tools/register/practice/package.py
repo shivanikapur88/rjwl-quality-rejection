@@ -45,9 +45,9 @@ for stage in ['GDC', 'Post Operations', 'Machine Shop', 'PT', 'FI']:
     screens.append((stage+' · Rework', 'Check the stage-specific operations and causes. Save one operation for the selected model and cavity.'))
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Register-R128-Screens.pdf'
+pdf = dest/'Register-R129-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R128 | Shop-floor operator review')
+c.setTitle('R129 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 from reportlab.lib.pagesizes import A4
@@ -64,7 +64,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
         c.scale(scale, scale)
         c.setFillColorRGB(.03,.35,.36)
         c.setFont('bold',11)
-        c.drawString(32,h-32,'R128    /    SYNTHETIC REVIEW')
+        c.drawString(32,h-32,'R129    /    SYNTHETIC REVIEW')
         c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}' + (f'    PART {part} / {len(found)}' if len(found) > 1 else ''))
         c.setFillColorRGB(.07,.18,.26)
         c.setFont('bold',20)
@@ -83,7 +83,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
         c.drawImage(ImageReader(piece),(680-display)/2,h-110-len(lines)*20-size,display,size)
         c.showPage()
 c.save()
-with ZipFile(dest/'Register-R128-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Register-R129-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     z.write(guide,'00-READ-ME.txt')
     z.write(kit/'01-TRY-IN-BROWSER.html','01-TRY-IN-BROWSER.html')
     z.write(pdf,'02-Screens.pdf')

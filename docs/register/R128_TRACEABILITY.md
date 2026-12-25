@@ -167,7 +167,7 @@ Nothing in the software settles these. Where the register needs a behaviour toda
 | 4 | Partial allocation, idle machines | Partial list refused in a supervised rehearsal |
 | 5 | Who publishes and who restores an allocation | The shop's own Section Incharge |
 | 6 | Offline entries made before a replacement list | Checked against the list in force when the entry was saved |
-| 7 | HOLD limit: 24 hours, or the end of the next production day | Both ages shown; nothing expires |
+| 7 | HOLD limit: 24 hours, or the end of the next production day | Both ages shown. Booking needs both: within 24 hours, and not later than the next production day. After that the HOLD stays in the list, neither booked nor released (corrected in R129: this said "nothing expires") |
 | 8 | Which event stops the HOLD limit | Closure on approval |
 | 9 | Overdue HOLDs and wheels in transit | Listed; no automatic action |
 | 10 | Missing or zero production, and production the next day | Rejection stays on its day, with a warning. No day is filled from another |

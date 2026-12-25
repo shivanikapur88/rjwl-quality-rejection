@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R124 to R128. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
+"""R124 to R129. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
 
   verify.py fast                      build, unit tests, tablet bundle, wording and Hindi ids        (development, about 2 minutes)
   verify.py focus NAME [NAME ...]     the unit and SQL tests whose class or method contains a NAME   (while correcting something)
@@ -438,9 +438,9 @@ def fresh_program():
     with tempfile.TemporaryDirectory() as tmp:
         _, said = publish(Path(tmp), Path(tmp) / 'api'); return (None, said) if said else (shipped(Path(tmp) / 'api'), '')
 
-RELEASE = 'R128'
+RELEASE = 'R129'
 GUIDES = ('BUILD_AND_DEPLOY.md', 'WINDOWS_IIS_GUIDE.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')

@@ -487,3 +487,7 @@ R128 answers no open decision and adds none: 34 of the 35 in [R128_TRACEABILITY.
 * Figures of one shop are not judged by the plant's target.
 
 One question is new and has no number yet: may the HOD verify an entry? The register allows it, and that HOD can then not approve it. Nothing was changed.
+
+## R129: no new decision
+
+R129 answers no open decision and adds none. It says more exactly what the register does today for decision 7 (the HOLD limit), see [R129_REVIEW.md](R129_REVIEW.md). Three questions have no number yet: who corrects a returned change when its author is away, may a shift be recorded as not worked before it begins, and may the HOD verify an entry.

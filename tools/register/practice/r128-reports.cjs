@@ -16,8 +16,8 @@ const rate = (name, rejects, production) => ({ name, rejects, production, rate: 
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1200, height: 900 } }), errors = [], asked = [];
     page.on('pageerror', e => errors.push(e.message));
     let role = 'PlantQualityManager', part = false, cncOnly = false, confirmed = true, next = full, loss, calculation = 'stage-wise-1', hold = null, run = null;
-    const scope = () => ({ wholePlant: !part, shops: part ? [cncOnly ? 'Machining' : 'Casting'] : [], castingInScope: !cncOnly, rejectsCounted: true });
-    const some = () => cncOnly ? [{ ...rate('Overall', 5, 1), production: null, rate: null }, { ...rate('CR', 0, 1), production: null, rate: null }, { ...rate('MR', 5, 1), production: null, rate: null }] : [rate('CR', 7, 200), rate('Overall', 9, 200)];
+    const scope = () => ({ wholePlant: !part, shops: part ? [cncOnly ? 'Machining' : 'Casting'] : [], castingInScope: !cncOnly, machiningInScope: !part || cncOnly, rejectsCounted: true });
+    const some = () => cncOnly ? [{ ...rate('Overall', 5, 1), production: null, rate: null }, { ...rate('CR', 0, 1), production: null, rate: null }, { ...rate('MR', 5, 1), production: null, rate: null }] : [rate('CR', 7, 200), rate('Overall', 9, 200), ...(part ? [{ ...rate('MR', 0, 1), production: null, rate: null }] : [])];
     await page.addInitScript(() => { if (location.protocol === 'http:') sessionStorage.setItem('qr.dashboard.session', JSON.stringify({ userId: 47, token: 'synthetic', role: 'Supervisor', gen: '0' })); });
     await page.route('**/*', async r => {
       const u = new URL(r.request().url()), k = u.pathname, json = j => r.fulfill({ json: j });
@@ -53,6 +53,10 @@ const rate = (name, rejects, production) => ({ name, rejects, production, rate: 
     }
     // R129: without a casting shop no casting count is missing; a count of their own shop still is
     part = cncOnly = true; await open('period'); let own = await card(/^Rates \(/); assert.equal((own.match(/Casting is not in your shops/gi) || []).length, 2, own); assert.equal((own.match(/Count missing/gi) || []).length, 1, own); part = cncOnly = false; await open('period'); await card(/^Rates \(/);
+    // nor are there "0 rejects" of a stage that is not theirs, in either direction, and a die without a casting count says why
+    for (const [cnc, no, yes] of [[true, 'Casting is not in your shops', 1], [false, 'Machining is not in your shops', 0]]) { part = true; cncOnly = cnc; await open('period'); own = await card(/^Rates \(/); assert.doesNotMatch(own, /\b0 rejects/, own); assert.match(own, new RegExp(no, 'i')); assert.equal((own.match(/Count missing/gi) || []).length, yes, own);
+      const die = await page.locator('table').filter({ hasText: 'SYN 2' }).locator('tbody tr').nth(1).innerText(); assert.match(die, cnc ? /Casting is not in your shops/ : /Count missing/); }
+    part = cncOnly = false; await open('period'); await card(/^Rates \(/);
     const dies = await page.locator('table').filter({ hasText: 'SYN 2' }).locator('tbody tr').evaluateAll(rows => rows.map(r => [...r.cells].map(c => c.textContent)));
     assert.deepEqual(dies.map(d => [d[1], d[4]]), [['2,500', 'Enough exposure'], ['–', 'Count missing'], ['0', 'No wheels cast'], ['90', 'Provisional (under 2,000)']]);
     console.log('PASS Morning and Period: a part of the plant has no plant verdict, counted rejects are not "left out", a missing casting count is not zero');
@@ -76,7 +80,7 @@ const rate = (name, rejects, production) => ({ name, rejects, production, rate: 
     await panel.getByRole('button', { name: 'Print summary' }).click(); assert.equal(await page.evaluate(() => window.printed.pop().hint), false); await page.setViewportSize({ width: 1200, height: 900 });
     // a booking changed in between: the whole report is read again and says so; no list of another moment is shown
     next = full; await manage(); next = { ...full, stamp: 'b' }; await more.click(); await panel.getByText('Bookings changed after this report was opened.').waitFor(); await section.locator('summary').click(); assert.equal(await table.count(), 0);
-    await more.click(); await table.first().waitFor(); assert.equal(await table.count(), rowsOf(LONG));
+    await more.click(); await table.first().waitFor(); assert.equal(await table.count(), rowsOf(LONG)); assert.equal(await panel.locator('.mgSay').innerText(), '', 'done as it asked');
     // the service is away: the reason stands on the screen, nothing is printed, and the list can be asked for again
     next = full; await manage(); next = null; await page.evaluate(() => { window.printed = []; window.print = () => window.printed.push(1); }); await panel.getByRole('button', { name: 'Print or save PDF' }).click();
     await panel.locator('.mgSay').filter({ hasText: /\S/ }).waitFor(); assert.equal(await page.evaluate(() => window.printed.length), 0); next = full; await more.click(); await table.first().waitFor();
@@ -85,6 +89,10 @@ const rate = (name, rejects, production) => ({ name, rejects, production, rate: 
     for (const c of [true, false]) { next = { ...full, confirmedRules: c }; await manage(); assert.doesNotMatch(await panel.evaluate(p => [...p.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('')), /\S/, 'stray text, confirmedRules ' + c); }
     next = full; await manage(); if (await panel.locator('.mgTrendHead').count()) { await page.emulateMedia({ media: 'print' }); assert.equal(await panel.evaluate(p => { const c = p.cloneNode(true), w = document.createElement('div'); w.className = 'mgPrint'; w.append(c); document.body.append(w); const h = getComputedStyle(c.querySelector('.mgTrendHead')).display; w.remove(); return h; }), 'none'); await page.emulateMedia({ media: null }); }
     else throw new Error('the example has no trend chart');
+    // R129: the coverage tile and a wheel without a model or machine are said in Hindi like the rest
+    const bare = structuredClone(full), at = bare.tables[0].columns.indexOf('Coverage'), heat = bare.tables.find(t => t.name === 'Machine defect heatmap'); assert(at > 0); bare.tables[0].rows[0][at] = 'Missing production'; heat.rows[0][0] = 'Unassigned'; next = bare;
+    await page.evaluate(() => localStorage.setItem('qr.register.lang', 'hi')); await manage(); assert.match(await panel.locator('.mgStats').last().innerText(), /उत्पादन दर्ज नहीं है/); const cells = await panel.locator('[data-section="Machine defect heatmap"] tbody').first().evaluate(b => b.textContent); assert(cells.includes('दर्ज नहीं') && !cells.includes('Unassigned'));
+    await page.evaluate(() => localStorage.setItem('qr.register.lang', 'en')); next = full;
     console.log(`PASS Management: ${(JSON.stringify(onDemand(full)).length / 1024).toFixed(0)} kB opens the screen instead of ${(JSON.stringify(full).length / 1024).toFixed(0)}, lists and the complete print come from one more read, the short print has no booking numbers`);
 
     // R129: a reconciliation stored before R128 says nothing about its workbook, so nothing is said about it; a new one that is not clear says so. "No figures" has its Hindi
