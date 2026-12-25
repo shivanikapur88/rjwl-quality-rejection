@@ -30,7 +30,10 @@ public sealed class XlsxCalc(Xlsx.Book book)
 
     private readonly Dictionary<string, (Node? Tree, string? Why)> _parsed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Xlsx.Grid?> _grids = new(StringComparer.OrdinalIgnoreCase);
-    private long _left = 20_000_000;   // cells looked at, over the whole workbook
+    private long _left = 20_000_000, _steps = 60_000_000;   // cells looked at, and parts and characters worked on, over the whole workbook
+    private const int MaxText = 32_767;   // Excel's own limit for the text of a cell
+    /// <summary>Paid before the work is done: a small file made to keep the server busy is stopped, and its formulas are named as not checked.</summary>
+    private static void Pay(ref long of, long n) { if ((of -= n) < 0) { of = 0; throw new Unknown("the workbook has more formulas than are worked out"); } }
 
     public Result Of(string sheet, int row, int col, XlsxReadFormula f)
     {
@@ -83,7 +86,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
     {
         switch (n)
         {
-            case Area a: if (into.Count > 2000) throw new Unknown("it has too many references"); into.Add(At(a, sheet, f)); break;
+            case Area a: Pay(ref _steps, 1); if (into.Count > 2000) throw new Unknown("it has too many references"); into.Add(At(a, sheet, f)); break;
             case Unary u: Collect(u.A, sheet, f, into); break;
             case Binary b: Collect(b.A, sheet, f, into); Collect(b.B, sheet, f, into); break;
             case Call c: foreach (var x in c.Args) Collect(x, sheet, f, into); break;
@@ -104,7 +107,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
     }
     private object? Saved(Xlsx.Grid g, int r, int c)
     {
-        if (--_left < 0) throw new Unknown("the workbook has more formulas than are worked out");
+        Pay(ref _left, 1);
         return g[r, c] is XlsxBad { Error: null } b ? throw new Unknown(b.NoResult ? $"it refers to {g.Name}!{Xlsx.ColName(c)}{r + 1}, a formula without a saved result" : $"it refers to {g.Name}!{Xlsx.ColName(c)}{r + 1}, which cannot be read") : g[r, c];
     }
     private IEnumerable<object> Cells(Ref a)
@@ -112,8 +115,9 @@ public sealed class XlsxCalc(Xlsx.Book book)
         var g = Grid(a.Sheet);
         if ((long)(a.Bottom - a.Top + 1) * (a.Right - a.Left + 1) > g.Cells.Count)
         {
+            Pay(ref _left, g.Cells.Count);
             foreach (var k in g.Cells.Keys.Where(k => k.Row >= a.Top && k.Row <= a.Bottom && k.Col >= a.Left && k.Col <= a.Right).ToList()) if (Saved(g, k.Row, k.Col) is { } v) yield return v;
-            _left -= g.Cells.Count; yield break;
+            yield break;
         }
         for (var r = a.Top; r <= a.Bottom; r++) for (var c = a.Left; c <= a.Right; c++) if (Saved(g, r, c) is { } v) yield return v;
     }
@@ -123,6 +127,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
     private object? Eval(Node n, string sheet, XlsxReadFormula f)
     {
         object? Go(Node x) => One(Eval(x, sheet, f));
+        Pay(ref _steps, 1);
         switch (n)
         {
             case Num x: return x.V;
@@ -130,6 +135,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
             case Bool x: return x.V;
             case Err x: return E(x.V);
             case Area x: { var a = At(x, sheet, f); return a.Top < 0 || a.Left < 0 || a.Bottom >= Xlsx.MaxRows || a.Right >= Xlsx.MaxCols ? E("#REF!") : a; }
+            case Unary { Op: '+' } u: return Go(u.A);   // Excel leaves the value as it is, text too: =+A1 is a common way to begin a formula
             case Unary u:
                 { var v = Number(Go(u.A)); return v is double d ? u.Op switch { '-' => -d, '%' => d / 100, _ => d } : v; }
             case Binary b: return Join(b.Op, Go(b.A), Go(b.B));
@@ -140,22 +146,29 @@ public sealed class XlsxCalc(Xlsx.Book book)
     private static object Number(object? v) => v switch
     {
         null => 0d, double d => d, bool b => b ? 1d : 0d, XlsxBad e => e,
-        string s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && s.Trim() != "" ? d : E("#VALUE!"),
+        string s when double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) => d,
+        // "5%", "1,234" or "1/5/2031": Excel makes a number of it by the settings of the computer
+        string s when s.Length < 40 && s.Any(char.IsAsciiDigit) && s.All(c => char.IsAsciiDigit(c) || char.IsWhiteSpace(c) || ".,%/:+-()".Contains(c)) => throw new Unknown("it takes a text as a number"),
+        string => E("#VALUE!"),
         _ => E("#VALUE!"),
     };
     private static object Checked(double d) => double.IsFinite(d) ? d : E("#NUM!");
-    private static object? Join(string op, object? a, object? b)
+    private object? Join(string op, object? a, object? b)
     {
         if (a is XlsxBad) return a; if (b is XlsxBad) return b;
-        if (op == "&") return Words(a) + Words(b);
+        if (op == "&") { string l = Words(a), r = Words(b); if ((long)l.Length + r.Length > MaxText) return E("#VALUE!"); Pay(ref _steps, (l.Length + r.Length) / 64); return l + r; }
         if (op is "=" or "<>" or "<" or ">" or "<=" or ">=")
         {
+            if (a is string { Length: > 64 } la && b is string { Length: > 64 } lb) Pay(ref _steps, Math.Min(la.Length, lb.Length) / 64);
             var c = Compare(a, b);
             return op switch { "=" => c == 0, "<>" => c != 0, "<" => c < 0, ">" => c > 0, "<=" => c <= 0, _ => c >= 0 };
         }
         object x = Number(a), y = Number(b); if (x is not double p) return x; if (y is not double q) return y;
-        return op switch { "+" => Checked(p + q), "-" => Checked(p - q), "*" => Checked(p * q), "/" => q == 0 ? E("#DIV/0!") : Checked(p / q), _ => p == 0 && q <= 0 ? E(q == 0 ? "#NUM!" : "#DIV/0!") : Checked(Math.Pow(p, q)) };
+        return op switch { "+" => Checked(Sum(p, q)), "-" => Checked(Sum(p, -q)), "*" => Checked(p * q), "/" => q == 0 ? E("#DIV/0!") : Checked(p / q), _ => p == 0 && q <= 0 ? E(q == 0 ? "#NUM!" : "#DIV/0!") : Checked(Math.Pow(p, q)) };
     }
+    /// <summary>Excel shows and compares 15 digits. A sum that is zero but for the last binary digits is zero there, and 0.1 + 0.2 equals 0.3.</summary>
+    private static double Sum(double p, double q) { var s = p + q; return Math.Abs(s) < 1e-15 * Math.Max(Math.Abs(p), Math.Abs(q)) ? 0 : s; }
+    private static double Digits(double d) => double.Parse(d.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
     private static string Words(object? v) => v switch { null => "", string s => s, bool b => b ? "TRUE" : "FALSE", double d => d.ToString("G15", CultureInfo.InvariantCulture), _ => "" };
     private static int Compare(object? a, object? b)
     {
@@ -163,7 +176,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
         static int Rank(object x) => x switch { double => 0, string => 1, _ => 2 };
         return (a, b) switch
         {
-            (double x, double y) => x.CompareTo(y), (string x, string y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase), (bool x, bool y) => x.CompareTo(y),
+            (double x, double y) => x == y ? 0 : Digits(x).CompareTo(Digits(y)), (string x, string y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase), (bool x, bool y) => x.CompareTo(y),
             _ => Rank(a).CompareTo(Rank(b)),
         };
     }
@@ -190,9 +203,13 @@ public sealed class XlsxCalc(Xlsx.Book book)
             case "NOT": { Need(1, 1); var v = Truth(At(0)); return v is bool b ? !b : v; }
             case "AND" or "OR":
                 {
-                    Need(1, 30); var all = true; var any = false;
-                    for (var i = 0; i < n; i++) { var v = Truth(At(i)); if (v is not bool b) return v; all &= b; any |= b; }
-                    return c.Name == "AND" ? all : any;
+                    Need(1, 30); var all = true; var any = false; var seen = false;
+                    for (var i = 0; i < n; i++)
+                    {
+                        var at = Eval(c.Args[i], sheet, f); var one = One(at); if (at is Ref && one is null or string) continue;   // an empty or a text cell has no say
+                        var v = Truth(one); if (v is not bool b) return v; all &= b; any |= b; seen = true;
+                    }
+                    return !seen ? E("#VALUE!") : c.Name == "AND" ? all : any;
                 }
             case "SUM" or "MAX" or "MIN" or "COUNT" or "AVERAGE":
                 {

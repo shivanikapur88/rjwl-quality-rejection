@@ -24,10 +24,12 @@ Check: `dotnet --list-runtimes` shows `Microsoft.AspNetCore.App 10.0.x`, and *Mo
 
 1. Compare the SHA-256 of the archive with the digest you received separately: `Get-FileHash .\QualityRejection_R128.zip`.
 2. Extract it into a new, empty folder, `D:\QualityRegister\releases\R128`. Never extract over an older release.
-3. Check every file against the list inside it. The command prints nothing when all agree:
+3. Check every file against the list inside it. The commands print nothing when all agree and nothing else is in the folder. The second one names a file that is not on the list; do not install a folder with one:
 
         cd D:\QualityRegister\releases\R128
         Get-Content SHA256SUMS.txt | ForEach-Object { $h, $f = $_ -split '  ', 2; if ((Get-FileHash $f).Hash -ne $h) { "DIFFERENT $f" } }
+        $listed = Get-Content SHA256SUMS.txt | ForEach-Object { ($_ -split '  ', 2)[1] }
+        Get-ChildItem -Recurse -File | ForEach-Object { './' + $_.FullName.Substring($PWD.Path.Length + 1).Replace('\', '/') } | Where-Object { $_ -ne './SHA256SUMS.txt' -and $_ -notin $listed } | ForEach-Object { "EXTRA $_" }
 
 4. The web site is the `api` folder inside it. `db`, `docs` and `INSTALL.md` stay outside the site.
 

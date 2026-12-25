@@ -482,7 +482,13 @@ public static class Xlsx
         public string Text(int row, int col) => this[row, col] switch { null => "", string s => Ws(s), double d => d.ToString(CultureInfo.InvariantCulture), bool b => b ? "TRUE" : "FALSE", _ => "" };
         public int MaxRow => Cells.Count == 0 ? -1 : Cells.Keys.Max(k => k.Row);
         /// <summary>Merged ranges as 0-based (top, left, bottom, right); a bad reference is skipped.</summary>
-        public IEnumerable<(string Ref, int Top, int Left, int Bottom, int Right)> MergeRanges()
+        public IReadOnlyList<(string Ref, int Top, int Left, int Bottom, int Right)> MergeRanges()
+        {
+            if (_ranges is null || _rangesOf != Merges.Count) { _ranges = Ranges().ToList(); _rangesOf = Merges.Count; }   // asked for once a column
+            return _ranges;
+        }
+        private List<(string Ref, int Top, int Left, int Bottom, int Right)>? _ranges; private int _rangesOf;
+        private IEnumerable<(string Ref, int Top, int Left, int Bottom, int Right)> Ranges()
         {
             foreach (var m in Merges)
             {

@@ -121,7 +121,7 @@ def axe(path):
 
 def needs(what, names=()):
     """Every missing thing at once, in plain words. Empty: the suite can start."""
-    found = [] if what == 'release' else program('dotnet') if what not in ('browser', 'setup') else []
+    found = program('dotnet') if what not in ('browser', 'setup') else []
     if what in ('browser', 'walk', 'connected', 'kit'): found += chromium()
     if what in ('browser', 'kit', 'walk'): found += modules('openpyxl')
     if what in ('walk', 'connected', 'rehearsal'): found += program('bash', 'curl') + [f'{k} is not set (tools/register/e2e/run.sh)' for k in ('SQLCMD', 'QR_SQL') if not os.environ.get(k)]
@@ -418,6 +418,23 @@ def order_faults(install, runbook, scripts):
         bad += [f'{name}: "through {n}" stops before {last}' for n in re.findall(r'(?:through|including after) (\d{2})\b', text) if n != last]
     return bad
 
+def publish(tmp, to):
+    """The API of the committed source, built from an archive of it. Gives the source folder and, when it does not build, what the compiler said."""
+    src = tmp / 'src'; tar = tmp / 'src.tar'
+    if checkout(): src.mkdir(); subprocess.run(['git', 'archive', '-o', str(tar), 'HEAD'], cwd=ROOT, check=True); shutil.unpack_archive(str(tar), str(src), 'tar', filter='data')
+    else: shutil.copytree(ROOT, src, ignore=shutil.ignore_patterns('bin', 'obj', '.vs'))   # a reviewer's source archive
+    r = subprocess.run(['dotnet', 'publish', 'src/Quality.Api', '-c', 'Release', '-o', str(to), '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false', '-p:DebugType=none', f'-p:PathMap={src}=/src'], cwd=src, capture_output=True, text=True)
+    return src, clean(r.stdout[-3000:]) or 'dotnet publish failed' if r.returncode else ''
+
+def shipped(api):
+    """Every file beside the web files, with its hash."""
+    return {p.relative_to(api).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(api).rglob('*') if p.is_file() and p.relative_to(api).parts[0] != 'wwwroot'}
+
+def fresh_program():
+    """R128: the program as this commit builds it. The same source and SDK give the same bytes, so a foreign, old or missing file shows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        _, said = publish(Path(tmp), Path(tmp) / 'api'); return (None, said) if said else (shipped(Path(tmp) / 'api'), '')
+
 RELEASE = 'R128'
 GUIDES = ('BUILD_AND_DEPLOY.md', 'WINDOWS_IIS_GUIDE.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
 ROUND = ('INSTALL.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
@@ -430,10 +447,8 @@ def package(a):
     lost = [n for d, l in (('docs', GUIDES), ('docs/register', ROUND)) for n in l if not (ROOT / d / n).is_file()]
     if lost: sys.exit('package: guides of this release are not written yet: ' + ', '.join(lost))
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-        src = Path(tmp) / 'src'; src.mkdir(); tar = Path(tmp) / 'src.tar'
-        subprocess.run(['git', 'archive', '-o', str(tar), 'HEAD'], cwd=ROOT, check=True); shutil.unpack_archive(str(tar), str(src), 'tar', filter='data')
-        r = subprocess.run(['dotnet', 'publish', 'src/Quality.Api', '-c', 'Release', '-o', str(out / 'api'), '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false', '-p:DebugType=none', f'-p:PathMap={src}=/src'], cwd=src, capture_output=True, text=True)
-        if r.returncode: say(clean(r.stdout[-3000:])); sys.exit('package: the API does not publish')
+        src, said = publish(Path(tmp), out / 'api')
+        if said: say(said); sys.exit('package: the API does not publish')
         (out / 'db').mkdir(); (out / 'docs/register').mkdir(parents=True)
         for p in plant_scripts(): shutil.copy2(src / 'db' / p.name, out / 'db')
         for n in GUIDES: shutil.copy2(src / 'docs' / n, out / 'docs')
@@ -480,6 +495,10 @@ def release(a):
     need(conf and reg.get('Enabled') is False, 'the register is off')
     need(type(reg.get('ApprovalLevels')) is int and reg.get('ApprovalLevels') == 2, 'two approval levels')
     need(all(off(k) for k in ('SyntheticData', 'HistoricalFixture', 'ConfirmedRules', 'SupervisedTrial', 'EnableAllocationPublishing')) and not reg.get('Participants') and not (conf.get('Swagger') or {}).get('Enabled'), 'no synthetic data, trial or test page in the settings')
+    mine = shipped(pkg / 'api') if (pkg / 'api').is_dir() else {}; gone = [n for n in ('Quality.Api.dll', 'Quality.Core.dll', 'Quality.Api.deps.json', 'Quality.Api.runtimeconfig.json') if n not in mine]
+    need(not gone, 'the program is in the package' + (': missing ' + ', '.join(gone) if gone else ''))
+    built, said = fresh_program(); wrong = ['this commit does not build here: ' + ' '.join(said.split())[-200:]] if built is None else [f'{n} is {w}' for n in sorted(built.keys() | mine.keys()) if (w := 'missing' if n not in mine else 'not of this commit' if n not in built else 'different' if mine[n] != built[n] else '')]
+    need(not wrong, 'every program file is the one this commit builds, none missing and none left over' + (': ' + '; '.join(wrong[:12]) + (f'; and {len(wrong) - 12} more' if len(wrong) > 12 else '') if wrong else ''))
     config = (pkg / 'api/web.config').read_text(encoding='utf-8-sig') if (pkg / 'api/web.config').is_file() else ''
     need('AspNetCoreModuleV2' in config and 'Quality.Api.dll' in config and not re.search(r'(?i)<environmentVariable\b|Development', config), 'web.config starts the application and holds no settings of a site')
     doc = lambda n: (pkg / n).read_text(encoding='utf-8') if (pkg / n).is_file() else ''
@@ -501,6 +520,7 @@ def report(a):
     note = lambda r: '   SETUP, not run' if r.get('setup') else '   NOT FINISHED' if r.get('finished') is False else '' if r['ok'] else '   FAILED'
     say(f"{now['source']} {now['commit'][:20]}  bundle {now['bundle']}  uncommitted files {now['uncommitted']}\n{'suite':22}{'commit':10}{'seed':>6}{'passed':>8}{'failed':>8}{'skipped':>8}{'seconds':>9}")
     for r in rows: say(f"{(r['suite'] + ' ' + r['label']).strip():22}{r['commit'][:8]:10}{str(r.get('seed', '')):>6}{r['passed']:>8}{r['failed']:>8}{r['skipped']:>8}{r['seconds']:>9}{note(r)}" + (f"   in {r['runs']} runs, resumed" if r.get('runs', 1) > 1 else ''))
+    if any(r['suite'] == 'release' and r.get('private') == 'not checked' for r in rows): say('release: private names and values were NOT CHECKED (no --private list was given)')
     for n in need:
         mine = [r for r in rows if (r['suite'] + ('-' + r['label'] if r['label'] else '')) == n or r['suite'] == n]
         good = [r for r in mine if r['ok'] and r['commit'] == now['commit'] and not r['uncommitted'] and r['bundle'] == now['bundle']]
