@@ -28,23 +28,26 @@ public sealed class XlsxCalc(Xlsx.Book book)
     public sealed record Call(string Name, IReadOnlyList<Node> Args) : Node;
     private sealed class Unknown(string why) : Exception(why);
 
-    private readonly Dictionary<string, (Node? Tree, string? Why)> _parsed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Node? Tree, string? Why, bool External, bool Broken)> _parsed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Xlsx.Grid?> _grids = new(StringComparer.OrdinalIgnoreCase);
     private long _left = 20_000_000, _steps = 60_000_000;   // cells looked at, and parts and characters worked on, over the whole workbook
-    private const int MaxText = 32_767;   // Excel's own limit for the text of a cell
+    private const int MaxText = 32_767, MaxFormula = 8192, MaxNumber = 400;   // Excel's own limits for the text of a cell and of a formula; no number is written longer than the third
     /// <summary>Paid before the work is done: a small file made to keep the server busy is stopped, and its formulas are named as not checked.</summary>
     private static void Pay(ref long of, long n) { if ((of -= n) < 0) { of = 0; throw new Unknown("the workbook has more formulas than are worked out"); } }
 
     public Result Of(string sheet, int row, int col, XlsxReadFormula f)
     {
-        bool external = IsExternal(f.Text), broken = OutsideText(f.Text).Contains("#REF!", StringComparison.OrdinalIgnoreCase);
-        if (external) return new(null, "it refers to another workbook, which is never opened or refreshed", [], true, broken, null);
-        if (f.Unsupported is string why) return new(null, $"it is {why}", [], false, broken, null);
+        // R129: the length first. A text of a million characters was searched before it was refused, once for every cell that shares it
+        if (f.Text.Length > MaxFormula) return new(null, "it is too long", [], false, false, null);
         if (!_parsed.TryGetValue(f.Text, out var p))
         {
-            try { p = (new Parser(f.Text).All(), null); } catch (Unknown e) { p = (null, e.Message); }
+            bool other = IsExternal(f.Text), lost = OutsideText(f.Text).Contains("#REF!", StringComparison.OrdinalIgnoreCase);
+            try { p = (new Parser(f.Text).All(), null, other, lost); } catch (Unknown e) { p = (null, e.Message, other, lost); }
             if (_parsed.Count < 50_000) _parsed[f.Text] = p;
         }
+        var broken = p.Broken;
+        if (p.External) return new(null, "it refers to another workbook, which is never opened or refreshed", [], true, broken, null);
+        if (f.Unsupported is string why) return new(null, $"it is {why}", [], false, broken, null);
         if (p.Tree is null) return new(null, p.Why, [], false, broken, null);
         var refs = new List<Ref>();
         try
@@ -71,14 +74,16 @@ public sealed class XlsxCalc(Xlsx.Book book)
     private static bool IsExternal(string f)
     {
         // [1]Sheet!A1, '[Book.xlsx]Sheet'!A1, 'C:\folder\[Book.xlsx]Sheet'!A1; a table column (Table1[Qty]) is no other workbook
-        var t = OutsideText(f);
-        for (var i = t.IndexOf('['); i >= 0; i = t.IndexOf('[', i + 1))
-        {
-            var end = t.IndexOf(']', i); if (end < 0) return false;
-            var bang = t.IndexOf('!', end); if (bang < 0) continue;
-            var between = t[(end + 1)..bang];
-            if (between.Length > 0 && between.IndexOfAny(['(', ',', '+', '*', '/', '&', '=', '<', '>', '[']) < 0) return true;
-        }
+        // R129: once from left to right (the first "]" after a "[", then the first "!" after it), so a run of brackets costs no more than its length
+        var t = OutsideText(f); bool open = false; var end = -1;
+        for (var i = 0; i < t.Length; i++)
+            switch (t[i])
+            {
+                case '[': open = true; end = -1; break;
+                case ']' when open: open = false; end = i; break;
+                case '!': if (end >= 0 && i > end + 1) return true; end = -1; break;
+                case '(' or ',' or '+' or '*' or '/' or '&' or '=' or '<' or '>': end = -1; break;
+            }
         return false;
     }
 
@@ -146,6 +151,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
     private static object Number(object? v) => v switch
     {
         null => 0d, double d => d, bool b => b ? 1d : 0d, XlsxBad e => e,
+        string { Length: > MaxNumber } => throw new Unknown("it takes a long text as a number"),   // R129: not read again by every formula that names it
         string s when double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) => d,
         // "5%", "1,234" or "1/5/2031": Excel makes a number of it by the settings of the computer
         string s when s.Length < 40 && s.Any(char.IsAsciiDigit) && s.All(c => char.IsAsciiDigit(c) || char.IsWhiteSpace(c) || ".,%/:+-()".Contains(c)) => throw new Unknown("it takes a text as a number"),
@@ -247,7 +253,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
         private int _i, _deep, _steps;
         public Node All()
         {
-            if (f.Length is 0 or > 8192) throw new Unknown(f.Length == 0 ? "the workbook does not give its text" : "it is too long");
+            if (f.Length is 0 or > MaxFormula) throw new Unknown(f.Length == 0 ? "the workbook does not give its text" : "it is too long");
             if (f[0] == '=') _i = 1;
             var n = Level(0); Skip(); return _i == f.Length ? n : throw new Unknown("it cannot be read");
         }

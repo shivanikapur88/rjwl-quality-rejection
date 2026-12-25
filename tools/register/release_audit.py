@@ -46,6 +46,11 @@ def lines(where, text):
             if rule.search(line): yield f'{where} line {i}: {kind}'
 
 
+def wide(raw):
+    """The two-byte texts of a compiled file. A text of the program can begin at an odd byte, so the file is read from both."""
+    return raw.decode('utf-16-le', 'ignore'), raw[1:].decode('utf-16-le', 'ignore')
+
+
 def audit(pkg):
     pkg = Path(pkg); found = []; files = sorted(p for p in pkg.rglob('*') if p.is_file()); names = {p: p.relative_to(pkg).as_posix() for p in files}
     br = opened([p for p in files if p.suffix == '.br'])
@@ -73,7 +78,7 @@ def audit(pkg):
                     k, v = (re.search(rf'\b{a}\s*=\s*"([^"]*)"', m.group(0), re.I) for a in ('name', 'value'))
                     if k and v and v.group(1).strip() and (SECRET_NAME.search(k.group(1)) or re.search(r'(?i)__key$|^ConnectionStrings', k.group(1))): found.append(f'{n}: {k.group(1)} has a value')
         elif ext in ('.dll', '.exe', '.so', '.dylib') and Path(n).name.startswith('Quality.'):   # our own compiled files: no path of the machine that built them
-            for text in (raw.decode('latin-1'), raw.decode('utf-16-le', 'ignore')):
+            for text in (raw.decode('latin-1'), *wide(raw)):
                 if any(PROFILE.search(s) for s in re.findall(r'[\x20-\x7e]{6,}', text)): found.append(f'{n}: a user folder or temporary path of a workstation'); break
             if re.search(rb'[\x20-\x7e]*[\\/][\x20-\x7e]*\.pdb', raw): found.append(f'{n}: the path of a debug symbol file')
     return sorted(set(found))
@@ -85,7 +90,7 @@ def private(pkg, values):
     if not words: return ['the private list is empty']
     any_of = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + r')(?!\w)')
     for p in sorted(p for p in Path(pkg).rglob('*') if p.is_file()):
-        raw = p.read_bytes(); text = raw.decode('utf-8', 'ignore') + (raw.decode('utf-16-le', 'ignore') if p.suffix == '.dll' else '') + '\n' + p.name
+        raw = p.read_bytes(); text = raw.decode('utf-8', 'ignore') + ('\n'.join(('', *wide(raw))) if p.suffix in ('.dll', '.exe') else '') + '\n' + p.name
         n = len(any_of.findall(text.casefold()))
         if n: found.append(f'{p.relative_to(pkg).as_posix()}: {n}')
     return found

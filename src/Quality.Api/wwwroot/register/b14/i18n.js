@@ -2594,6 +2594,7 @@ const I18N = (() => {
     'This shift is not closed.': 'यह शिफ्ट बंद नहीं है।',
     // R128
     "This booking was cancelled after this change was made, so the change was not approved and the booking stays cancelled. Return the change. If the booking should count again, record a new change.": "यह बदलाव बनने के बाद यह बुकिंग रद्द कर दी गई थी, इसलिए बदलाव अप्रूव नहीं हुआ और बुकिंग रद्द ही है। बदलाव वापस भेजें। अगर बुकिंग फिर से गिनी जानी चाहिए, तो नया बदलाव दर्ज करें।",
+    "This booking was cancelled after this change was made, so the change can no longer be corrected and the booking stays cancelled. If the booking should count again, record a new change.": "यह बदलाव बनने के बाद यह बुकिंग रद्द कर दी गई थी, इसलिए यह बदलाव अब ठीक नहीं किया जा सकता और बुकिंग रद्द ही है। अगर बुकिंग फिर से गिनी जानी चाहिए, तो नया बदलाव दर्ज करें।",
     "This shift has not started yet. Check the date and the shift.": "यह शिफ्ट अभी शुरू नहीं हुई है। तारीख और शिफ्ट जाँचें।",
     "These sheets cover only the shops you are assigned to, not the whole plant.": "इन शीट्स में सिर्फ वे शॉप हैं जो आपको सौंपी गई हैं, पूरा प्लांट नहीं।",
     "Choose the approved entry to cancel.": "रद्द करने के लिए अप्रूव की हुई एंट्री चुनें।",

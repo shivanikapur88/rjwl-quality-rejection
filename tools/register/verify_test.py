@@ -196,6 +196,12 @@ with tempfile.TemporaryDirectory() as tmp:
         for file in ('x.md', 'x.js', 'x.json'): (small / file).write_text(f'{{"from": {text if text[0] == chr(34) else json.dumps(text)}}}' if file.endswith('json') else f'see {text} here\n')
         f = release_audit.audit(small); ok(len(f) == 3 and all('user folder or temporary path' in x for x in f) and 'synperson' not in str(f).lower(), f'{name} is found in a guide, a script and a settings file, and is not repeated')
     [p.unlink() for p in small.iterdir()]; (small / 'x.md').write_text('C:\\Users\\<user>\\x, C:\\Users\\Public, %USERPROFILE%, /api/users/5, /home/<name>, GET /register/\n'); ok(not release_audit.audit(small), 'an example without a person is allowed'); (small / 'x.md').unlink()
+    # R129: a text of a compiled file can begin at an odd byte; it was found at an even one only
+    (small / 'own').mkdir(); names = Path(tmp) / 'names.txt'; names.write_text('Synthetic Privatename\n', encoding='utf-8')
+    for at in (10, 11):
+        (small / 'own/Quality.Core.dll').write_bytes(b'\0' * at + ('Synthetic Privatename ' + paths['a Windows user folder']).encode('utf-16-le') + b'\0' * 8)
+        ok(len(release_audit.audit(small)) == 1 and release_audit.private(small, names) == ['own/Quality.Core.dll: 1'], f'a user folder and a private name inside a compiled file are found at byte {at}')
+    shutil.rmtree(small / 'own')
     spoiled('a user folder in a guide', 'docs/RECOVERY.md', '\n' + paths['a Windows user folder'] + '\n', 'docs/RECOVERY.md line', 'SYN_PERSON'); spoiled('a user folder in a script', 'api/wwwroot/register/b14/register.js', '\n// ' + paths['a Linux user folder'], 'register.js line', 'synperson')
     hidden = b'const from="C:\\\\Users\\\\SYN_PERSON\\\\x"'; (small / 'x.js.gz').write_bytes(gzip.compress(hidden)); subprocess.run(['node', '-e', "require('fs').writeFileSync(process.argv[1],require('zlib').brotliCompressSync(Buffer.from(process.argv[2])))", str(small / 'x.js.br'), hidden.decode()], check=True)
     f = release_audit.audit(small); ok(len(f) == 2 and all('(opened)' in x and 'user folder' in x for x in f) and 'SYN_PERSON' not in str(f), 'the compressed copies are opened and read too'); (small / 'x.js.gz').write_bytes(b'cut'); ok(any('does not open' in x for x in release_audit.audit(small)), 'and a copy that does not open is named')

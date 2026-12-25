@@ -1672,6 +1672,8 @@ public sealed class RegisterService
             if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate, s.ShiftCode, basis) is { } badCast)
                 return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message, badCast.Args);
         }
+        // R129: said when the maker presses Save, not only when the HOD tries to approve it
+        if (s.AmendsSubmissionId is not null && await ReversedSinceAsync(s, await RootOfAsync(s)) is not null) return Fail<SubmissionView>(ErrorKind.Conflict, "correction_reversed_since", CorrectionReversedSince);
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
         if (_hook?.CorrectBeforeLock is { } beforeLock) await beforeLock();
         // B3 (Astra H8): a correction meets the same one-count-per-machine-shift rule as a new entry, under the shift lock.
@@ -1977,15 +1979,17 @@ public sealed class RegisterService
 
     /// <summary>R128: a change made BEFORE its booking was cancelled does not bring the booking back when it is approved afterwards: the
     /// person who made it did not know of the cancellation. A change made after the cancellation restores the booking on purpose and
-    /// stays allowed (R63). Read under the chain's lock, which every approval of a change or cancellation takes.</summary>
+    /// stays allowed (R63). Read under the chain's lock, which every approval of a change or cancellation takes.
+    /// R129: the change is as old as its FIRST version. Correcting it after the cancellation gave it a new time and brought the booking back.</summary>
     private async Task<ServiceError?> ReversedSinceAsync(Submission change, Submission root)
     {
         if (change.IsReversal || change.AmendsSubmissionId is null) return null;
-        var made = change.Versions.Single(v => v.VersionNo == change.CurrentVersion).SubmittedAt;
+        var made = change.Versions.Min(v => v.SubmittedAt);
         return (await _store.ChainAsync(root.SubmissionId)).Any(c => c.IsReversal && c.Status == SubmissionStatus.Approved && c.ApprovedAt > made)
             ? new ServiceError(ErrorKind.Conflict, "approval_reversed_since", ReversedSince) : null;
     }
     public const string ReversedSince = "This booking was cancelled after this change was made, so the change was not approved and the booking stays cancelled. Return the change. If the booking should count again, record a new change.";
+    public const string CorrectionReversedSince = "This booking was cancelled after this change was made, so the change can no longer be corrected and the booking stays cancelled. If the booking should count again, record a new change.";
 
     /// <summary>R84 (Astra R83 follow-up M1): the booking rules of a rejection amendment, checked again when it is approved, against
     /// the booking in force at that moment (the chain's lock is held by the caller). Null when the amendment still keeps them.</summary>

@@ -35,7 +35,7 @@ public sealed record DprProfile(string Version, int FirstRow)
     /// <summary>The month's first 31 day blocks end here; the plant keeps its month summary by model below them, one row for each row of a day block.</summary>
     public const int SummaryRow = DprLayout.StageFirstRow + 31 * DprLayout.DayBlock, SummaryFirst = SummaryRow + 3, StageTotalRow = 3;
 
-    private const string Qty = @"(?:\s*\(?\s*(?:qty|quantity|nos\.?|pcs\.?)\s*\)?)?\.?", Pct = @"\s*(?:\(\s*%\s*\)|%|percent|percentage)\s*(?:age)?", Rej = @"rej(?:\.|ection|ections|ects)?";
+    private const string Qty = @"(?:\s*\(?\s*(?:qty|quantity|nos\.?|pcs\.?)\s*\)?)?\.?", Pct = @"\s*(?:\(\s*%\s*\)|%|percent|percentage)\s*(?:age)?", Rej = @"rej(?:\.|ection|ections|ects)?", Rate = "(?:" + Pct + @"|\s+rate(?:\s*\(\s*%\s*\))?)";
     private static Regex Rx(string p) => new("^(?:" + p + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>R128 (M2): a heading that a column may have: a pattern, or the contract of the production headings.</summary>
     public sealed class Heading(Func<string, bool> known)
@@ -63,6 +63,12 @@ public sealed record DprProfile(string Version, int FirstRow)
         [PlantRate] = Rx(@"(?:overall|total)(?:\s+plant)?(?:\s+" + Rej + ")?" + Pct + @"|(?:overall|total)\s+plant\s+" + Rej), [PlantTarget] = Rx(@"(?:overall\s+|total\s+)?target(?:" + Pct + ")?"),
         [DprLayout.TDispatch] = Rx(@"(?:total\s+)?(?:dispatch|despatch|desp\.?)" + Qty),
     };
+
+    /// <summary>R129: the rates of the earlier layout by the same names as its counts: "CR" is also "casting rejection" there, "MR" "machining rejection".
+    /// A plain "Rej. %" names no counts and is not guessed.</summary>
+    public static readonly Regex EarlierCr = Rx(@"(?:consolidated\s+)?(?:cr(?:\s+" + Rej + @")?|casting\s+" + Rej + ")" + Rate), EarlierMr = Rx(@"(?:actual\s+)?(?:mr(?:\s+" + Rej + @")?|machining\s+" + Rej + ")" + Rate);
+    /// <summary>A target or an average: no rate of the row's own counts.</summary>
+    public static readonly Regex Aim = Rx(@"(?:avg\.?|average|target)\b.*|.*\btarget");
 
     // the plant's own sheet has a title over each group of columns (row 44) and short headings under it ("Prod." twice): the title says which one it is
     private static readonly Regex GdcGroup = Rx(@"gdc|casting(?:\s+shop)?|gdc\s*&\s*post\s+operations?"), LaterGroup = Rx(@"(?:m/?c|machine|machining)(?:\s+shop)?\s*&\s*pt\s*&\s*(?:final|fi)(?:\s+inspection)?"), Prod = Rx(@"prod(?:\.|uction)?" + Qty);

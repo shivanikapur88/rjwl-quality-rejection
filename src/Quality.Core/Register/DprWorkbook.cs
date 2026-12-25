@@ -415,11 +415,16 @@ public static class DprWorkbook
                 var head = Head(c); if (mergedOnly.Contains(c)) continue;
                 if (tr[r, c] is XlsxBad { Error: not null } bad && IsCalculatedLabel(head)) { Open(DprControl.Error, DprSheets.Trends, r, c, date, $"{bad.Reason} under \"{Trunc(head, 40)}\"", bad.Error); continue; }
                 long all = (day.CrRecorded ?? 0L) + (day.Mr ?? 0) + (day.CramRecorded ?? 0);
-                (string Name, long? Lost, long?[] Made)? rate = DprProfile.Other[DprProfile.CrRate].IsMatch(head) ? ("CR %", day.CrRecorded, [day.GdcProduction]) : DprProfile.Other[DprProfile.MrRate].IsMatch(head) ? ("MR %", day.Mr, [day.MachiningProduction])
+                (string Name, long? Lost, long?[] Made)? rate = DprProfile.EarlierCr.IsMatch(head) ? ("CR %", day.CrRecorded, [day.GdcProduction]) : DprProfile.EarlierMr.IsMatch(head) ? ("MR %", day.Mr, [day.MachiningProduction])
                     : DprProfile.Other[DprProfile.CramRate].IsMatch(head) ? ("CRAM %", day.CramRecorded, [day.MachiningProduction, day.GdcProduction]) : DprProfile.Other[DprProfile.PlantRate].IsMatch(head) ? ("overall %", all, [day.GdcProduction]) : null;
                 if (rate is { Lost: long lost } x)
                     DprRate.Check(tr, r, c, x.Name, true, lost, x.Made, false, false, (kind, why, had, right) => Control(kind, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", date, date is null ? why.Replace(" of the day", " of the row") : why, had, right), (kind, why, had, right) => Open(kind, DprSheets.Trends, r, c, date, date is null ? why.Replace(" of the day", " of the row") : why, had, right), notes.Add);
-                else if (IsCalculatedLabel(head) && Figure(tr[r, c])) unchecked1.Add(c);
+                else if (IsCalculatedLabel(head) && Figure(tr[r, c]))
+                {
+                    // R129: a target or an average is named in the notes; a rate that cannot be matched to its counts is a point to look at, or a wrong one passed unseen
+                    if (DprProfile.Aim.IsMatch(head)) unchecked1.Add(c);
+                    else Open(DprControl.Review, DprSheets.Trends, r, c, null, $"the heading \"{Trunc(head, 40)}\" does not say which counts this rate is made from, so it was not checked", Shown(tr[r, c]));
+                }
             }
         }
         foreach (var r in trRows.Keys.Where(r => r >= firstRow).OrderBy(r => r))
