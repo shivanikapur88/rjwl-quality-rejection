@@ -426,9 +426,12 @@ def publish(tmp, to):
     r = subprocess.run(['dotnet', 'publish', 'src/Quality.Api', '-c', 'Release', '-o', str(to), '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false', '-p:DebugType=none', f'-p:PathMap={src}=/src'], cwd=src, capture_output=True, text=True)
     return src, clean(r.stdout[-3000:]) or 'dotnet publish failed' if r.returncode else ''
 
+WRITTEN = re.compile(rb'(\{"Name":"Last-Modified","Value":")\w{3}, \d{2} \w{3} \d{4} \d{2}:\d{2}:\d{2} GMT("\})')
 def shipped(api):
-    """Every file beside the web files, with its hash."""
-    return {p.relative_to(api).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(api).rglob('*') if p.is_file() and p.relative_to(api).parts[0] != 'wwwroot'}
+    """Every file beside the web files, with its hash. The list of the web files also holds the time at which each was written, which is
+    another one in every build: that time alone is left out of the comparison."""
+    def body(p): return WRITTEN.sub(rb'\1\2', p.read_bytes()) if p.name.endswith('.staticwebassets.endpoints.json') else p.read_bytes()
+    return {p.relative_to(api).as_posix(): hashlib.sha256(body(p)).hexdigest() for p in Path(api).rglob('*') if p.is_file() and p.relative_to(api).parts[0] != 'wwwroot'}
 
 def fresh_program():
     """R128: the program as this commit builds it. The same source and SDK give the same bytes, so a foreign, old or missing file shows."""

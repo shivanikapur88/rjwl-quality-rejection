@@ -144,7 +144,7 @@ No limit was raised and no test was removed. What changed, and why:
 
 * **The time of day.** An entry for a shift that has not begun is refused now. About 25 server tests set their clock so that the shift they book in has begun. `run.sh` gives the walkthrough's test database three shifts that have all begun by the time it starts, and runs `r59_screens.js` one production day later behind the test clock. Without this, the new rule would let the walkthrough pass only late in the evening.
 * **One refusal code** is more precise: `approval_reversed_since` instead of `approval_rules`.
-* **The wording.** Some scripts look for the new texts: Section Incharge and HOD, "1 booking", and who approves an amendment.
+* **The wording.** Some scripts look for the new texts: Section Incharge and HOD, "1 booking", who approves an amendment, and the time a wheel was found with the day as on the other screens.
 
 ## Install
 

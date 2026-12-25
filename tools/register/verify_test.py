@@ -164,6 +164,8 @@ with tempfile.TemporaryDirectory() as tmp:
         for n in l: shutil.copy2(v.ROOT / d / n, pkg / d) if (v.ROOT / d / n).is_file() else (pkg / d / n).write_text('# Written at the end of the round\n')
     shutil.copy2(v.ROOT / 'docs/register/INSTALL.md', pkg)
     for n in ('Quality.Api.dll', 'Quality.Core.dll', 'Quality.Api.deps.json', 'Quality.Api.runtimeconfig.json'): (pkg / 'api' / n).write_text('{}' if n.endswith('json') else f'MZ synthetic {n}')
+    web = lambda when, tag='A': json.dumps({'Endpoints': [{'ResponseHeaders': [{'Name': 'ETag', 'Value': tag}, {'Name': 'Last-Modified', 'Value': when}]}]}, separators=(',', ':'))
+    webs = pkg / 'api/Quality.Api.staticwebassets.endpoints.json'; webs.write_text(web('Fri, 25 Dec 2026 10:30:28 GMT'))
     built = v.shipped(pkg / 'api'); v.fresh_program = lambda: (built, '')   # the build itself is proved by package and release, not here
     def check():
         files = [p for p in pkg.rglob('*') if p.is_file() and p.name != 'SHA256SUMS.txt']
@@ -204,6 +206,9 @@ with tempfile.TemporaryDirectory() as tmp:
     spoiled('a service worker with old hashes', 'api/wwwroot/register/register.css', '/* later */', 'the service worker holds the hashes'); spoiled('settings of a site in web.config', 'api/web.config', lambda t: t.replace('</configuration>', '<environmentVariable name="Jwt__Key" value="synthetic" /></configuration>'), 'Jwt__Key has a value')
     # the separate review of R128: a package without a program, or with somebody else's, passed
     held = {p: p.read_bytes() for p in (pkg / 'api').iterdir() if p.name.startswith('Quality.')}; [p.unlink() for p in held]; r, bad = check(); ok(r is False and any('the program is in the package: missing Quality.Api.dll' in b for b in bad), 'refused: a package without its program'); [p.write_bytes(b) for p, b in held.items()]
+    # every build writes the web files at another time: that is no difference, everything else in the list is
+    old = webs.read_bytes(); webs.write_text(web('Sat, 26 Dec 2026 11:00:00 GMT')); ok(check()[0] is True, 'the time at which the web files were written is no difference'); webs.write_bytes(old)
+    for what, text in (('another web file in the list', web('Fri, 25 Dec 2026 10:30:28 GMT', 'B')), ('a write time that is no time', web('yesterday'))): spoiled(what, 'api/' + webs.name, text.encode(), webs.name + ' is different')
     spoiled('a program file of another commit', 'api/Quality.Core.dll', b'MZ older', 'Quality.Core.dll is different'); spoiled('a foreign program file', 'api/Foreign.Tool.dll', b'MZ foreign', 'Foreign.Tool.dll is not of this commit')
     (kept / 'release-.json').write_text(json.dumps({'suite': 'release', 'label': '', **now, 'seed': 1, 'passed': 4, 'failed': 0, 'skipped': 0, 'seconds': 1, 'ok': True, 'private': 'not checked'})); ok('private names and values were NOT CHECKED' in table()[1], 'the report repeats that private names were not looked for')
     spoiled('a package of another commit', 'BUILD.txt', lambda t: re.sub(r'commit \w+', 'commit ' + '0' * 40, t), 'BUILD.txt names this commit'); spoiled('an empty guide', 'docs/WINDOWS_IIS_GUIDE.md', lambda t: ' ', 'missing docs/WINDOWS_IIS_GUIDE.md')
