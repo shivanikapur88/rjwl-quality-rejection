@@ -62,8 +62,8 @@ const rate = (name, rejects, production) => ({ name, rejects, production, rate: 
     await panel.getByRole('button', { name: 'Print summary' }).click();
     const brief = await page.evaluate(() => window.printed.pop()); assert.equal(brief.ids, false); assert(brief.text.includes(`${rowsOf(LONG)} rows. See the Excel report.`)); assert(brief.text.includes(`${rowsOf('Rejects on days without a count')} rows. See the Excel report.`)); assert.deepEqual(asked, ['on-demand']);
     let release; hold = new Promise(done => release = done);
-    await more.click(); await panel.getByRole('button', { name: 'Print or save PDF' }).click(); release(); hold = null;   // the list and the print wait for one read
-    await page.waitForFunction(() => window.printed.length === 1); const complete = await page.evaluate(() => window.printed.pop());
+    await more.click(); const print = panel.getByRole('button', { name: 'Print or save PDF' }); await print.click(); await print.click(); release(); hold = null;   // the list and the print wait for one read, and a second press prints nothing more
+    await page.waitForFunction(() => window.printed.length > 0); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => window.printed.length), 1, 'printed once'); const complete = await page.evaluate(() => window.printed.pop());
     assert.deepEqual(asked, ['on-demand', 'complete']); assert.equal(await table.count(), rowsOf(LONG));
     for (const t of full.tables.flatMap(t => [t, ...t.breakdown])) if (t.rows.length) assert.equal(complete.rows[t.name], t.rows.length, t.name);
     // a table that is cut at the edge says so, also in a section opened later; paper has no such line

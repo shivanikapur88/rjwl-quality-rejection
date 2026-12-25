@@ -63,8 +63,8 @@ Found by our own check of R127 and corrected here. "Reproduced" means that a tes
 | 11 Medium | A cavity without a casting count showed production 0 in the period report | A blank and "Count missing" | Reproduced |
 | 12 Medium | Rejects that are in the rates were listed as left out of them | The heading says that the counts are missing and the rejects are in the rates | Covered |
 | 13 Medium | Reports named people by number and gave some times in UTC | Names, and plant time everywhere | Reproduced |
-| 14 Medium | A refusal while the register is switched off made waiting entries "Not accepted" for good | They keep waiting | See `r128_tablet.js` |
-| 15 Medium | A tablet with a fast clock saved entries that the server then refused, and refused the correction too | The tablet says that its clock is wrong before Save. No detection time is invented | See `r128_tablet.js` |
+| 14 Medium | A refusal while the register is switched off made waiting entries "Not accepted" for good | They keep waiting | Reproduced: `r128_tablet.js` |
+| 15 Medium | A tablet with a fast clock saved entries that the server then refused, and refused the correction too | The tablet says that its clock is wrong before Save. No detection time is invented | Reproduced: `r128_tablet.js` |
 | 16 Medium | The one-day report compared the day with the whole month before | With the day before | Reproduced |
 | 17 Medium | The installation order stopped before script 29, and 17 links in the released guides led nowhere | Corrected, and checked by `verify.py release` | Reproduced |
 | 18 Low | Dates such as year 1 or 9999, an empty row and very long texts gave an internal error | A named refusal | Covered |
@@ -72,8 +72,24 @@ Found by our own check of R127 and corrected here. "Reproduced" means that a tes
 | 20 Low | The shipped settings wrote every database command to the log | Warnings only | Reproduced |
 | 21 Low | Private answers could be stored by a browser or proxy | `no-store` on every API answer | Covered |
 | 22 Low | No record of who changed a maker's stations or added and retired a cavity | Recorded | Covered |
+| 23 Low | "Save and book the next" showed a program error over a filled form | The next form opens | Reproduced: `r128_tablet.js` |
+| 24 Low | A second press on "Print or save PDF" while the lists were read printed twice | Printed once | Reproduced: `r128-reports.cjs` |
 
 The screens were corrected as well: buttons cut off at 800 pixels, small touch areas on the dashboard, a handover that called an entered count missing, messages that named the wrong field, English left on Hindi screens, and wide tables without a sign that they continue.
+
+## The separate review of the server, workbooks and release
+
+Somebody who had not written the code tried to prove it wrong. No wrong plant rate and no wrong receipt was found. Seven points were, and all are corrected with tests (`RegisterR128ReviewTests`, `verify_test.py`).
+
+| No. | Found | New in R128 | In R128 now |
+|---|---|---|---|
+| 1 Medium | A small workbook could keep the server busy for minutes, with long joined texts or sums over very large ranges | Yes | A fixed amount of work for one workbook. Above it the formulas count as not verified |
+| 2 Medium | A wrong percentage on a total or summary row passed | No | Every such row is compared with its own sums |
+| 3 Medium | The release check never looked at the program itself | No | The program files must be there and be the ones this commit builds |
+| 4 Low | A formula that starts with `=+` and gives a blank was called faulty | Yes | Read as Excel reads it |
+| 5 Low | Numbers equal in Excel were called different, by their last binary digits | Yes | Compared with Excel's 15 digits. A number typed as text is not guessed |
+| 6 Low | The check for private names could be left out without a word in the final report | No | The report says NOT CHECKED |
+| 7 Low | The Windows guide did not find files that do not belong to the release | No | A second command names them. Not run on Windows |
 
 ## Figures
 
@@ -85,7 +101,7 @@ R127 sent every list of the management report at once. The largest new one, the 
 
 ## People working at the same moment
 
-The eighteen cases of R127 stay, with snapshot reading on and off. The identity cases are new and run beside them. The test that a decision never holds up another person's save (`R126_M1`) no longer depends on how busy the computer is: it holds the decision open and reads from SQL Server what each save waits for. The time limit of 1,200 ms stays, measured against the same save alone.
+The eighteen cases of R127 stay, with snapshot reading on and off. `r128-identity.cjs` shows the refusal of a used number between a real tablet screen and a real server. The identity cases are new and run beside them. The test that a decision never holds up another person's save (`R126_M1`) no longer depends on how busy the computer is: it holds the decision open and reads from SQL Server what each save waits for. The time limit of 1,200 ms stays, measured against the same save alone.
 
 ## Check it yourself
 
