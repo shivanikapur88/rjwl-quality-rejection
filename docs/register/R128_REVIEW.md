@@ -75,6 +75,8 @@ Found by our own check of R127 and corrected here. "Reproduced" means that a tes
 | 23 Low | "Save and book the next" showed a program error over a filled form | The next form opens | Reproduced: `r128_tablet.js` |
 | 24 Low | A second press on "Print or save PDF" while the lists were read printed twice | Printed once | Reproduced: `r128-reports.cjs` |
 
+One slowdown was made in this round and removed again before the final commit. The new line under a cut table laid out the management report once for each of its tables, closed ones too, which cost about a quarter of a second. Tables are now measured together, and one in a closed section waits until the section opens.
+
 The screens were corrected as well: buttons cut off at 800 pixels, small touch areas on the dashboard, a handover that called an entered count missing, messages that named the wrong field, English left on Hindi screens, and wide tables without a sign that they continue.
 
 ## The separate review of the server, workbooks and release

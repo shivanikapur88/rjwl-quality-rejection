@@ -9458,14 +9458,18 @@
   // R53 (Fable UI/UX F17): a table wider than its card gets a line under it: "Swipe the table sideways to see every column"
   let hintTimer = null;
   function markWideTables() {
-    for (const box of document.querySelectorAll('#app .scroll, #dlg .scroll, #app .mgScroll')) {
-      const wide = box.scrollWidth > box.clientWidth + 2, next = box.nextElementSibling, has = next && next.classList.contains('scroll-hint');
+    // R128: every table is measured before the first line is added, so the page is laid out once and not once for each table;
+    // one in a closed section waits until the section opens, or the browser would lay out every closed section too
+    const seen = [...document.querySelectorAll('#app .scroll, #dlg .scroll, #app .mgScroll')].filter(box => !box.closest('details:not([open])')).map(box => [box, box.scrollWidth > box.clientWidth + 2]);
+    for (const [box, wide] of seen) {
+      const next = box.nextElementSibling, has = next && next.classList.contains('scroll-hint');
       if (wide && !has) box.after(el('p', { class: 'scroll-hint', text: 'Swipe the table sideways to see every column.' }));
       else if (!wide && has) next.remove();
     }
   }
+  let toggled = 0;
   try { new MutationObserver(() => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); }).observe(document.body, { childList: true, subtree: true }); } catch { }
-  document.addEventListener('toggle', e => { if (e.target.matches?.('.mgPanel details')) markWideTables(); }, true);   // R128 (L19): a closed section has no width yet
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.mgPanel details')) toggled ||= requestAnimationFrame(() => { toggled = 0; markWideTables(); }); }, true);   // R128 (L19): a closed section has no width yet
   window.addEventListener('resize', () => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); });
   // R53 (Fable UI/UX F08): the header's "This tablet" button carries a mark when the offline app needs a repair (the worker serving
   // this page has an incomplete bundle, or the last install failed)
