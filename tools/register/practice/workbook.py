@@ -55,7 +55,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A4;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R127  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R128  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -220,7 +220,7 @@ for j,width in enumerate([38,20,22,21,24],1):
 def caption(row,text):
  rc.merge_cells(start_row=row,end_row=row,start_column=1,end_column=5)
  rc.cell(row,1,text)
-caption(1,'R127    /    Machine Shop    •    Shift reconciliation')
+caption(1,'R128    /    Machine Shop    •    Shift reconciliation')
 caption(2,'Synthetic S1 example    /    03 June 2031    /    Gross production basis for review')
 caption(3,'Enter comparison counts in the three yellow cells. Use the same day, shift and scope as the register.')
 for j,t in enumerate(['Quantity','Register','Reference','Difference','Check'],1):

@@ -224,7 +224,7 @@ def build(fx, path):
 
     # ---- Rej. Trends (day) ----
     rt = wb.create_sheet("Rej. Trends (day)")
-    header(rt, 1, ["Date", "GDC production", "Warm-Up", "Casting defects", "Machine setting (adds 0)", "CR = Warm-Up + casting + setting",
+    header(rt, 1, ["Date", "GDC production", "Warm-Up", "Casting defects", "Machine setting (adds 0)", "CR = GDC rejection (warm-up + casting defects) + Post Operations rejection",
                    "Actual machining production", "MR", "CRAM at machining", "CRAM at PT", "CRAM at FI", "CRAM", "Setting usage (shown apart)",
                    "Total rejection"])
     cat = lambda c, st=None: (f'COUNTIFS({rng("I")},"{c}"' + (f',{rng("C")},"{st}"' if st else "") + ")")

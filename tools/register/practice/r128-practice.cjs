@@ -1,9 +1,11 @@
 // R128 (D3): one exercise through the practice page as a reader does it, from file://, with the tablet's own screens: the maker books, the Section
 // Incharge verifies or returns, the HOD approves, a second HOD approves an amendment and a reversal. The reports change only at approval, a HOLD closes
 // by itself, Reset clears everything, nothing leaves the page. English and Hindi.
+// PRACTICE_MODEL and PRACTICE_CAVITY name another model of the page (its first cavity).
 // node r128-practice.cjs KIT-FOLDER [FOLDER FOR SCREENSHOTS] [all]      all: both languages at 390, 800 and 1280 px
 const { chromium } = require('playwright'), assert = require('node:assert/strict'), path = require('node:path'), fs = require('node:fs');
 const kit = path.resolve(process.argv[2]), shots = process.argv[3]; if (shots) fs.mkdirSync(shots, { recursive: true });
+const model0 = process.env.PRACTICE_MODEL || 'SYN-MODEL-P83', cavity0 = process.env.PRACTICE_CAVITY || '1';
 const T = {
   en: { count: 'Production count', reject: 'Reject', hold: 'Record HOLD', view: 'View HOLD', done: 'Done', preview: 'Preview handover', alerts: 'Quality Alerts', resolve: 'Mark resolved', morning: 'Morning', posted: 'Posted', verify: 'To verify', approve: 'To approve', open: 'Open', right: 'Correct Entry', wrong: 'Wrong Entry', ok: 'Approve', amend: 'Amend', reverse: 'Reverse', practice: 'Practice as', back: 'Back to Shift' },
   hi: { count: 'प्रोडक्शन गिनती', reject: 'रिजेक्ट', preview: 'हैंडओवर का पूर्वावलोकन', practice: 'अभ्यास की भूमिका' },
@@ -14,7 +16,7 @@ const T = {
     const pass = async (lang, width) => {
       let steps = 0;
       const context = await browser.newContext({ viewport: { width, height: 1100 }, timezoneId: 'Asia/Kolkata' }), outside = [], errors = [];
-      await context.addInitScript(l => localStorage.setItem('s87.qr.register.lang', l), lang);
+      await context.addInitScript(l => ['s87', 'private104'].forEach(k => localStorage.setItem(k + '.qr.register.lang', l)), lang);
       if (process.env.PRACTICE_AXE) await context.addInitScript({ path: process.env.PRACTICE_AXE });
       const page = await context.newPage(); page.setDefaultTimeout(9000);
       page.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) outside.push(r.url()); }); page.on('pageerror', e => errors.push(e.message));
@@ -25,7 +27,7 @@ const T = {
       const answer = async () => { await page.click('#dlgOk'); await page.waitForTimeout(400); };
       const pick = (name, value) => page.locator(`#app [name=${name}]${value ? `[value="${value}"]` : ''}`).first().check();
       const send = async () => { await page.locator('#app form button[type=submit]').first().click(); await page.waitForTimeout(500); };
-      const shot = async name => { if (shots) await page.screenshot({ path: `${shots}/${lang}-${width}-${String(++steps).padStart(2, '0')}-${name}.png`, fullPage: true }); };
+      const shot = async name => { if (shots) await require('./picture.cjs')(page, `${shots}/${lang}-${width}-${String(++steps).padStart(2, '0')}-${name}.jpg`, null, '#roleBar'); };
       const as = async id => {
         await page.click(`#roles [data-role="${id}"]`); await page.waitForFunction(i => document.querySelector(`#roles [data-role="${i}"]`)?.getAttribute('aria-pressed') === 'true' && document.querySelector('#app').innerText.length > 40, id); await page.waitForTimeout(400);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'a page wider than the screen as ' + id);
@@ -37,7 +39,7 @@ const T = {
         if (await page.locator('#dlgOk').isVisible()) await answer();
         assert.equal(await entries(), before + 1, kind + ' was not saved: ' + (await app.innerText()).slice(-600));
       };
-      const model = () => page.selectOption('#app [name=modelId]', { label: 'SYN-MODEL-P83' });
+      const model = () => page.selectOption('#app [name=modelId]', { label: model0 });
       const cell = async () => { const c = page.locator('#app select[name=castingCell]'); if (await c.count()) await c.selectOption({ index: 1 }); };
       const cast = async () => { await page.fill('#app [name=castingDate]', '2026-12-10'); await pick('castingShift', 'S1'); };
       const start = async station => { await pick('station', station); await pick('shift', 'S1'); await send(); };
@@ -62,7 +64,7 @@ const T = {
       await as(8); await shot('incharge');
       let m = await morning(); assert.deepEqual([m.figures.rejectedApproved, m.figures.awaitingVerification], [0, 4]); await shown(0); assert.equal(m.rates[2].production, null); await shot('morning-before');
       await button('Quality alerts'); await page.locator('#dlg').getByRole('button', { name: await named('Mark resolved') }).first().click(); await page.waitForTimeout(300); await shot('confirm-cavity');
-      await page.fill('#confirmedDie', '1'); await answer(); await answer();
+      await page.fill('#confirmedDie', cavity0); await answer(); await answer();
       const holds = () => page.evaluate(async () => (await (await fetch('/api/register/issues')).json()).filter(x => x.issue === 8)[0]);
       const h = await holds(); assert.ok(h.resolved && h.cavity && !h.finishedAt);
 
@@ -91,7 +93,7 @@ const T = {
       const row = async text => { const r = app.locator('tbody tr').filter({ hasText: text }).first(); await r.getByRole('button').last().click(); await page.waitForTimeout(400); };
       const all = await page.evaluate(async () => (await (await fetch('/api/register/submissions?order=oldest')).json()).map(x => ({ id: x.submission.submissionId, kind: x.submission.kind, station: x.submission.stationCode, tag: x.submission.current.holdTag || null })));
       assert.equal(all.length, 5); const plainMr = all.find(x => x.station === 'MC-LINE' && x.kind === 'Rejection' && !x.tag), held = all.find(x => x.tag);
-      await row('SYN-MODEL-P83'); await shot('open-row');
+      await row(model0); await shot('open-row');
       await app.getByRole('button', { name: await named('Wrong Entry') }).first().click(); await page.waitForTimeout(300); await answer(); assert.ok(await page.locator('#dlg').isVisible(), 'a return without a reason was accepted');
       await page.locator('#dlg select, #dlg [type=radio]').first().waitFor(); if (await page.locator('#dlg select').count()) await page.locator('#dlg select').first().selectOption({ index: 1 }); else await page.locator('#dlg [type=radio]').first().check(); await shot('return'); await answer();
       const back = Object.entries(await state()).find(([, s]) => s === 'Returned')[0]; assert.ok(back);
@@ -111,7 +113,9 @@ const T = {
       const closed = await holds(); assert.equal(closed.bookingId, held.id); assert.ok(closed.finishedAt); await button('Quality alerts'); await page.locator('#dlg').getByText(held.id, { exact: false }).first().waitFor(); await shot('hold-closed'); await answer();
 
       // amend and reverse under Posted; the same HOD cannot approve his own change
-      const posted = async (station, text, what) => { await button('Posted'); await page.locator('#app .filters select').first().selectOption(await page.evaluate(async s => String((await (await fetch('/api/register/context')).json()).context.stations.find(x => x.code === s).shopId), station)); await page.waitForTimeout(400); const card = app.locator('li, article').filter({ hasText: text }).filter({ has: page.getByRole('button', { name: await named(what) }) }).last(); await card.getByRole('button', { name: await named(what) }).first().click(); await page.waitForTimeout(400); };
+      // the list is drawn again when the filter's answer arrives: act only once it has stood still for half a second
+      const settled = async () => { for (let was = null, same = 0; same < 5;) { await page.waitForTimeout(100); const is = await app.innerText(); same = is === was ? same + 1 : 0; was = is; } };
+      const posted = async (station, text, what) => { await button('Posted'); await settled(); await page.locator('#app .filters select').first().selectOption(await page.evaluate(async s => String((await (await fetch('/api/register/context')).json()).context.stations.find(x => x.code === s).shopId), station)); await settled(); const card = app.locator('li, article').filter({ hasText: text }).filter({ has: page.getByRole('button', { name: await named(what) }) }).last(); await card.getByRole('button', { name: await named(what) }).first().click(); await page.waitForTimeout(400); };
       await posted('MC-LINE', '60', 'Amend'); await page.fill('#app [name=produced]', '50'); await page.locator('#app [name=reason], #app textarea').last().fill('SYN recount'); await shot('amend'); await send(); if (await page.locator('#dlgOk').isVisible()) await answer();
       const waiting = () => page.evaluate(async () => (await (await fetch('/api/register/submissions?status=Submitted&amendments=true')).json()).map(x => x.submission.submissionId)[0]);
       let change = await waiting(); assert.ok(change); m = await morning(); assert.equal(m.rates[2].production, 60, 'an amendment changed the report before its approval'); assert.equal(await decide(change, { version: 1, decision: 'Approve' }), 403);

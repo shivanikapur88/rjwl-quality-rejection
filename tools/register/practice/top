@@ -2,7 +2,7 @@
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <div id="reviewProfile" class="hint"></div>
 <details id="reportDemo"><summary>Management Report · Worked Shift</summary>
-<p>Fixed example for the synthetic June 2031 shift. Practice entries do not change this report. Machine and Cavity includes separate examples for casting, PO, PT and FI. Expand a section to see details. Print includes all sections.</p></details>
+<p>Fixed example for the synthetic June 2031 shift. Practice entries do not change this report. It holds every stage of that shift, with the same figures as Worked-shift.xlsx. Expand a section to see details. Print includes all sections.</p></details>
 <details id="help"><summary>Instructions and Excel Downloads</summary>
 <ol><li>Select the machining line and S1 or S2. Start without choosing machines. Use Change station to visit GDC, PT, FI and Post Operations.</li>
 <li>Choose Reject, SYN-M1 and Machining defect. Pick a defect, SYN-MODEL-P83, cavity 1 and a casting date on or before the displayed day. Select the casting shift. Save captures the detection time automatically. Record each wheel separately. Check the HOLD rule. Try CRAM too.</li>
