@@ -3,6 +3,8 @@ namespace Quality.Core.Register;
 public sealed record ManagementTable(string Name, string[] Columns, List<object?[]> Rows)
 {
     public List<ManagementTable> Breakdown { get; } = [];
+    /// <summary>R128: set when the rows were left out of this answer (see <see cref="ManagementReport.ForScreen"/>): how many there are.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public int? OmittedRows { get; init; }
     public ManagementTable Detail(string title, params string[] headings)
     {
         var part = new ManagementTable(title, headings, []);
@@ -160,7 +162,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         sheet.NoteRows.UnionWith([1, 2, 3, 4]);
         sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {PeriodName}    /    {Shift}")
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "OPEN REPORT INDEX    /    Approved figures only. Open reviews and test decisions are separate.")
-            .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
+            .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated IST    {DateTimeOffset.Parse(GeneratedUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        All times are plant time (IST)")
             .Set(3, 0, (tab==parent ? "Scope: " : "Back to "+parent+"    /    Scope: ")+
                 ScopeNote(table)+
                 (ConfirmedRules ? "    /    Production-day baseline. Check coverage. A dash means unavailable." :

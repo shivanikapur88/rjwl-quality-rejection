@@ -9,7 +9,7 @@ namespace Quality.Tests.Unit;
 /// <summary>R127. One synthetic month as bookings, approvals and corrections, taken through every output: the monthly and the daily management report,
 /// both DPR layouts and back. With R127_EXAMPLES_DIR set, the files and the plain bookings are kept, and tools/register/practice/r127_reconcile.py
 /// works every figure out again from the bookings, without this code.</summary>
-public class RegisterR127ExamplesTests
+public partial class RegisterR127ExamplesTests
 {
     const string Month = "2036-09", Both = "S1+S2";
     static readonly DateTime Baseline = new(2036, 9, 30, 0, 30, 0, DateTimeKind.Utc);

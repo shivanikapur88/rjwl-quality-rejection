@@ -47,10 +47,15 @@ public sealed partial record ManagementReport
     private static bool IsGap(string s) => Gaps.Append(DieWiseReport.Above).Any(g => s.Contains(g, StringComparison.Ordinal));
 
     // Earlier periods and the baseline have their own state. They say nothing about the selected month.
-    private bool ShowsGap() => Tables.SelectMany(t => t.Breakdown.Prepend(t))
+    private bool ShowsGap(bool decided) => Tables.SelectMany(t => t.Breakdown.Prepend(t))
         .Where(t => t.Name is not ("Period trends" or "Executive summary" or "Comparison inputs"))
         .Any(t => t.Columns.Select((c, i) => (c, i)).Where(x => x.c is "Coverage" or "Check")
-            .Any(x => t.Rows.Any(r => r[x.i] is string s && IsGap(s))));
+            .Any(x => t.Rows.Any(r => r[x.i] is string s && IsGap(s)))) || Unbalanced(decided);
+
+    // R128 (W7): a check that the report makes on itself and that does not come out is an exception too: the summary is not Clear beside it.
+    // Without the bookings and their approvals (decided is false) there is no movement to list.
+    private bool Unbalanced(bool decided) => Everything.Where(t => t.Name is "DPR reconciliation" || decided && t.Name is "Movement reconciliation" or "Official adjustment check")
+        .Any(t => t.Rows.Any(r => r[^1] is "Review" or "Review required"));
 
     private static string Completeness(IReadOnlyCollection<string> states) =>
         states.Any(s => s.Contains("Missing production", StringComparison.Ordinal)) ? "Incomplete" : states.Any(IsGap) ? "Review required" : "Recorded";
@@ -78,7 +83,9 @@ public sealed partial record ManagementReport
                 long lost = Sum(g), without = Sum(apart), counted = lost - without; long? made = days.Count == 0 ? null : days.Values.Sum();
                 // As the analysis: when every reject is on a day without a count there is no rate, never 0%.
                 table.Rows.Add([code, model(g.First().Payload), lost, total, Percent(lost, total), counted, made, counted == 0 && without > 0 ? null : Percent(counted, made),
-                    without, apart.Select(f => f.ProductionDate).Distinct().Count(), without == 0 && total == made ? "Matched" : "Different days"]);
+                    without, apart.Where(f => !days.ContainsKey(f.ProductionDate)).Select(f => f.ProductionDate).Distinct().Count(),
+                    // R128 (W7): warm-up is shown apart by rule. That alone is no difference in days, and nothing to follow up.
+                    total != made || apart.Any(f => !days.ContainsKey(f.ProductionDate)) ? "Different days" : without == 0 ? "Matched" : "Warm-up shown apart"]);
                 foreach (var f in apart)
                     left.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"), f.ShiftCode, code, cavity(f.Payload), f.Payload.Category, f.Payload.Quantity,
                         WarmUp(f) && days.ContainsKey(f.ProductionDate) ? "Warm-up shown apart" : all.Any(m => m.ProductionDate == f.ProductionDate) ? "No usable count that day" : "No count that day", f.SubmissionId.ToString()]);

@@ -39,17 +39,21 @@ public static class PlantRates
         public long Cram => McCram + Pt + Fi;
         public long Plant => Cr + Mr + Cram;
 
-        public IReadOnlyList<Rate> Rates() => [
-            new(GdcRejection, "GDC rejection", Gdc, Casting, OnCasting, "Casting defects + warm-up"),
-            new(PostOperations, "Post Operations rejection", PostOps, Casting, OnCasting, "Rejects found at Post Operations"),
-            new(ConsolidatedCr, "Consolidated CR", Cr, Casting, OnCasting, "GDC rejection + Post Operations rejection"),
-            new(ActualMr, "Actual MR", Mr, Machining, OnMachining, "MR including setting − setting"),
-            new(MachiningCram, "Machine Shop CRAM", McCram, Machining, OnMachining, "CRAM found at machining"),
-            new(PreTreatment, "PT rejection", Pt, Machining, OnMachining, "CRAM found at PT"),
-            new(Final, "FI rejection", Fi, Machining, OnMachining, "CRAM found at FI"),
-            new(OverallCram, "Overall CRAM", Cram, Machining, OnMachining, "Machine Shop CRAM + PT + FI"),
-            new(PlantRejection, "Plant rejection", Plant, Casting, OnCasting, "Consolidated CR + actual MR + overall CRAM")];
-        public Rate Of(string key) => Rates().Single(r => r.Key == key);
+        public IReadOnlyList<Rate> Rates() => [Of(GdcRejection), Of(PostOperations), Of(ConsolidatedCr), Of(ActualMr), Of(MachiningCram), Of(PreTreatment), Of(Final), Of(OverallCram), Of(PlantRejection)];
+        // R128: a replay of thousands of approvals asks for two rates of each; it no longer makes all nine
+        public Rate Of(string key) => key switch
+        {
+            GdcRejection => new(key, "GDC rejection", Gdc, Casting, OnCasting, "Casting defects + warm-up"),
+            PostOperations => new(key, "Post Operations rejection", PostOps, Casting, OnCasting, "Rejects found at Post Operations"),
+            ConsolidatedCr => new(key, "Consolidated CR", Cr, Casting, OnCasting, "GDC rejection + Post Operations rejection"),
+            ActualMr => new(key, "Actual MR", Mr, Machining, OnMachining, "MR including setting − setting"),
+            MachiningCram => new(key, "Machine Shop CRAM", McCram, Machining, OnMachining, "CRAM found at machining"),
+            PreTreatment => new(key, "PT rejection", Pt, Machining, OnMachining, "CRAM found at PT"),
+            Final => new(key, "FI rejection", Fi, Machining, OnMachining, "CRAM found at FI"),
+            OverallCram => new(key, "Overall CRAM", Cram, Machining, OnMachining, "Machine Shop CRAM + PT + FI"),
+            PlantRejection => new(key, "Plant rejection", Plant, Casting, OnCasting, "Consolidated CR + actual MR + overall CRAM"),
+            _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown rate."),
+        };
     }
 
     /// <summary>Adds facts one at a time and can take one back, so that a report can replay approvals without starting again.

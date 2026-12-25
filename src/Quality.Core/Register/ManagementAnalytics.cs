@@ -71,8 +71,9 @@ public sealed partial record ManagementReport
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode)).OrderBy(g => g.Key))
             daily.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"),g.Key.ShiftCode,..figures(g)]);
 
-        var pareto = Add("Defect Pareto","Defect","MR","Share %","Cumulative %","Through 80%","Prior MR");
-        var priorMr = history.Where(f => f.ProductionDate < first && f.ProductionDate.AddMonths(1) >= first && Mr(f))
+        // R128 (L14): one day is compared with the day before, never with a whole month
+        var pareto = Add("Defect Pareto","Defect","MR","Share %","Cumulative %","Through 80%",Day == null ? "Prior MR" : "Previous day MR");
+        var priorMr = history.Where(f => f.ProductionDate < start && (Day == null ? f.ProductionDate.AddMonths(1) >= first : f.ProductionDate.AddDays(1) == start) && Mr(f))
             .ToLookup(defect);
         var ranked = mr.GroupBy(defect).Select(g => (g.Key, Count:Units(g))).OrderByDescending(g => g.Count)
             .ThenBy(g => g.Key,StringComparer.Ordinal).ToArray();
@@ -115,11 +116,14 @@ public sealed partial record ManagementReport
                 model(g.Key.ModelId ?? 0),g.Key.Defect,Units(g),g.Key.CastingDate?.ToString("yyyy-MM-dd")]);
         Add("Stage performance","Stage","Rejects","Production","Setting","Gross or stage %","Net MR %");
         Add("HOLD and ageing","Day","Shift","Station","State","Hours","To confirm (h)","Link");
-        var audit = Add("Month-end adjustments","Day","Shift","Kind","Action","Reason","Requested by","Approved by");
+        var audit = Add("Month-end adjustments","Day","Shift","Kind","Action","Reason","Requested by","Approved by","Booking");
+        var byId = records.ToDictionary(s => s.SubmissionId);
+        // R128 (W7): the original booking, however often it was corrected
+        Guid Original(Submission s) { for (var i = 0; i < records.Count && s.AmendsSubmissionId is Guid up && byId.TryGetValue(up, out var parent); i++) s = parent; return s.AmendsSubmissionId ?? s.SubmissionId; }
         foreach (var a in records.Where(s => s.AmendsSubmissionId != null && s.Status == SubmissionStatus.Approved)
             .OrderBy(s => s.ApprovedAt).ThenBy(s => s.ApprovalSeq))
             audit.Rows.Add([a.ProductionDate.ToString("yyyy-MM-dd"),a.ShiftCode,a.Kind,a.IsReversal ? "Reversal" : "Amendment",
-                a.Reason,a.CreatedBy,a.ApprovedBy]);
+                a.Reason,a.CreatedBy,a.ApprovedBy,Original(a).ToString("D")]);
         var changes = audit.Detail("Rate movement","Basis","Baseline %","Revised %","Change (pp)");
         var old = figures(previous.Where(Basis));
         foreach (var i in confirmedRules ? new[]{3} : new[]{3,4})
