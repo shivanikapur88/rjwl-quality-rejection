@@ -198,7 +198,7 @@ def kit(a):
         and all([step(n, [py, f'{here}/{n}.py', str(k)]) for n in ('workbook', 'master', 'build')])
     if made:
         # each check opens its own browser on the finished page, so three run at a time; the longest start first
-        slow = lambda n: not n.startswith(('duplicate-draft', 'r116', 'r124-widths', 'private lists', 'r101', 'r128'))
+        slow = lambda n: not n.startswith(('duplicate-draft', 'r116', 'r124-widths', 'private lists', 'r101'))
         with cf.ThreadPoolExecutor(3) as pool: list(pool.map(lambda x: step(x[0], x[1].format(k=k, h=k / '01-TRY-IN-BROWSER.html').split()), sorted(KIT, key=lambda x: slow(x[0]))))
         if step('package', [py, f'{here}/package.py', str(k), str(k)]): step('package check', [py, str(ROOT / here / 'verify.py')], cwd=k)
         step('approval movements', [py, f'{here}/approval_example.py', str(k / 'Approval-movements.xlsx')])
