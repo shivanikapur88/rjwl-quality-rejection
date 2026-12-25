@@ -25,6 +25,13 @@ for (const match of metrics.matchAll(/\['([^']+)',/g)) strings.add(match[1]);
 const hold = 'Label and separate the wheel. Do not book it until the Section Incharge confirms its cavity.';
 if (!strings.has(hold) || [...strings].some(s => s !== hold && I18N.tr(s) === I18N.tr(hold)))
   throw Error('Check the Hindi HOLD instruction. It is missing or duplicates another sentence.');
+// R128: a sentence that names a button names it in Hindi by the button's own words
+const wrong = [];
+for (const m of fs.readFileSync(path.join(root, 'b14', 'i18n.js'), 'utf8').matchAll(/^\s*(["'])((?:(?!\1)[^\\]|\\.)+)\1:/gm)) {
+  const s = m[2].replace(/\\(["'])/g, '$1');
+  for (const [, b] of s.matchAll(/"([A-Z][^"{}]+)"/g)) if (strings.has(b) && I18N.has(b) && !I18N.tr(s).includes(I18N.tr(b))) wrong.push(`${b} -> ${I18N.tr(b)} | ${I18N.tr(s)}`);
+}
+if (wrong.length) { console.log(`${wrong.length} Hindi sentence(s) name a button by other words:`); wrong.forEach(s => console.log('  ' + s)); process.exit(1); }
 const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
 // the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
 const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');

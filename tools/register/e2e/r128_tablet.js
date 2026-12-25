@@ -6,6 +6,7 @@
 //   reused_rebook_is_kept      a rebook refused so keeps its request; sending it again needs a person to compare first
 //   reused_change_is_kept      an amendment and a reversal refused so stay with their action, reason and values after the form is left
 //   lost_change_is_kept        an amendment with no answer stays; a second one is stopped until it is checked; sent again it has its number
+//   refused_change_can_go      after a lost send and a lasting refusal the person may remove it; a request from another tab stops this one; no room, nothing sent
 //   switched_off_waits         the register switched off during a send: the entry waits and is sent again (D12)
 //   clock_wrong_at_save        a tablet clock minutes wrong: Save says so and keeps the values (D13)
 //   clock_refused_can_be_saved a detection time refused for the clock: put right by the measured difference once the maker confirms it (D13)
@@ -131,6 +132,23 @@ async function lost_change_is_kept(browser, base) {
   } finally { await context.close(); }
 }
 
+async function refused_change_can_go(browser, base) {
+  const NO = { status: 409, json: { title: 'This production is already recorded.', status: 409, code: 'production_already_recorded' } };
+  const { st, context, page } = await posted(browser, base, (b, n) => n === 1 ? 'lost' : n === 2 || n === 3 ? NO : null, () => NONE);
+  try {
+    await change(page, false, 'SYN refused'); await send(page); await page.getByText('may or may not have been recorded', { exact: false }).first().waitFor(); await open(page);
+    const card = page.locator('li[data-am]'), again = async () => { await card.getByRole('button', { name: 'Check now' }).click(); await page.locator('#dlgOk', { hasText: 'Send the same request again' }).click(); await page.locator('#dlgOk', { hasText: 'Remove it from this tablet' }).waitFor(); };
+    await again(); assert.match(await page.locator('#dlg').innerText(), /already recorded[\s\S]*was not recorded[\s\S]*SYN refused/); await page.locator('#dlgCancel').click(); await sleep(200); assert.equal(await card.count(), 1, 'kept until the person removes it');
+    await again(); await page.locator('#dlgOk').click(); await until(async () => await card.count() === 0, 'removed'); assert.equal(st.posts.length, 3);
+    // the booking is free again; a request that another tab sent after this form was opened stops this one
+    await change(page, true, 'SYN next'); await page.evaluate(x => localStorage.setItem(`rjwl.register.am1.${location.host}.42.${x.submissionId}`, JSON.stringify({ id: x.submissionId, at: '2026-01-01T00:00:00Z', state: 'unknown', body: x })), { ...st.posts[0], submissionId: W.uuid(12999) });
+    await send(page); await page.locator('#app form .error', { hasText: 'is not confirmed' }).waitFor(); assert.equal(st.posts.length, 3, 'nothing sent');
+    // no room to keep it: nothing is sent and nothing claims that it is kept
+    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('.am1.')) localStorage.removeItem(k); const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).includes('.am1.')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); }; });
+    await send(page); await page.locator('#app form .error', { hasText: 'NOT sent' }).waitFor(); assert.equal(st.posts.length, 3, 'nothing sent'); assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
 async function switched_off_waits(browser, base) {
   for (const code of ['register_off', 'register_trial_unlisted', 'not_participant']) {
     const m = H.register(), context = await H.tablet(browser, m); let off = true, tries = 0;
@@ -174,13 +192,15 @@ async function clock_refused_can_be_saved(browser, base) {
   // the clock is right when the shift is read and wrong at Save with no network: only the send can tell
   const t = await clockTablet(browser, base, 0);
   try {
-    await t.fill('SYN refused'); t.st.down = true; await t.setClock(12); await t.save(); await until(async () => (await t.rows()).length === 1, 'kept on the tablet');
+    await t.fill('SYN refused ' + 'x'.repeat(480)); t.st.down = true; await t.setClock(12); await t.save(); await until(async () => (await t.rows()).length === 1, 'kept on the tablet');
     const wrong = (await t.rows())[0].payload.detectedLocal; t.st.down = false; await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
     await until(async () => (await t.rows()).some(x => x.state === 'refused'), 'the refusal'); const card = t.page.locator('li.entry', { hasText: 'Not accepted' }).first(); await card.waitFor(); assert.match(await card.innerText(), /tablet clock was about 1[12] minutes ahead of the server/);
     const again = card.getByRole('button', { name: 'Correct and send again' }); await again.click(); await t.page.locator('#toast', { hasText: 'still about' }).waitFor(); assert.equal(await t.page.locator('#app form').count(), 0, 'not before the clock is right');
     await t.setClock(0); await again.click(); const dlg = t.page.locator('#dlg[open]'); await dlg.waitFor(); assert.match(await dlg.innerText(), /By the server.s clock|Time by the server/); await t.page.locator('#dlgOk').click();
     await t.page.locator('#app form').waitFor(); const right = await t.page.locator('#whenFound').inputValue(); assert.notEqual(right, wrong); assert.match(await t.page.locator('[name=remarks]').inputValue(), /SYN refused .*Tablet clock 1[12] min ahead/);
-    assert.equal(await t.page.locator('#whenFound').evaluate(x => x.readOnly), true, 'the time is not typed'); const before = t.st.posts.length; await t.save(); await until(() => t.st.taken.length === 1, 'accepted');
+    assert.equal(await t.page.locator('#whenFound').evaluate(x => x.readOnly), true, 'the time is not typed'); const before = t.st.posts.length;
+    await t.save(); await t.page.locator('#app form .error', { hasText: '500 characters' }).waitFor(); assert.equal(t.st.posts.length, before, 'too long: said before it is sent');
+    await t.page.locator('[name=remarks]').evaluate(x => { x.value = x.value.replace(/x{20,}/, ''); x.dispatchEvent(new Event('input', { bubbles: true })); }); await t.save(); await until(() => t.st.taken.length === 1, 'accepted');
     const b = t.st.taken[0]; assert.equal(t.st.posts.length, before + 1); assert.equal(b.payload.detectedLocal, right); assert.ok(Math.abs(Date.parse(b.payload.deviceCapturedAt) - (Date.parse(wrong + ':00+05:30') - 12 * 60000)) <= 120000, 'the measured difference, never the time now');
     await until(async () => (await t.rows()).length === 0, 'no copy stays'); assert.deepEqual(t.st.errors, []);
   } finally { await t.context.close(); }
@@ -306,7 +326,7 @@ async function dashboard(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, dashboard, words };
+const checks = { reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, refused_change_can_go, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, dashboard, words };
 module.exports = async function r128(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 if (require.main === module) {

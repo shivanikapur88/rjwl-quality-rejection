@@ -93,6 +93,27 @@ Somebody who had not written the code tried to prove it wrong. No wrong plant ra
 | 6 Low | The check for private names could be left out without a word in the final report | No | The report says NOT CHECKED |
 | 7 Low | The Windows guide did not find files that do not belong to the release | No | A second command names them. Not run on Windows |
 
+## The separate review of the tablet and the screens
+
+A second person who had not written the code pressed every button as maker, Section Incharge, HOD and Management, on a real server, in English and Hindi. No entry was lost, none was wrongly called saved and none was booked twice by a maker. Eight points were found.
+
+| No. | Found | New in R128 | In R128 now |
+|---|---|---|---|
+| 1 Medium | An amendment or a reversal whose first send was lost and which the register then refused for good stayed on the tablet, and stopped every other change of that booking from it | Yes | The person reads the refusal and may remove it. Until then its reason and values stay |
+| 2 Low | With no room left on the tablet, a request was called "kept" when it was not | Yes | Nothing is sent, and the screen says so |
+| 3 Low | Two tabs with the form open could each send a reversal of one booking | No | A request that is still waiting stops the second tab. After the first is recorded, a second one is still accepted, as in R127. It changes no figure: the test approved both, and the rate stayed the same |
+| 4 Low | Five Hindi sentences named a button by other words than the button has | Four of them | The button's words. `i18n_check.js` now compares them |
+| 5 Low | An HOD was told that another Section Incharge decides on the HOD's own amendment | No | "Another HOD" |
+| 6 Low | The handover question said that a waiting entry "is refused" once the shift is closed | No | "May be refused": an entry saved before the handover is taken |
+| 7 Low | Some report words stayed English on Hindi screens | No | Translated. "Machine shop CRAM" stays: it is the name of a sheet in the DPR |
+| 8 Low | The line about a wrong clock could make long remarks longer than the register takes | Yes | Said before Save, with the text still in the form |
+
+Tests: `refused_change_can_go`, `clock_refused_can_be_saved` and `words` in `tools/register/e2e/r128_tablet.js`.
+
+Two smaller points came from the work on the practice page: one booking was counted as "1 bookings" in three messages, and the dates in the earlier DPR layout showed as ### because the export set no column width. Both are corrected.
+
+One point is left as it is: the short message "Shift started" covers a line of the maker's screen for five seconds.
+
 ## Figures
 
 No formula and no approved figure changed. [R128_CALCULATIONS.md](R128_CALCULATIONS.md) has the formulas, the control figures and what each output shows. One permanent test compares ten outputs of the same bookings.

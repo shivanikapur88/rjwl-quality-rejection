@@ -4132,7 +4132,7 @@
     if (finalSaid) { submit.disabled = true; if (saveNext) saveNext.disabled = true; }
     form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', tr(station.name), fmtDate(k.date), k.shift) }),
       finalSaid ? el('p', { class: 'note bad', role: 'alert', id: 'monthFinal', text: finalSaid }) : null,
-      amWaiting ? el('p', { class: 'note warn', role: 'alert', id: 'amWaiting', text: 'An earlier amendment or reversal of this booking from this tablet is not confirmed. Press Cancel and check it under Posted before you send another.' }) : null,
+      amWaiting ? el('p', { class: 'note warn', role: 'alert', id: 'amWaiting', text: AM_OTHER }) : null,
       opts.rebook && p0.detectedLocal ? el('p',{class:'note',text:'A rebooked entry keeps the time the reject was found.'}) : null,
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
       kind === 'Rejection' && !opts.amend?.reverse ? foundInput(k, v.detectedLocal, detectionBase) : null,
@@ -4297,6 +4297,10 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
+      // R128: the line about a wrong clock can make the remarks too long: said here, not by a second refusal
+      if (opts.replaceLocal && (v.remarks || '').length > 500) { showEntryError('Keep the remarks to 500 characters.'); return; }
+      // R128: another tab may have sent a request for this booking since the form was opened
+      if (opts.amend && amList(S.session.userId).some(x => x.id !== formId && x.body.amendsSubmissionId === opts.amend.target.submissionId)) { showEntryError(AM_OTHER); return; }
       if (canDraft) {
         busy=true; submit.disabled=true;
         const written=await updateDraft(false,true);
@@ -8273,15 +8277,19 @@
   /** Sends one kept request. Throws the refusal; the record stays unless the register took it or definitely refused it before anything was stored. */
   async function amSend(x) {
     const uid = S.session.userId, before = amList(uid).find(y => y.id === x.id), unsure = !!before && before.state === 'unknown';
-    amPut(uid, { ...x, state: 'unknown' });
+    // nothing leaves the tablet that it could not keep: a lost answer would lose the reason and the values too
+    if (!amPut(uid, { ...x, state: 'unknown' })) throw new Error(AM_NO_ROOM);
     try { await call('/api/register/submissions', { method: 'POST', body: x.body }); amDrop(uid, x.id); }
     catch (e) {
       const sure = [400, 403, 404, 409, 422].includes(e.status) && !['shift_busy', 'concurrent_change', 'shift_calendar_unavailable'].includes(e.code) && !REGISTER_SWITCH.has(e.code);
       if (e.code === ID_REUSED) amPut(uid, { ...x, state: 'reused' });
       else if (sure && !unsure) amDrop(uid, x.id);
+      e.refused = sure && e.code !== ID_REUSED;
       throw e;
     }
   }
+  const AM_NO_ROOM = 'NOT sent: this tablet has no room to keep the request until the register answers. Nothing was recorded. Ask for help with the tablet, then press the button again.';
+  const AM_OTHER = 'An earlier amendment or reversal of this booking from this tablet is not confirmed. Press Cancel and check it under Posted before you send another.';
   const AM_WAIT = 'No answer from the register yet: it may or may not have been recorded. Check it before you send anything again for this booking.';
   const AM_REUSED = 'NOT saved: the register already holds another request under this number, so this one was not recorded. Compare the two before you send anything again.';
   function amendsCard() {
@@ -8310,7 +8318,13 @@
       const ok = await ask({ title: 'Not in the register', okText: 'Send the same request again', body: [el('p', { text: T('The register holds nothing under this number, so this request ({0}) was not recorded. It can be sent again exactly as it is.', amWord(x)) }), el('p', { class: 'meta', text: T('Reason: {0}', x.body.reason) })] });
       if (!ok || !here()) return;
       try { await amSend(x); toast(x.body.isReversal ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.'); }
-      catch (e) { if (here()) toast(e.message); }
+      catch (e) {
+        if (!here()) return;
+        // the register held nothing and now refuses it for good: the person reads why and may let it go, or it would block this booking for ever
+        if (!e.refused) toast(e.message);
+        else if (await ask({ title: 'Not accepted', okText: 'Remove it from this tablet', okClass: 'danger', body: [el('p', { text: e.message }), el('p', { text: T('This request ({0}) was not recorded. Its reason and values stay on this tablet until you remove it.', amWord(x)) }),
+          ...describe(x.body.kind, x.body.payload).lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Reason: {0}', x.body.reason) })] }) && S.session === sess) amDrop(uid, x.id);
+      }
       if (here()) go(view);
       return;
     }
@@ -8342,7 +8356,7 @@
     const me = S.session.userId;
     const mine = s.createdBy === me || s.versions.some(x => x?.submittedBy === me);
     if (tab === 'review' && isReviewer()) {
-      if (mine) li.append(el('p', { class: 'note', text: 'You made or changed this entry, so another Quality Manager decides on it.' }));
+      if (mine) li.append(el('p', { class: 'note', text: s.amendsSubmissionId ? 'You made or changed this entry, so another plant QM decides on it.' : 'You made or changed this entry, so another Quality Manager decides on it.' }));
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
       else {
         const known = submissionKnown(s, p);
@@ -8510,7 +8524,7 @@
         el('button', { type: 'button', class: 'btn', text: 'Confirm handover', onclick: async () => {
           const id = nid('hr');
           const v = await ask({ title: T('Confirm the handover of {0}?', idText(ph.name)), okText: 'Confirm handover',
-            body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it is refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
+            body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it may be refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
             validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
           if (!v) return;
           try { await call('/api/register/shifts/handover/confirm', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, attendanceId: ph.attendanceId, reason: v.reason.trim() } }); toast('Handover confirmed.'); } catch (e) { toast(e.message); }
@@ -9024,7 +9038,7 @@
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
+            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal','Idle machine'].includes(value) || ['Balance','Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
               label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
             if (cell.classList.contains('mgId')) cell.replaceChildren(...value.split(' ').flatMap((part, n) => [n ? ' ' : '', el('span', {}, raw(part))]));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
