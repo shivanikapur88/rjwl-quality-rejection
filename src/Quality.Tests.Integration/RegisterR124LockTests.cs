@@ -80,7 +80,7 @@ public sealed partial class RegisterTests
 
     private async Task LeakCostAsync(int[] sizes, int repeat, string path)
     {
-        var d = new DateOnly(2036, 9, 17); await using var f = await FloorAsync(d, "R124W", 2, true);
+        var d = new DateOnly(2036, 9, 17); await using var f = await FloorAsync(d, "R124X", 2, true);
         Assert.Equal(HttpStatusCode.OK, (await Start(f.OpM, "LEAK", d, "A", f.M1)).Status);
         RegisterPayload Leak(string w, string result) => new() { MachineId = f.M1, WheelId = w, CastingDate = d.AddDays(-1), LeakResult = result };
         var pass = await Punch(f.OpM, "LEAK", d, "A", RegisterKinds.LeakTest, Leak("SYN-K-P", "Pass")); var fail = await Punch(f.OpM, "LEAK", d, "A", RegisterKinds.LeakTest, Leak("SYN-K-F", "Fail"));

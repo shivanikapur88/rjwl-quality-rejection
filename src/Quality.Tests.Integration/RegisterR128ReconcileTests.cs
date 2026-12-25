@@ -12,7 +12,7 @@ public sealed partial class RegisterTests
     public async Task R128_a_reconciliation_says_what_was_verified_and_the_kept_run_says_it_too()
     {
         var D = new DateOnly(2032, 6, 3);
-        await using var fl = await FloorAsync(D, "R128R");
+        await using var fl = await FloorAsync(D, "R128S");
         var casting = (await Get(fl.OpG, "/api/register/catalogue")).Body.GetProperty("GDC-CAST").EnumerateArray().First(d => d.GetProperty("category").GetString() == RejectCategory.Casting).GetProperty("name").GetString()!;
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100, fl.Model, fl.Die1));
