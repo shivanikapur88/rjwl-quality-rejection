@@ -297,10 +297,10 @@ public sealed class RegisterRuleTests
     {
         var facts = DayOne();   // machine 11 (GDC) has its count; add 3 casting rejects on machine 12, whose count is missing
         facts.Add(Rej(D1, RejectCategory.Casting, 3, 12));
-        var (kept, excluded) = UncountedRejects.Exclude(facts, new HashSet<(int, int, DateOnly, string)> { (Gdc, 12, D1, "A") });
+        var (kept, excluded) = UncountedRejects.Exclude(facts, new HashSet<(int, int, DateOnly, string)> { (Gdc, 12, D1, "A") }, (_, _) => ("GDC", "SYN-7"));
         var r = RegisterRates.Period(kept, Casting, Machining, excluded).ToDictionary(x => x.Name);
         Assert.Equal((6, 100, 6.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // not 9/100 (setting adds 0)
-        Assert.Contains("3 rejects without a production count, left out", Assert.Single(excluded));
+        Assert.EndsWith(" A GDC machine SYN-7: 3 rejects without a production count, left out", Assert.Single(excluded));   // R129: its code, not its number in the database
     }
 
     [Fact]

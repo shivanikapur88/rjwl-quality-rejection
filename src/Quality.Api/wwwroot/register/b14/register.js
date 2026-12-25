@@ -8586,12 +8586,14 @@
   // R128 (D2): the plant's 5% target is held against the plant's figure only. A reader of some shops sees their part, named as such.
   function rateKpis(rates, leftOut = true, scope = {}) {
     const part = scope.wholePlant === false, shops = (scope.shops || []).join(', ');
+    // R129: these two are taken over the casting production, which a reader without a casting shop never gets: no count is missing
+    const noCasting = r => scope.castingInScope === false && (r.name === 'Overall' || r.name === 'CR');
     // R82 (Sonnet check L7): the left-out list is said once under the tiles, not on every tile
     const out = leftOut ? [...new Set(rates.flatMap(r => r.exclusions || []))] : [];
     const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
       return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : part && r.name === 'Overall' ? 'Overall, your shops only' : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
-        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? 'Count missing' : 'No production' }),
+        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? (noCasting(r) ? 'Casting is not in your shops' : 'Count missing') : 'No production' }),
         el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
         r.name === 'Overall' && part ? el('div', { class: 'w', text: T('Rejects booked in {0}. This is not the plant figure, so the 5% target does not apply.', shops) })
@@ -8735,7 +8737,8 @@
     // B7 (Astra M4): final dates with no figure on either side and no failed check: "no figures to compare", neither agree nor not
     const none = !sm.allAgree && !controls.length && !(n.agree + n.differs + n.registerOnly + n.sheetOnly);
     const oc = (agree, empty, differ) => sm.allAgree ? agree : none ? empty : differ;
-    const openPoints = sm.allAgree && !sm.legacy && !sm.clean;   // R128: the figures agree, the workbook is not clear: said in the same line
+    const openPoints = sm.allAgree && !sm.legacy && !!sm.outcome && !sm.clean;   // R129: a run stored before R128 says nothing about its workbook
+      // R128: the figures agree, the workbook is not clear: said in the same line
     const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: selected
           ? T(covered === 1 ? oc('1 selected date reconciled ({1}): the register and the sheets agree.', '1 selected date reconciled ({1}): no figures to compare.', '1 selected date reconciled ({1}): they do not agree.')
@@ -8836,7 +8839,7 @@
         const lists = new Map(all.tables.flatMap(t => (t.breakdown || []).map(b => [t.name + '\n' + b.name, b.rows])));
         for (const t of report.tables) for (const b of t.breakdown || []) if (b.omittedRows) { b.rows = lists.get(t.name + '\n' + b.name); delete b.omittedRows; }
         return true;
-      } catch (e) { reading = null; if (!e.stale) say.textContent = e.message; return false; }
+      } catch (e) { reading = null; if (!e.stale) { say.textContent = e.message; toast(e.message); } return false; }
     })();
     const ist = utc => {
       const parsed = timeOf(String(utc).replace(' ', 'T'));
@@ -8885,7 +8888,7 @@
       el('div', {}, el('span', { text: c }), el('strong', {}, raw(formatted(c,total[i+1])))))));
     else panel.append(el('p', { class: 'note', text: 'No approved production or MR figures in this selection.' }));
     panel.append(el('p', { text: report.confirmedRules === true ? 'New machining counts include setting. Setting is deducted once.' : 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
-      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print, printShort || null);
+      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print, ...(printShort ? [printShort] : []));
     // These controls navigate an approved snapshot. Do not recompute rates from a filtered subset.
     const views = [
       ['Plant Head', 'Executive summary', 'Stage-wise calculation', 'Plant Head review', 'Period trends', 'Month-end adjustments', 'DPR reconciliation'],
@@ -8902,7 +8905,7 @@
         const bar=el('meter',{min:0,max:scale,value:row[3],'aria-label':row[0]});
         plot.append(el('div',{},raw(row[0].slice(-2)),bar,el('strong',{},raw(row[3]))));
       }
-      panel.append(el('h3',{text:'Daily MR quantities'}),plot);
+      panel.append(el('h3',{class:'mgTrendHead',text:'Daily MR quantities'}),plot);
     }
     const sections = new Map();
     const controls = el('div', {class:'mgNav'});

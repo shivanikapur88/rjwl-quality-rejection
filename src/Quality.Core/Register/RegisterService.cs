@@ -450,6 +450,8 @@ public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, str
     public bool WholePlant { get; init; } = true;
     /// <summary>The shops the figures cover, when they are not the whole plant.</summary>
     public IReadOnlyList<string> Shops { get; init; } = [];
+    /// <summary>R129: a casting shop is among them. Without one the casting production is not missing; it is not theirs to see.</summary>
+    public bool CastingInScope { get; init; } = true;
     /// <summary>R128 (D8): the rejects named under <see cref="Excluded"/> are counted in the rates (the confirmed rules).</summary>
     public bool RejectsCounted { get; init; }
 }
@@ -459,7 +461,8 @@ public sealed record MorningReport(DateOnly Date, string Source, bool Provisiona
 {
     /// <summary>R57 (Astra R56 M3): how many reads it took to get one consistent snapshot of the day (1 when nothing changed meanwhile).</summary>
     public int Reads { get; init; } = 1;
-    /// <summary>R128 (D2, D8): as in <see cref="PeriodReport"/>.</summary>
+    /// <summary>R128 (D2, D8), R129: as in <see cref="PeriodReport"/>.</summary>
+    public bool CastingInScope { get; init; } = true;
     public bool WholePlant { get; init; } = true;
     public IReadOnlyList<string> Shops { get; init; } = [];
     public bool RejectsCounted { get; init; }
@@ -627,6 +630,8 @@ public sealed class RegisterService
         var all = await _master.GetAllShopsAsync();
         return all.All(s => shops.Contains(s.Id)) ? [] : shops.Count == 0 ? ["-"] : [.. all.Where(s => shops.Contains(s.Id)).Select(s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName)];
     }
+
+    private async Task<bool> CastingInScopeAsync(IReadOnlyCollection<int>? shops) => shops is null || (await _master.GetAllShopsAsync()).Any(s => s.ShopCode == ShopCodes.Gdc && shops.Contains(s.Id));
 
     /// <summary>R59 revised: is the month of this production day closed (month-end lock passed, by the plant's production day)?</summary>
     private async Task<bool> MonthClosedAsync(DateOnly productionDate) => await MonthClosedAtAsync(productionDate, Now);
@@ -3357,7 +3362,9 @@ public sealed class RegisterService
                     else if (gaps.Count > 0) missing.Add($"{d:d MMM} {sh} {shop.ShopCode}: {gaps.Count} machine count{(gaps.Count > 1 ? "s" : "")} missing, left out");
                 }
             }
-        var (kept, excluded) = UncountedRejects.Exclude(facts, _options.ConfirmedRules ? [] : missingKeys);
+        // R129: a machine is named by its own code and shop, never by its number in the database (another machine may carry that number)
+        var codes = missingKeys.Count == 0 || _options.ConfirmedRules ? [] : (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var (kept, excluded) = UncountedRejects.Exclude(facts, _options.ConfirmedRules ? [] : missingKeys, (shop, machine) => (shops.First(s => s.Id == shop).ShopCode, codes.GetValueOrDefault(machine)));
         missing.AddRange(excluded);
         var rates = RegisterRates.Period(kept, shops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet(), shops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet(), missing);
         return new PeriodFacts(rates, facts, kept, missing);
@@ -3375,7 +3382,7 @@ public sealed class RegisterService
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
         if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], [], []));
-        var shops = await ReadableShopsAsync(u); var part = await PartScopeAsync(shops);
+        var shops = await ReadableShopsAsync(u); var part = await PartScopeAsync(shops); var hasCasting = await CastingInScopeAsync(shops);
         var pf = await PeriodFactsAsync(shops, from, to, asOf);
         var (rates, facts, missing) = (pf.Rates, pf.Booked, pf.Missing);
         var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
@@ -3386,7 +3393,7 @@ public sealed class RegisterService
         // A transfer into an area can be booked in a different shop. Only plant-wide readers can reconcile the whole balance.
         var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
             ? WipRules.ForPeriod(facts, from, to) : [];
-        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies, wip) { WholePlant = part.Count == 0, Shops = part, RejectsCounted = _options.ConfirmedRules });
+        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies, wip) { WholePlant = part.Count == 0, Shops = part, CastingInScope = hasCasting, RejectsCounted = _options.ConfirmedRules });
     }
 
     /// <summary>R59 revised: approved rejections and rework of a period by BOOKED shift and by REPORTED shift (S1/S2, or the
@@ -3452,7 +3459,7 @@ public sealed class RegisterService
         var shops = await ReadableShopsAsync(u);
         if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && date >= cut))
             return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, false, "", [], [], [], 0, 0, [], new Dictionary<string, int>()));
-        var part = await PartScopeAsync(shops);
+        var part = await PartScopeAsync(shops); var hasCasting = await CastingInScopeAsync(shops);
         // R57 (Astra R56 M3): the posted, waiting and returned figures are one snapshot. A stamp of the register is taken before
         // and after the reads (any new entry, version or decision of the day changes it); when it changed in between, for example an
         // approval landing between the read of the posted facts and the read of the waiting entries, the day is read again (at most
@@ -3476,7 +3483,7 @@ public sealed class RegisterService
                 : provisional ? "Provisional: some shifts are not closed; figures may still change." : "Every expected shift is closed or confirmed as not worked.";
             return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, provisional, note,
                 rates, open, top, Count(SubmissionStatus.Submitted) + Count(SubmissionStatus.Verified), Count(SubmissionStatus.Returned), LeakageRules.Summarize(facts), ReworkRules.Operations(facts),
-                Headline(facts, waiting, Count(SubmissionStatus.Returned))) { Reads = attempt, WholePlant = part.Count == 0, Shops = part, RejectsCounted = _options.ConfirmedRules });
+                Headline(facts, waiting, Count(SubmissionStatus.Returned))) { Reads = attempt, WholePlant = part.Count == 0, Shops = part, CastingInScope = hasCasting, RejectsCounted = _options.ConfirmedRules });
         }
     }
 

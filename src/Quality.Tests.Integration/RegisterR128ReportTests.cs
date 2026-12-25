@@ -41,6 +41,8 @@ public sealed partial class RegisterTests
             }
             foreach (var all in new[] { f.Pqm, f.Mgmt }) Assert.Equal((path, (true, "", true, $"{rejects}/5000")), (path, await Seen(all)));
             var (whole, shops, _, _) = await Seen(part); Assert.Equal((path, false, name), (path, whole, shops));
+            // R129: a reader without a casting shop is told so; the plant's readers have it
+            foreach (var (who, has) in new[] { (part, false), (f.Pqm, true) }) Assert.Equal((path, has), (path, (await Get(who, "/api/register/reports/" + path)).Body.GetProperty("castingInScope").GetBoolean()));
         }
 
         // W6: the management report, its workbook, the analysis of the register and the DPR hold the figures of the period report

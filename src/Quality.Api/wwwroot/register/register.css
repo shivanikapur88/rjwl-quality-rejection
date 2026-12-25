@@ -449,7 +449,7 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   .mgPrint td.mgText:first-child:not(.mgId) { white-space:nowrap }
   .mgPrint details { border-width:0; border-top:3px solid #11685f; border-radius:0; padding:0 }
   .mgPrint .mgBanner~h3 { display:block }
-  .mgPrint .mgStats~h3~h3 { display:none }
+  .mgPrint .mgStats~h3~h3, .mgPrint .mgBanner~h3.mgTrendHead { display:none }
   .mgPrint details h3 { display:block }
   .mgPrint .mgStats small { font-size:8pt }
 }
