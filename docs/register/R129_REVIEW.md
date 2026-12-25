@@ -25,7 +25,7 @@ R129 corrects what a deep check of R128 found. The [calculations](R128_CALCULATI
 | 8 Medium | The Open button, new in R128, covered the Pending column at 800 pixels and most columns at 390 | All columns are beside the button at 800. On a narrow screen each row is a small card with its labels | Reproduced |
 | 9 Low | "My Bookings: Summary" called a refused entry "Not yet sent" | It has the same label as the entry's card | Covered |
 | 10 Low | After Save by keyboard the focus was lost | It returns to the button of the next entry and stays there when the screen is refreshed | Reproduced |
-| 11 Low | English words on Hindi screens: a refused selection, "Unassigned", the Coverage tile, "Post operations". "Open" was the word for an open shift | Translated. The refusal is said once, with the date in the usual form | Reproduced for the refusal, covered for the others |
+| 11 Low | English words on Hindi screens: a refused selection, "Unassigned", the Coverage tile, "Post operations". "Open" was the word for an open shift | Translated. The refusal is said once, with the date in the usual form | Reproduced, except "Open" and "Post operations": covered |
 
 ## Reports, workbooks and release
 
@@ -36,11 +36,11 @@ R129 corrects what a deep check of R128 found. The [calculations](R128_CALCULATI
 | 14 Medium | A crafted workbook cell could keep the server busy for seconds: long formulas and texts were read before the limit was applied | The length is checked first, and long texts count towards the fixed amount of work | Reproduced |
 | 15 Medium | In a DPR of the earlier layout, a wrong percentage under a heading such as "Casting Rej %" was only in the notes | It is checked when the heading names its counts. Otherwise it is a point to look at. Nothing is guessed | Reproduced |
 | 16 Medium | The release check missed some private texts inside program files | Texts at every position are read | Reproduced |
-| 17 Low | A percentage that is only a typed number behind an equals sign, such as `=0.05`, counted as a verified formula | It is named as a fixed value | Reproduced |
+| 17 Low | A percentage whose formula has a fixed condition, such as `IF(TRUE,0.06,…)`, counted as verified: it never uses the counts | It is named as a point to look at | Reproduced |
 | 18 Low | The cavity sheet and the DPR export could put one defect under two headings | Both use the export name | Reproduced |
 | 19 Low | A reconciliation stored before R128 was called unclear, though its workbook was never checked for that | It says only that it is older than the check | Reproduced |
-| 20 Low | On the management report: the word "null", a heading over nothing in the print, a failed list reported far above the button, and "Bookings changed" staying after the list was read again | Corrected | Reproduced for the last, covered for the others |
-| 21 Low | "1 missing counts", shift letters A/B/C on a plant with S1 and S2, and no Hindi for "no figures to compare" | Corrected | Covered |
+| 20 Low | On the management report: the word "null", a heading over nothing in the print, a failed list reported far above the button, and "Bookings changed" staying after the list was read again | Corrected | Reproduced, except the heading: covered |
+| 21 Low | "1 missing counts", shift letters A/B/C on a plant with S1 and S2, and no Hindi for "no figures to compare" | Corrected | Reproduced, except the first: covered |
 
 The tests are in `RegisterR129Tests`, `RegisterR129DprTests`, `RegisterR100Rules`, `RegisterR127Tests`, `RegisterRuleTests`, the extended R128 tests, `verify_test.py`, `r128_tablet.js` and `r128-reports.cjs`.
 
