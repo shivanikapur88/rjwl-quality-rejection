@@ -29,10 +29,10 @@ public sealed partial class RegisterTests
         await new RegisterTests(own).HoldRegisterCostAsync([100, 300], [20, 60], null, 1);
     }
 
-    [Fact]
+    [Fact(Skip = Measuring.Off, SkipType = typeof(Measuring), SkipUnless = nameof(Measuring.R124_MEASURE))]
     public async Task R124_measure_the_hold_register()
     {
-        if (Environment.GetEnvironmentVariable("R124_MEASURE") is not { Length: > 0 } path) return;
+        var path = Environment.GetEnvironmentVariable("R124_MEASURE")!;
         var sizes = Environment.GetEnvironmentVariable("R124_SIZES")!.Split(',').Select(int.Parse).ToArray();
         await using var own = new SqlFixture(); await own.InitializeAsync();
         await new RegisterTests(own).HoldRegisterCostAsync(sizes, [.. sizes.Select(_ => int.Parse(Environment.GetEnvironmentVariable("R124_RECORDS") ?? "100"))], path, int.Parse(Environment.GetEnvironmentVariable("R124_REPEAT") ?? "7"));
@@ -100,10 +100,10 @@ public sealed partial class RegisterTests
 
     /// <summary>Every register list and report over one month of bookings: 60 in 100 rejections, 30 rework with a result, 10 approved
     /// corrections of different rejections. Writes the commands, times and sizes; only the answers are asserted.</summary>
-    [Fact]
+    [Fact(Skip = Measuring.Off, SkipType = typeof(Measuring), SkipUnless = nameof(Measuring.R124_SURVEY))]
     public async Task R124_measure_every_list_and_report()
     {
-        if (Environment.GetEnvironmentVariable("R124_SURVEY") is not { Length: > 0 } path) return;
+        var path = Environment.GetEnvironmentVariable("R124_SURVEY")!;
         await using var own = new SqlFixture(); await own.InitializeAsync(); await SqlFixture.RunScripts(own.MasterCs, "21_shifts_s1_s2_TEMPLATE");   // the management report is by S1 and S2
         await new RegisterTests(own).SurveyAsync(Environment.GetEnvironmentVariable("R124_SIZES")!.Split(',').Select(int.Parse).ToArray(), path, int.Parse(Environment.GetEnvironmentVariable("R124_REPEAT") ?? "3"));
     }

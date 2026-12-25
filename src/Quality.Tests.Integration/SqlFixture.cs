@@ -45,6 +45,7 @@ public sealed class SqlFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         if (Server is null) return;
+        await AnswersAsync(Server);
         await using (var c = new SqlConnection(Server))
         {
             await c.OpenAsync();
@@ -72,8 +73,25 @@ public sealed class SqlFixture : IAsyncLifetime
 
         Factory = CreateFactory(new Dictionary<string, string?>());
         _ = Factory.Services;   // starts the host (and its background bootstrap-administrator service) now, not on first request
-        for (var i = 0; i < 300 && await Scalar<int>(MasterCs, "SELECT COUNT(*) FROM qa.LoginIdentifiers") == 0; i++) await Task.Delay(100);
-        if (await Scalar<int>(MasterCs, "SELECT COUNT(*) FROM qa.Users") == 0) throw new InvalidOperationException("Bootstrap administrator was not created.");
+        for (var i = 0; i < 1200 && await Scalar<int>(MasterCs, "SELECT COUNT(*) FROM qa.LoginIdentifiers") == 0; i++) await Task.Delay(100);
+        // R128 (W11): the account and its login names, before any test signs in
+        if (await Scalar<int>(MasterCs, "SELECT COUNT(*) FROM qa.Users") == 0 || await Scalar<int>(MasterCs, "SELECT COUNT(*) FROM qa.LoginIdentifiers") == 0)
+            throw new InvalidOperationException("Setup: the bootstrap administrator was not created within two minutes. No test has run.");
+    }
+
+    /// <summary>R128 (W11): the server answers a query before anything is created on it; a container accepts connections some time earlier.
+    /// The message names the setup, not a test, and never the connection string.</summary>
+    public static async Task AnswersAsync(string server, int seconds = 90)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (true)
+        {
+            try { await using var c = new SqlConnection(server); await c.OpenAsync(); await using var q = new SqlCommand("SELECT COUNT(*) FROM sys.databases WHERE name IN (N'master', N'tempdb', N'model') AND state = 0", c); if ((int)(await q.ExecuteScalarAsync())! == 3) return; }
+            catch (SqlException e) when (DateTime.UtcNow < until && e.Number != 18456) { }
+            catch (SqlException e) { throw new InvalidOperationException($"Setup: the test server named by QR_TEST_SQL did not answer (SQL error {e.Number}). No test has run."); }
+            if (DateTime.UtcNow >= until) throw new InvalidOperationException("Setup: the test server named by QR_TEST_SQL is not ready. No test has run.");
+            await Task.Delay(1000);
+        }
     }
 
     public WebApplicationFactory<Program> CreateFactory(IDictionary<string, string?> overrides) =>
