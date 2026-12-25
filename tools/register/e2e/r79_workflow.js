@@ -97,7 +97,7 @@ async function h1_every_kind_checked(browser, base) {
       if (ok) {
         assert.equal(off, false, name + ': a booking that keeps the rules is confirmable');
         await page.locator('#selConfirm').click();
-        await page.locator('#dlg').getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+        await page.locator('#dlg').getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
         await page.locator('#dlgCancel').click();
       } else {
         assert.match(text, MISSING, name + ': said as not shown in full');

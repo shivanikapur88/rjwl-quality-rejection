@@ -296,7 +296,7 @@ async function late_decision_keeps_form(browser, base) {
 
 const checks = { fault_storm, refused_never_resent, expiry_and_next_person, shift_changed_elsewhere, save_during_close, lost_close_answer, catalogue_failure, double_presses, storage_refused, repeated_warnings, stay_after_lost_change, change_answer_lost, first_start_answer_lost, server_busy_reload, conflict_is_not_refusal, old_app_sent_once, late_decision_keeps_form };
 module.exports = async function r124(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
-module.exports.checks = checks;
+module.exports.checks = checks; module.exports.helpers = { register, tablet, tab, rows, form, save, saved, wake };
 if (require.main === module) {
   const only = process.argv.slice(2);
   require('./r63_workflow').standalone({ checks: only.length ? Object.fromEntries(Object.entries(checks).filter(([n]) => only.includes(n))) : checks }, 'r124_offline')

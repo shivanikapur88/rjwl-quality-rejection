@@ -96,7 +96,7 @@ async function chosen(browser, base, two, extra, label, ok, look) {
     if (ok) {
       assert.equal(off, false, label + ': confirmable');
       await page.locator('#selConfirm').click();
-      await page.locator('#dlg').getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+      await page.locator('#dlg').getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
       await page.locator('#dlgCancel').click();
     } else {
       assert.equal(off, true, label + ': Confirm stays off');

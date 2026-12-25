@@ -550,7 +550,7 @@ async function p3_si_selects_and_confirms(browser, base) {
     // confirm: the dialog lists exactly the frozen member; the group sends exactly it
     await page.locator('#selConfirm').click();
     const dlg = page.locator('#dlg');
-    await dlg.getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+    await dlg.getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
     assert.equal(await dlg.locator('ol.members li').count(), 1);
     assert.match(await dlg.locator('ol.members li').first().textContent(), new RegExp('Entry ' + gid(1).slice(0, 8) + '(…[0-9a-f]{4})? · version 1'));
     await shot(page, 'p3_si_confirmation_frozen', false);

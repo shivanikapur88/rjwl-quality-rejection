@@ -10,6 +10,86 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R128: an action the register did not record under its number, the tablet clock, and the changed fields in words
+    "Reason: {0}": "कारण: {0}",
+    "Amendment of booking {0}": "बुकिंग {0} का संशोधन",
+    "Reversal of booking {0}": "बुकिंग {0} का रिवर्सल",
+    "Amendments and reversals not confirmed ({0})": "संशोधन और रिवर्सल जिनकी पुष्टि नहीं हुई ({0})",
+    "An earlier amendment or reversal of this booking from this tablet is not confirmed. Press Cancel and check it under Posted before you send another.": "इस टैबलेट से इसी बुकिंग का पिछला संशोधन या रिवर्सल अभी पक्का नहीं है। दूसरा भेजने से पहले रद्द करें दबाएँ और उसे पोस्ट की गई में जाँचें।",
+    "An entry was NOT saved. Open it to see why.": "एक एंट्री सेव नहीं हुई। कारण देखने के लिए उसे खोलें।",
+    "By the server's clock this wheel was found at {0}, which is outside {1}. It cannot be booked in that shift. Show it to the Quality Manager.": "सर्वर की घड़ी के हिसाब से यह व्हील {0} पर मिला, जो {1} के बाहर है। इसे उस शिफ्ट में बुक नहीं किया जा सकता। इसे क्वालिटी मैनेजर को दिखाएँ।",
+    "Compare the two entries with the Quality Manager first. Nothing was sent.": "पहले क्वालिटी मैनेजर के साथ दोनों एंट्री मिलाएँ। कुछ नहीं भेजा गया।",
+    "Compare the two requests first. Nothing was removed.": "पहले दोनों अनुरोध मिलाएँ। कुछ नहीं हटाया गया।",
+    "Compare with the register": "रजिस्टर से मिलाएँ",
+    "Count entered, awaiting approval": "गिनती दर्ज है, मंज़ूरी बाकी",
+    "Count returned for correction": "गिनती सुधार के लिए लौटाई गई",
+    "Machines whose count awaits approval": "मशीनें जिनकी गिनती की मंज़ूरी बाकी है",
+    "Detection time to be checked": "मिलने का समय जाँचना है",
+    "Discard it only after the Quality Manager has compared it with the entry the register holds under this number. Discarding removes the only copy of what you entered.": "इसे तभी हटाएँ जब क्वालिटी मैनेजर इसे रजिस्टर में इसी नंबर की एंट्री से मिला लें। हटाने पर आपकी भरी हुई एंट्री की इकलौती कॉपी चली जाएगी।",
+    "Enter it as a new entry": "इसे नई एंट्री के रूप में भरें",
+    "I compared both and noted what is on this tablet.": "मैंने दोनों मिलाए और इस टैबलेट पर जो है उसे लिख लिया।",
+    "If the change is still needed, open the posted entry again after this and enter it there.": "अगर बदलाव अब भी चाहिए, तो इसके बाद पोस्ट की गई एंट्री फिर खोलें और वहाँ भरें।",
+    "If this is not when the wheel was found, press Cancel and show the entry to the Quality Manager. Both times are written in the remarks.": "अगर व्हील इस समय नहीं मिला था, तो रद्द करें दबाएँ और एंट्री क्वालिटी मैनेजर को दिखाएँ। दोनों समय टिप्पणी में लिखे जाते हैं।",
+    "On this tablet (NOT saved)": "इस टैबलेट पर (सेव नहीं हुई)",
+    "Kept on this tablet with their reason and values until the register has answered. Nothing here is sent by itself.": "रजिस्टर का जवाब आने तक ये कारण और वैल्यू के साथ इस टैबलेट पर रखे हैं। यहाँ से कुछ भी अपने आप नहीं भेजा जाता।",
+    "NOT saved": "सेव नहीं हुई",
+    "NOT saved in the register: it already holds another entry under this number. This entry is kept on this tablet as you entered it. Do not enter it again. Show this entry number to the Quality Manager, who compares the two.": "रजिस्टर में सेव नहीं हुई: इस नंबर पर वहाँ पहले से दूसरी एंट्री है। आपकी एंट्री वैसी ही इस टैबलेट पर रखी है। इसे दोबारा न भरें। यह एंट्री नंबर क्वालिटी मैनेजर को दिखाएँ; वे दोनों को मिलाएँगे।",
+    "NOT saved: the register already holds another request under this number, so this one was not recorded. Compare the two before you send anything again.": "सेव नहीं हुआ: इस नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है, इसलिए यह दर्ज नहीं हुआ। कुछ भी दोबारा भेजने से पहले दोनों को मिलाएँ।",
+    "NOT saved: the register already holds another request under this number, so this one was not recorded. Do not send it again as a new entry before the Quality Manager has compared the two.": "सेव नहीं हुआ: इस नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है, इसलिए यह दर्ज नहीं हुआ। जब तक क्वालिटी मैनेजर दोनों को न मिला लें, इसे नई एंट्री के रूप में दोबारा न भेजें।",
+    "No answer from the register yet: it may or may not have been recorded. Check it before you send anything again for this booking.": "रजिस्टर से अभी जवाब नहीं आया: हो सकता है यह दर्ज हुआ हो या नहीं। इस बुकिंग के लिए कुछ भी दोबारा भेजने से पहले इसे जाँचें।",
+    "No answer from the register: this request may or may not have been recorded. It is kept on this tablet. Press the button again to send the same request, or check it under Posted.": "रजिस्टर से जवाब नहीं आया: हो सकता है यह अनुरोध दर्ज हुआ हो या नहीं। यह इस टैबलेट पर रखा है। वही अनुरोध भेजने के लिए बटन फिर दबाएँ, या इसे पोस्ट की गई में जाँचें।",
+    "Not accepted: the tablet clock was about {0} minutes ahead of the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: भेजते समय टैबलेट की घड़ी सर्वर से लगभग {0} मिनट आगे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारें और फिर भेजें\" दबाएँ।",
+    "Not accepted: the tablet clock was about {0} minutes behind the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press \"Correct and send again\".": "स्वीकार नहीं हुई: भेजते समय टैबलेट की घड़ी सर्वर से लगभग {0} मिनट पीछे थी, इसलिए मिलने का समय ({1}) नहीं माना गया। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारें और फिर भेजें\" दबाएँ।",
+    "Not in the register": "रजिस्टर में नहीं है",
+    "Not saved: the tablet clock is about {0} minutes ahead of the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.": "सेव नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट आगे है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर सेव दबाएँ। आपकी वैल्यू यहीं हैं।",
+    "Not saved: the tablet clock is about {0} minutes behind the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.": "सेव नहीं हुई: टैबलेट की घड़ी सर्वर से लगभग {0} मिनट पीछे है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर सेव दबाएँ। आपकी वैल्यू यहीं हैं।",
+    "Remove it from this tablet": "इसे इस टैबलेट से हटाएँ",
+    "Sent at {0}": "{0} पर भेजा गया",
+    "The Quality Manager compared both, and this wheel is not in the register.": "क्वालिटी मैनेजर ने दोनों को मिलाया, और यह व्हील रजिस्टर में नहीं है।",
+    "The register could not be asked now. This entry stays on this tablet. Try again when the network works.": "अभी रजिस्टर से पूछा नहीं जा सका। यह एंट्री इसी टैबलेट पर रहेगी। नेटवर्क चलने पर फिर कोशिश करें।",
+    "The register could not be asked now. This request stays on this tablet. Try again when the network works.": "अभी रजिस्टर से पूछा नहीं जा सका। यह अनुरोध इसी टैबलेट पर रहेगा। नेटवर्क चलने पर फिर कोशिश करें।",
+    "The register does not show you the entry it holds under this number (it may be another person's). Ask the Quality Manager to look it up.": "इस नंबर पर रजिस्टर में जो एंट्री है वह आपको नहीं दिखाई जाती (वह किसी और की हो सकती है)। क्वालिटी मैनेजर से देखने को कहें।",
+    "The register holds nothing under this number, so this request ({0}) was not recorded. It can be sent again exactly as it is.": "इस नंबर पर रजिस्टर में कुछ नहीं है, इसलिए यह अनुरोध ({0}) दर्ज नहीं हुआ। इसे ठीक ऐसे ही फिर भेजा जा सकता है।",
+    "The register holds this request ({0}). Nothing more to send.": "यह अनुरोध ({0}) रजिस्टर में है। और कुछ भेजना नहीं है।",
+    "The register is switched off, or you are not on its list, just now. This entry is kept on this tablet and is sent again automatically; do not enter it again.": "अभी रजिस्टर बंद है, या आप उसकी सूची में नहीं हैं। यह एंट्री इस टैबलेट पर रखी है और अपने आप फिर भेजी जाएगी; इसे दोबारा न भरें।",
+    "The server clock could not be read, so this entry stays as it is. Try again when the network works.": "सर्वर की घड़ी नहीं पढ़ी जा सकी, इसलिए यह एंट्री जैसी है वैसी रहेगी। नेटवर्क चलने पर फिर कोशिश करें।",
+    "The tablet clock is a little ahead of the server. This entry is kept and is sent again in a minute or two; do not enter it again.": "टैबलेट की घड़ी सर्वर से थोड़ी आगे है। यह एंट्री रखी है और एक-दो मिनट में फिर भेजी जाएगी; इसे दोबारा न भरें।",
+    "The tablet clock is still about {0} minutes wrong. Set the tablet date and time to automatic, then press \"Correct and send again\".": "टैबलेट की घड़ी अब भी लगभग {0} मिनट गलत है। टैबलेट की तारीख और समय ऑटोमैटिक करें, फिर \"सुधारें और फिर भेजें\" दबाएँ।",
+    "The tablet clock was about {0} minutes wrong when this entry was sent.": "यह एंट्री भेजते समय टैबलेट की घड़ी लगभग {0} मिनट गलत थी।",
+    "This amendment was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your values and reason are kept on this tablet under Posted. Press Cancel and compare the two there.": "यह संशोधन सेव नहीं हुआ: इसके नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है (हो सकता है पहले वाला दबाना दर्ज हो गया हो)। आपकी वैल्यू और कारण इस टैबलेट पर पोस्ट की गई में रखे हैं। रद्द करें दबाएँ और वहाँ दोनों को मिलाएँ।",
+    "This reversal was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your reason is kept on this tablet under Posted. Press Cancel and compare the two there.": "यह रिवर्सल सेव नहीं हुआ: इसके नंबर पर रजिस्टर में पहले से दूसरा अनुरोध है (हो सकता है पहले वाला दबाना दर्ज हो गया हो)। आपका कारण इस टैबलेट पर पोस्ट की गई में रखा है। रद्द करें दबाएँ और वहाँ दोनों को मिलाएँ।",
+    "This removes the request from this tablet. The booking stays returned.": "इससे अनुरोध इस टैबलेट से हट जाएगा। बुकिंग लौटाई हुई ही रहेगी।",
+    "This request was not booked: {0} · quantity {1}": "यह अनुरोध बुक नहीं हुआ: {0} · मात्रा {1}",
+    "Time by the server's clock: {0}": "सर्वर की घड़ी से समय: {0}",
+    "Time kept by the tablet: {0}": "टैबलेट का रखा समय: {0}",
+    "Two entries under one number": "एक नंबर पर दो एंट्री",
+    "Two requests under one number": "एक नंबर पर दो अनुरोध",
+    "Was the wheel found at this time?": "क्या व्हील इसी समय मिला था?",
+    "Yes, use this time": "हाँ, यही समय लें",
+    "Exactly this 1 booking is decided; a booking that arrives after this is not included:": "ठीक यही 1 बुकिंग तय की जाती है; इसके बाद आने वाली बुकिंग शामिल नहीं है:",
+    "Reached the server {0} min after the wheel was found": "व्हील मिलने के {0} मिनट बाद सर्वर पर पहुँची",
+    "Show this entry to the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment. After a reopen, press \"Send again\".": "यह एंट्री क्वालिटी मैनेजर को दिखाएँ: प्लांट QM शिफ्ट फिर खोलें, या इसे संशोधन के रूप में दर्ज किया जाए। खुलने के बाद \"फिर भेजें\" दबाएँ।",
+    "This shift is closed. A late entry needs the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment.": "यह शिफ्ट बंद हो चुकी है। देर से एंट्री के लिए क्वालिटी मैनेजर से मिलें: प्लांट QM शिफ्ट फिर खोलें, या इसे संशोधन के रूप में दर्ज किया जाए।",
+    "Nothing is entered at this station now.": "इस स्टेशन पर अभी कुछ दर्ज नहीं होता।",
+    "Found at": "कहाँ मिला",
+    "Made at": "कहाँ बना",
+    "Detected at": "मिलने का समय",
+    "Detection shift": "मिलने की शिफ्ट",
+    "Detection source": "मिलने के समय का स्रोत",
+    "Remarks": "टिप्पणी",
+    "Direction": "दिशा",
+    "Location": "जगह",
+    "HOLD tag": "HOLD टैग",
+    "Confirmed no rejects": "कोई रिजेक्ट नहीं (पक्का)",
+    "Catalogue version": "सूची का वर्ज़न",
+    "Rework stage": "रीवर्क स्टेज",
+    "Done at": "कहाँ किया गया",
+    "Tablet capture time": "टैबलेट का दर्ज समय",
+    "Gross count": "कुल गिनती",
+    "Production stage": "प्रोडक्शन स्टेज",
+    "Count time": "गिनती का समय",
+    "Consolidated CR %": "कुल CR %",
+    "Actual MR %": "असली MR %",
     'No valid GDC assignment for this shift. Ask the Section Incharge for today’s list and refresh. Do not use yesterday’s list.':'इस शिफ्ट के लिए GDC आवंटन उपलब्ध नहीं है। सेक्शन इंचार्ज से आज की सूची माँगें और रिफ्रेश करें। कल की सूची का उपयोग न करें।',
     'Review time is provisional. If overdue or delayed offline, ask Quality to check the tag and receipt. Do not release or book twice.':'समीक्षा का समय अस्थायी है। समय बीतने या ऑफ़लाइन देरी पर क्वालिटी से टैग और रसीद जँचवाएँ। पहिया न छोड़ें और दोबारा बुक न करें।',
     'No later count in selection':'चुनी गई अवधि में बाद की गिनती नहीं है',
@@ -449,7 +529,6 @@ const I18N = (() => {
     "Closed at {0}": "{0} पर बंद किया गया",
     "Received {0}": "प्राप्ति {0}",
     "Receipt precedes detection. Check the tablet clock.": "प्राप्ति का समय रिजेक्ट मिलने से पहले का है। टैबलेट की घड़ी जाँचें।",
-    "Detection to server receipt \u00b7 {0} min": "रिजेक्ट मिलने से सर्वर पर प्राप्ति तक · {0} मिनट",
     "Machines with conflicting counts": "गिनती में अंतर वाली मशीनें",
     "Conflicting production and rejection counts": "उत्पादन और रिजेक्ट की गिनती में अंतर है",
     "GDC | Detection stage • approved counts": "GDC | दोष मिलने का चरण • स्वीकृत गिनती",
@@ -2275,7 +2354,6 @@ const I18N = (() => {
     "You have no register role.": "आपकी रजिस्टर में कोई भूमिका नहीं है।",
     "This group number was used by another person. Nothing of yours is recorded under it.": "यह ग्रुप नंबर किसी दूसरे व्यक्ति ने इस्तेमाल किया था। इसके तहत आपका कुछ भी दर्ज नहीं है।",
     'Start your shift at this station first (sign in, choose the station and your machines).': 'पहले इस स्टेशन पर अपनी शिफ्ट शुरू करें (साइन इन करें, स्टेशन और अपनी मशीनें चुनें)।',
-    'This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.': 'यह शिफ्ट बंद हो चुकी है। देर से एंट्री के लिए क्वालिटी मैनेजर से कहें: वे शिफ्ट दोबारा खोलेंगे या संशोधन दर्ज करेंगे।',
     "This machine's production for this shift (and die) is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.": 'इस मशीन का इस शिफ्ट (और डाई) का प्रोडक्शन पहले से दर्ज है। दोबारा एंट्री करने के बजाय उसी एंट्री को सुधारें (या क्वालिटी मैनेजर से संशोधन करवाएँ)।',
     'This machine does not work at this station.': 'यह मशीन इस स्टेशन पर काम नहीं करती।',
     'This machine was not in service on that day.': 'उस दिन यह मशीन चालू नहीं थी।',
@@ -2409,7 +2487,6 @@ const I18N = (() => {
     'Offline: working from the shift kept on this tablet ({0}). Entries are saved here and sent when the network returns.': 'ऑफ़लाइन: इस टैबलेट पर रखी शिफ्ट से काम चल रहा है ({0})। एंट्री यहीं सेव होंगी और नेटवर्क आने पर भेजी जाएँगी।',
     'Your entries on the server could not be loaded. Entries saved on this tablet are shown; the list fills in once the server answers.': 'सर्वर से आपकी एंट्री नहीं आ सकीं। टैबलेट पर सेव एंट्री दिखाई गई हैं; सर्वर जवाब देते ही सूची भर जाएगी।',
     'Showing the latest {0} of {1} entries.': '{1} में से सबसे नई {0} एंट्री दिखाई गई हैं।',
-    'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".': 'यह एंट्री क्वालिटी मैनेजर को दिखाएँ: वे शिफ्ट दोबारा खोलेंगे या इसे संशोधन के रूप में दर्ज करेंगे। शिफ्ट खुलने के बाद "फिर से भेजें" दबाएँ।',
     'Send again': 'फिर से भेजें',
     'The tablet could not remove it. Try again.': 'टैबलेट इसे हटा नहीं सका। फिर कोशिश करें।',
     'Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.': 'सेव नहीं हुई: यह टैबलेट एंट्री नहीं रख सका, इसलिए यह दर्ज नहीं हुई है। आपके भरे आँकड़े यहीं हैं। फिर से सेव करें; फिर भी न हो तो कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को बताएँ।',
@@ -2504,6 +2581,8 @@ const I18N = (() => {
     return null;
   }
   const PATTERNS = [
+    [/^(.+) (\S+) (\S+): (\d+) missing counts\. Approved rejects retained on detection day\.$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} गिनती नहीं हैं। मंज़ूर रिजेक्ट मिलने के दिन में ही गिने गए हैं।`],   // R128 D17
+    [/^(\d+) machines? with a production count awaiting approval$/, m => `${m[1]} मशीन की प्रोडक्शन गिनती दर्ज है, मंज़ूरी बाकी`],   // R128 D15
     // R82 (Sonnet check, second pass): composed entry checks and the period's missing-count line
     [/^(.+) (\S+) (\S+): (\d+) machine counts? missing, left out$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} मशीन की प्रोडक्शन गिनती नहीं, शामिल नहीं`],
     [/^At this station rejects are found at (\S+); choose a \1 defect\.$/, m => `इस स्टेशन पर रिजेक्ट ${stHi(m[1])} पर मिलते हैं; ${stHi(m[1])} का डिफ़ेक्ट चुनें।`],
@@ -2576,16 +2655,29 @@ const I18N = (() => {
     [/^Live approved register entries \(cutover (.+)\)$/, m => `रजिस्टर की लाइव मंज़ूर एंट्री (कटओवर ${m[1]})`],
   ];
 
-  function tr(s) {
+  // R128 L22: with two approval levels the plant's names stand for the roles everywhere: Section Incharge and HOD, never "Quality
+  // Manager" and "plant QM". Only in the register's own sentences, so a person's name or remark is never changed.
+  let oneLevelNames = false;
+  const ROLE_WORDS = /[Pp]lant QM|Quality Manager/;
+  const roleNames = t => oneLevelNames ? t : t.replace(/[Pp]lant Quality Manager|[Pp]lant QM/g, 'HOD').replace(/Quality Manager/g, 'Section Incharge')
+    .replace(/प्लांट क्वालिटी मैनेजर|प्लांट QM/g, 'HOD').replace(/क्वालिटी मैनेजर/g, 'सेक्शन इंचार्ज');
+  const own = s => Object.prototype.hasOwnProperty.call(HI, s);
+  function trEn(s) {
+    if (oneLevelNames || typeof s !== 'string' || !ROLE_WORDS.test(s)) return s;
+    if (own(s)) return roleNames(s);
+    return s.split(/(?<=[.!?])\s+/).map(p => own(p) || PATTERNS.some(([re]) => ROLE_WORDS.test(re.source) && re.test(p)) ? roleNames(p) : p).join(' ');
+  }
+  const tr = s => lang === 'hi' ? trHi(s) : trEn(s);
+  function trHi(s) {
     if (lang !== 'hi' || typeof s !== 'string' || !s) return s;
-    if (Object.prototype.hasOwnProperty.call(HI, s)) return HI[s];
+    if (own(s)) return roleNames(HI[s]);
     // Only compose known report statuses. Never split a name or a remark.
     if (s.includes(' · ')) {
       const labels = s.split(' · ');
       if (labels.every(x => ['Conflicting counts','Missing production','Check deductions','Rejects at zero','Mixed basis','Mapping pending','Basis pending','Includes zero','Zero production','No count on some days'].includes(x)))
         return labels.map(x => HI[x]).join(' · ');
     }
-    for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) { const out = f(m); if (out) return out; } }
+    for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) { const out = f(m); if (out) return ROLE_WORDS.test(re.source) ? roleNames(out) : out; } }
     // a refusal made of several sentences: translate each one that is known
     const parts = s.split(/(?<=[.!?])\s+/);
     // R82 (Sonnet check, second pass): each sentence by its entry or, for one with values, by its pattern
@@ -2596,8 +2688,8 @@ const I18N = (() => {
         let j = parts.length;
         for (; j > i + 1; j--) if (Object.prototype.hasOwnProperty.call(HI, parts.slice(i, j).join(' '))) break;
         const p = parts.slice(i, j).join(' ');
-        let t = Object.prototype.hasOwnProperty.call(HI, p) ? HI[p] : null;
-        if (t === null) for (const [re, f] of PATTERNS) { const m = p.match(re); if (m) { const o = f(m); if (o) { t = o; break; } } }
+        let t = Object.prototype.hasOwnProperty.call(HI, p) ? roleNames(HI[p]) : null;
+        if (t === null) for (const [re, f] of PATTERNS) { const m = p.match(re); if (m) { const o = f(m); if (o) { t = ROLE_WORDS.test(re.source) ? roleNames(o) : o; break; } } }
         out.push(t === null ? p : t); i = j;
       }
       return out.join(' ');
@@ -2606,12 +2698,12 @@ const I18N = (() => {
   }
   /** A sentence with values: the template is translated, then {0}, {1}… are filled in. */
   function T(template, ...args) {
-    const t = lang === 'hi' && Object.prototype.hasOwnProperty.call(HI, template) ? HI[template] : template;
+    const t = roleNames(lang === 'hi' && own(template) ? HI[template] : template);   // R128 L22: the values are filled in after the names
     return t.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ''));
   }
   const get = () => lang;
   function set(l) { lang = l === 'hi' ? 'hi' : 'en'; try { localStorage.setItem(KEY, lang); } catch { } document.documentElement.lang = lang === 'hi' ? 'hi' : 'en'; }
   const locale = () => lang === 'hi' ? 'hi-IN' : undefined;
   document.documentElement.lang = lang === 'hi' ? 'hi' : 'en';
-  return { BUILD: 'B14', tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };   // B12 (Astra H1) / B13 / B14: this file's build
+  return { BUILD: 'B14', oneLevel: on => { oneLevelNames = !!on; }, tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };   // B12 (Astra H1) / B13 / B14: this file's build
 })();
