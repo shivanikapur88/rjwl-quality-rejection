@@ -34,7 +34,7 @@ BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
     ('stage masters', 'python3 tools/register/stage_masters_check.py'), ('masters', 'python3 tools/register/practice/r104_masters_test.py'),
     ('crosswalk', 'python3 tools/register/practice/mr_crosswalk_check.py'), ('review forms', 'python3 tools/register/practice/review_forms_test.py'),
     ('machine links', 'python3 tools/register/practice/r116_links_test.py'), ('review controls', 'python3 tools/register/practice/review_controls.py'),
-    ('screens after a fault', 'node tools/register/e2e/r123_workflow.js'), ('faults and tabs', 'node tools/register/e2e/r124_offline.js'),
+    ('screens after a fault', 'node tools/register/e2e/r123_workflow.js'), ('faults and tabs', 'node tools/register/e2e/r124_offline.js'), ('r128 tablet', 'node tools/register/e2e/r128_tablet.js'),
     ('daily allocation', 'python3 tools/register/practice/r118_daily_test.py'), ('r109', 'node tools/register/practice/r109.cjs'), ('r111 output', 'node tools/register/practice/r111-output.cjs'), ('r114 expiry', 'node tools/register/practice/r114-expiry.cjs'),
     *((n, f'node tools/register/practice/{n}.cjs {{url}}') for n in ('r107', 'r107-resend', 'r109-peer', 'r111-peer', 'r115-allocation', 'r117-allocation', 'r119-history', 'r125-analysis')),
 ]

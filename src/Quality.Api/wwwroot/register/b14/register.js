@@ -893,7 +893,7 @@
     }
     if (p.castingCell) lines.push(T('Casting cell · {0}',p.castingCell));
     if (p.holdTag) lines.push(T('HOLD tag · {0}',p.holdTag));
-    if (p.detectedLocal) lines.push(T('Found at {0} · plant time', String(p.detectedLocal).replace('T',' ')));
+    if (p.detectedLocal) lines.push(T('Found at {0} · plant time', localSaid(p.detectedLocal)));
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
     // `heading`: the title with its identifying values marked (for an h1–h3); `title`: the same words as plain text
     return { title: plainText(title), heading: title, lines };
@@ -1702,7 +1702,7 @@
   const visitPreview = () => false;   // Enabled only in the standalone practice build.
   const issuePrefix = () => 'qr.register.problem.' + (visitPreview() ? practiceId : S.ctx.synthetic ? 'synthetic' : 'register') + '.';
   const tool = (text, onclick) => el('button', { type: 'button', class: 'btn', text, onclick });
-  function issuePlace(x) { return [x.station, x.date, x.shift, x.machine, x.ref].filter(Boolean).join(' · '); }
+  function issuePlace(x) { return [x.station, isoDay(x.date) ? fmtDate(x.date) : x.date, x.shift, x.machine, x.ref].filter(Boolean).join(' · '); }
   function reviewAllowed(shop) {
     return visitPreview() || (isReviewer() && S.ctx.shops?.some(s => s.id === shop));
   }
@@ -1958,7 +1958,7 @@
         function filter() {
           const key = search.value.trim().toLowerCase();
           const options = choices.map(c=>el('option',{value:c.bookingId},raw([c.bookingId.slice(0,8),c.machine,
-            modelLabel(r.modelId), r.cavity, c.date, c.shift, c.defect, fmtTime(c.created)].filter(Boolean).join(' · '))))
+            modelLabel(r.modelId), r.cavity, fmtDate(c.date), c.shift, c.defect, fmtTime(c.created)].filter(Boolean).join(' · '))))
             .filter(option=>option.textContent.toLowerCase().includes(key) || option.value.toLowerCase().startsWith(key));
           select.replaceChildren(el('option',{value:'',text:'Choose an approved booking'}),...options);
           verified.checked = false;
@@ -2303,7 +2303,7 @@
           const tail=key.slice(base.length), split=tail.lastIndexOf('}.');
           const k=JSON.parse(tail.slice(0,split+1));
           const row=readDraft(text);
-          rows.push(el('details',{},el('summary',{},raw([k.station,k.date,k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
+          rows.push(el('details',{},el('summary',{},raw([k.station,fmtDate(k.date),k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
             el('p',{},raw(savedDetails(row.kind,row.payload))),
             el('p',{},raw([row.payload.castingDate,row.payload.castingShift,row.payload.remarks].filter(Boolean).join(' · '))),
             recoverButton({key,text},false)));
@@ -2500,7 +2500,7 @@
     const r = S.savedInfo;
     if (!r || r.visit !== S.visit || r.key !== JSON.stringify(k)) return null;
     return el('div', { class: 'note ok savedSummary', role: 'status' },
-      tr('Last saved on this tablet'),' · ',raw(k.station+' · '+k.date+' · '+k.shift+' · '+r.id.slice(0,8)),
+      tr('Last saved on this tablet'),' · ',raw(k.station+' · '+fmtDate(k.date)+' · '+k.shift+' · '+r.id.slice(0,8)),
       ' · ',
       raw([savedDetails(r.kind,r.payload), fmtTimeSec(r.at)].filter(Boolean).join(' · ')));
   }
@@ -3597,7 +3597,7 @@
   /** R128 D13: the clock of this tablet against the server's, measured now: milliseconds ahead (negative: behind), or null when no answer. */
   async function clockNow(sess) {
     let c; try { c = await call('/api/register/context', { session: sess, settle: true }); } catch { return null; }
-    const n = clockSamples.get(c); if (n && S.ctx) clockSamples.set(S.ctx, n);
+    const n = c && c.context && clockSamples.get(c.context); if (n && S.ctx) clockSamples.set(S.ctx, n);
     return n ? n.offset : null;
   }
   const clockWrong = d => d > CLOCK_LIMIT || d < -CLOCK_BEHIND;
@@ -3931,7 +3931,7 @@
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
           else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting usage has no defect name. It is an operational count: it adds 0 to MR, CR and total rejection.' }));
           // R59 revised: one punch is one wheel (10 wheels = 10 punches); machine-setting usage keeps a count
-          if (oneWheel() && (v.category !== 'Setting' || confirmedRules()) && !(confirmedRules() && before0?.category===v.category && before0.quantity>1)) { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
+          if (oneWheel() && (v.category !== 'Setting' || confirmedRules()) && !(confirmedRules() && before0 && before0.category===v.category && before0.quantity>1)) { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
           // R83 (plant review): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
@@ -4689,7 +4689,7 @@
         if (!Number.isInteger(p.quantity)) return WHOLE_SAID;
         if (p.quantity > QTY_MAX) return QTY_MAX_SAID;
         if (!p.modelId) return 'Choose the model.';
-        if (oneWheel() && (p.category !== 'Setting' || confirmedRules()) && p.quantity !== 1 && !(confirmedRules() && before?.category===p.category && before.quantity===p.quantity)) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
+        if (oneWheel() && (p.category !== 'Setting' || confirmedRules()) && p.quantity !== 1 && !(confirmedRules() && before && before.category===p.category && before.quantity===p.quantity)) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
         // R83 follow-up (Fable L9): an older MR record (same category) keeps the missing die it already had, as the server allows
         if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable && !(p.category === 'MR' && before && before.category === 'MR' && !before.dieId)) return 'Choose the die that cast the wheel.';
         // R83 (plant rule): MR and CRAM need the cavity; an unreadable one is never booked (the wheel is kept on HOLD). R83 follow-up
@@ -5473,7 +5473,7 @@
       if (rPages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { rPages.pop(); q.rOpen = null; go('review'); } }));
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
-      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary openers' },
         el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => c ? el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })
           : el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' }))))),
         el('tbody', {}, groups.map(g => {
@@ -5670,7 +5670,7 @@
         el('button', { type: 'button', class: 'btn', id: 'rowGoneClear', text: 'Clear these choices', onclick: () => { setRowSel(gone, []); q.rOpen = null; q.rFocus = 'rowsRefresh'; draw(); } })));
       if (!rows.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); focusAfter(); return; }
       const head = ['Date', 'Shift', 'Point', 'Model', 'Defect', ...cols.map(x => x[1]), ''];
-      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary rows' },
+      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary rows openers' },
         el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { scope: 'col', class: i >= 5 && i < head.length - 1 ? 'num' : null, text: h })))),
         el('tbody', {}, rows.map(g => {
           const open = q.rOpen === g.key;
@@ -8561,7 +8561,7 @@
   function oneTap(fn) {
     return async e => {
       const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
-      try { await fn(e); } finally { if (b.isConnected) { b.disabled = false; if (!document.activeElement || document.activeElement === document.body) b.focus(); } }   // R82 (Fable check 3)
+      try { await fn(e); } finally { if (b.isConnected) { b.disabled = false; const a = document.activeElement; if (!a || a === document.body || a.closest('dialog:not([open])')) b.focus(); } }   // R82 (Fable check 3), R128 L21: right after a question closes, focus is still on its hidden control
     };
   }
 

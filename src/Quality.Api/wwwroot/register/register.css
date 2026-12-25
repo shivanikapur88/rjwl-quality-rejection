@@ -195,6 +195,9 @@ details > summary { cursor: pointer; font-weight: 600; min-height: var(--tap); d
 .chip.verified { background: #e6f0fb; color: #1d4f86; border-color: #a9c6e8; }
 table.summary tr.open > td { background: var(--mute-bg); font-weight: 600; }
 table.summary tr.drill > td { padding: .4rem 0 .8rem; }
+/* R128 D14: Open stays in sight at the right edge while a wide review table scrolls under it */
+table.openers > thead > tr > th:last-child, table.openers > tbody > tr:not(.drill) > td:last-child { position: sticky; right: 0; background: var(--card); box-shadow: -1px 0 0 var(--line); }
+table.openers > tbody > tr.open > td:last-child { background: var(--mute-bg); }
 table.summary tr.drill ul.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: .6rem; }
 table.summary tr.drill ul.list > li { margin: 0; }
 /* R74: the open summary row's bookings, below the table at full card width */
