@@ -40,7 +40,7 @@ const server = [...svc.matchAll(/Fail<[^\n]*?>\(ErrorKind\.\w+, "\w+", "((?:[^"\
 const consts = Object.fromEntries([...svc.matchAll(/private const string (\w+) = "((?:[^"\\]|\\.)*)";/g)].map(x => [x[1], x[2]]));
 for (const x of svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", (\w+)\)/g)) if (consts[x[1]]) server.push(consts[x[1]]);
 // B14: constants chosen inside a Fail call (bad.Older ? AppOutOfDateAction : AppNotSupportedAction)
-for (const x of svc.matchAll(/Fail<[^>]+>\([^;]*;/g)) for (const [k, v] of Object.entries(consts)) if (new RegExp('\\b' + k + '\\b').test(x[0])) server.push(v);
+for (const x of svc.matchAll(/(?:Fail<[^>]+>|new ServiceError)\([^;]*;/g)) for (const [k, v] of Object.entries(consts)) if (new RegExp('\\b' + k + '\\b').test(x[0])) server.push(v);
 for (const x of svc.matchAll(/(?:return \(|\? \()"[a-z_]+", "((?:[^"\\]|\\.)*)"(?:, \[\])?\)/g)) server.push(x[1]);   // R63: with or without an empty list of values
 // R82 (Sonnet check): the entry checks the server joins into one invalid_entry refusal (RegisterRules.cs: Need(...) and e.Add(...))
 const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', 'RegisterRules.cs'), 'utf8');

@@ -72,4 +72,15 @@ public class RegisterR129DprTests
         var m = Read(With(New(), new Cell(Trends, "D46", 0.06, formula, "0.00%")));
         Assert.Equal(other, m.Checks.Open.Any(c => c.What.Contains("another workbook")));
     }
+
+    [Theory]   // a condition that no cell can change: the other branch is never the one that is shown
+    [InlineData("IF(TRUE,0.06,C46/B46)", true)]
+    [InlineData("IF(1=1,0.06,C46/B46)", true)]
+    [InlineData("IF(OR(1,FALSE),0.06,C46/B46)", true)]
+    [InlineData("IF(B46=0,0,C46/B46)", false)]
+    public void A_choice_with_a_fixed_condition_is_not_verified(string formula, bool open)
+    {
+        var m = Read(With(New(), new Cell(Trends, "D46", 0.06, formula, "0.00%")));
+        Assert.Equal(open, m.Checks.Open.Any(c => c.Where == Trends + "!D46" && c.What.Contains("fixed condition")));
+    }
 }

@@ -1191,7 +1191,17 @@ public sealed class RegisterService
 
     /// <summary>R75 (Astra R74 H1): the booking a welding amendment (or a correction of one) is judged against: the booking in force
     /// for <paramref name="target"/>'s chain, leaving out <paramref name="exclude"/> (the amendment itself).</summary>
-    private async Task<RegisterPayload?> WeldBaseAsync(Submission target, Guid? exclude) => (await InForceAsync(target, exclude)).InForce;
+    /// <remarks>R129: a change that restores a CANCELLED rejection is judged against what the booking last said, as every other change of it is.
+    /// Judged as a new detection it was refused five minutes after the wheel was found, so a mistaken cancellation could never be put right.</remarks>
+    private async Task<RegisterPayload?> WeldBaseAsync(Submission target, Guid? exclude)
+    {
+        var now = (await InForceAsync(target, exclude)).InForce;
+        if (now is not null || target.Kind != RegisterKinds.Rejection) return now;
+        var root = await RootOfAsync(target);
+        var last = (await _store.ChainAsync(root.SubmissionId)).Where(c => c.SubmissionId != root.SubmissionId && c.SubmissionId != exclude && !c.IsReversal && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null)
+            .OrderBy(c => c.ApprovedAt).ThenBy(c => c.ApprovalSeq).LastOrDefault() ?? root;
+        return last.ApprovedPayload ?? last.Current;
+    }
 
     /// <summary>R60 (Astra R59 H6): the no-retest check again INSIDE the write's transaction, after the wheel's own lock
     /// ('qr-register-wheel:&lt;number&gt;', trimmed, upper case): two leak tests of one wheel from any shift or station are written one
@@ -1323,14 +1333,14 @@ public sealed class RegisterService
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && (s.IsActive || amendment))) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (!r.IsReversal)
         {
-            var original = amendment ? (await InForceAsync(amendTarget!, null)).InForce : null;
+            var original = amendment ? await WeldBaseAsync(amendTarget!, null) : null;
             var errors = RegisterValidation.Validate(r.Kind, r.Payload, _options.StageTraceability, original);
             if (errors.Count == 0 && !(_options.Maker != null && MakerFlow.LegacyNote(r.Kind, r.Payload, original)))
                 errors = RegisterCatalogue.Check(OptionsFor(station, await _store.GetDefectsAsync()), station, r.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload, Hold);
             // R83 follow-up (Fable L5): an amendment is judged against the booking IN FORCE, as a correction is against its record: an
             // older MC MR/CRAM booking without a casting date (or die) keeps that when the HOD amends another field
-            if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload, amendment ? (await InForceAsync(amendTarget!, null)).Item1 : null);
+            if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload, original);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             // R74: one welding operation per booking (an amendment of an earlier several-weld booking may keep its count)
             // R75 (Astra R74 H1): an amendment is judged against the booking IN FORCE (its latest approved amendment), not the row it names:
@@ -1346,7 +1356,7 @@ public sealed class RegisterService
             // R112 (review M1): a rejection held on the tablet is judged against the allocation in force when it was saved (heldAt,
             // bounded above); a 09:40 save delivered at 10:05 keeps the previous day's carried allocation.
             var written = heldAt;
-            var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued, writtenAt: written);
+            var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, original, r.Queued, writtenAt: written);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -1657,6 +1667,9 @@ public sealed class RegisterService
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
         if (await MonthFinalAtAsync(s.ProductionDate, Now)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
         if (closed && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
+        // R129: said when the maker presses Save, not only when the HOD tries to approve it, and before the values are checked
+        if (s.AmendsSubmissionId is not null && await OvertakenAsync(s, await RootOfAsync(s)) is { } overtaken)
+            return overtaken.Code == "approval_reversed_since" ? Fail<SubmissionView>(ErrorKind.Conflict, "correction_reversed_since", CorrectionReversedSince) : Fail<SubmissionView>(ErrorKind.Conflict, "correction_overtaken", CorrectionOvertaken);
         string? correctionStage = null;
         if (!s.IsReversal)
         {
@@ -1677,8 +1690,6 @@ public sealed class RegisterService
             if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate, s.ShiftCode, basis) is { } badCast)
                 return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message, badCast.Args);
         }
-        // R129: said when the maker presses Save, not only when the HOD tries to approve it
-        if (s.AmendsSubmissionId is not null && await ReversedSinceAsync(s, await RootOfAsync(s)) is not null) return Fail<SubmissionView>(ErrorKind.Conflict, "correction_reversed_since", CorrectionReversedSince);
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
         if (_hook?.CorrectBeforeLock is { } beforeLock) await beforeLock();
         // B3 (Astra H8): a correction meets the same one-count-per-machine-shift rule as a new entry, under the shift lock.
@@ -1888,7 +1899,7 @@ public sealed class RegisterService
             {
                 var (e2, d2, st2) = await CheckDecisionAsync(u, s, r, Now, note1);
                 if (e2 is not null) return ServiceResult<SubmissionView>.Fail(e2);
-                if (await ReversedSinceAsync(s, leakRoot) is { } gone) return ServiceResult<SubmissionView>.Fail(gone);
+                if (await OvertakenAsync(s, leakRoot) is { } gone) return ServiceResult<SubmissionView>.Fail(gone);
                 if (await AmendmentLeakAsync(s, locked: true) is { } leakNow) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leakNow);
                 // R126: checked and stamped again after the wait for the wheel, as a save is (R62): the month can become final meanwhile
                 (e2, d2, st2) = await CheckDecisionAsync(u, s, r, Now, note1);
@@ -1913,8 +1924,8 @@ public sealed class RegisterService
             return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () =>
             {
                 var cur = await _store.GetAsync(id) ?? s;
+                if (await OvertakenAsync(cur, root) is { } gone) return gone;
                 if (cur.IsReversal) return null;
-                if (await ReversedSinceAsync(cur, root) is { } gone) return gone;
                 var inForceNow = await WeldBaseAsync(cur, cur.SubmissionId);
                 // This branch owns the chain lock for rework. Recheck maker rules here too,
                 // before a pending historical note can displace a traced amendment.
@@ -1935,7 +1946,7 @@ public sealed class RegisterService
         {
             var root = await RootOfAsync(s);
             return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () =>
-                await _store.GetAsync(id) is { } cur && await ReversedSinceAsync(cur, root) is { } gone ? gone : await AmendmentRulesNowAsync(await _store.GetAsync(id) ?? s)));
+                await _store.GetAsync(id) is { } cur && await OvertakenAsync(cur, root) is { } gone ? gone : await AmendmentRulesNowAsync(await _store.GetAsync(id) ?? s)));
         }
         // R65 (Astra R64 H1): approving a production amendment makes its count the one in force. It is checked again, under the same
         // shop-shift lock new counts are booked under, against the production recorded for that machine and shift since the amendment
@@ -1948,10 +1959,10 @@ public sealed class RegisterService
             var root = await RootOfAsync(s);
             return await _store.InShiftLockAsync(s.ShopId, s.ProductionDate, s.ShiftCode, () => _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () =>
             {
-                if (s.IsReversal) return null;
-                if (_hook?.BeforeApprovalClash is { } waiting) await waiting();
+                if (!s.IsReversal && _hook?.BeforeApprovalClash is { } waiting) await waiting();
                 var cur = await _store.GetAsync(id) ?? s;
-                if (await ReversedSinceAsync(cur, root) is { } gone) return gone;
+                if (await OvertakenAsync(cur, root) is { } gone) return gone;
+                if (s.IsReversal) return null;
                 return await ProductionClashAsync(s.ShopId, s.ProductionDate, s.ShiftCode, cur.Current, s.SubmissionId, s.AmendsSubmissionId)
                     ? new ServiceError(ErrorKind.Conflict, "approval_production_clash", ApprovalClashMessage) : null;
             })));
@@ -1960,12 +1971,14 @@ public sealed class RegisterService
         if (s.AmendsSubmissionId is not null && r.Decision == Decisions.Approve)
         {
             var root = await RootOfAsync(s);
-            return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () => await ReversedSinceAsync(await _store.GetAsync(id) ?? s, root)));
+            return await _store.InChainAsync(ChainKey(root.SubmissionId), () => DecideNowAsync(async () => await OvertakenAsync(await _store.GetAsync(id) ?? s, root)));
         }
         // R128: "this is a copy of that entry". Two people can each remove one of two copies at the same moment and lose the wheel, so
         // the removals of a shop go one after the other, and the entry that is kept is read again when it is this one's turn.
         if (r.Decision == Decisions.Void)
-            return await _store.InChainAsync("qr-register-void:" + s.ShopId.ToString(System.Globalization.CultureInfo.InvariantCulture), () => DecideNowAsync());
+            // R129: under the chain's lock of the entry that is kept too, so it is not cancelled at the same moment
+            return await _store.InChainAsync("qr-register-void:" + s.ShopId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                () => r.DuplicateOf is Guid kept ? _store.InChainAsync(ChainKey(kept), () => DecideNowAsync()) : DecideNowAsync());
         return await DecideNowAsync();
         async Task<ServiceResult<SubmissionView>> DecideNowAsync(Func<Task<ServiceError?>>? recheck = null)
         {
@@ -1986,14 +1999,47 @@ public sealed class RegisterService
     /// person who made it did not know of the cancellation. A change made after the cancellation restores the booking on purpose and
     /// stays allowed (R63). Read under the chain's lock, which every approval of a change or cancellation takes.
     /// R129: the change is as old as its FIRST version. Correcting it after the cancellation gave it a new time and brought the booking back.</summary>
-    private async Task<ServiceError?> ReversedSinceAsync(Submission change, Submission root)
+    /// <remarks>R129: the same holds the other way round. A cancellation requested before the booking was cancelled and restored does not cancel
+    /// it again, a change does not replace the values of a change that was made after it, and a booking is not cancelled when its copy was
+    /// removed in the meantime, trusting this one to stay.</remarks>
+    private async Task<ServiceError?> OvertakenAsync(Submission change, Submission root)
     {
-        if (change.IsReversal || change.AmendsSubmissionId is null) return null;
-        var made = change.Versions.Min(v => v.SubmittedAt);
-        return (await _store.ChainAsync(root.SubmissionId)).Any(c => c.IsReversal && c.Status == SubmissionStatus.Approved && c.ApprovedAt > made)
-            ? new ServiceError(ErrorKind.Conflict, "approval_reversed_since", ReversedSince) : null;
+        if (change.AmendsSubmissionId is null) return null;
+        var made = Made(change); var chain = await _store.ChainAsync(root.SubmissionId);
+        if (OvertakenBy(change, chain) is { } gone) return gone;
+        if (!change.IsReversal || !InForce(root, chain)) return null;   // cancelled already: a second approval changes no figure
+        var removed = await _store.ListAsync(new RegisterQuery([root.ShopId], root.ProductionDate, root.ProductionDate, root.ShiftCode, SubmissionStatus.Voided, null, 0, Kind: root.Kind));
+        return removed.Any(c => c.Decisions.LastOrDefault(d => d.Decision == Decisions.Void) is { } v && v.DuplicateOf == root.SubmissionId && v.DecidedAt > made)
+            ? new ServiceError(ErrorKind.Conflict, "approval_copy_removed", CopyRemoved) : null;
     }
+    private static DateTime Made(Submission s) => s.Versions.Min(v => v.SubmittedAt);
+    private static ServiceError? OvertakenBy(Submission change, IEnumerable<Submission> chain)
+    {
+        var made = Made(change); var approved = chain.Where(c => c.SubmissionId != change.SubmissionId && c.AmendsSubmissionId is not null && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).ToList();
+        if (!change.IsReversal)
+            return approved.Any(c => c.IsReversal && c.ApprovedAt > made) ? new ServiceError(ErrorKind.Conflict, "approval_reversed_since", ReversedSince)
+                : approved.Any(c => !c.IsReversal && Made(c) > made) ? new ServiceError(ErrorKind.Conflict, "approval_newer_change", NewerChange) : null;
+        return approved.Any(c => c.IsReversal && c.ApprovedAt > made) && !approved.OrderBy(c => c.ApprovedAt).ThenBy(c => c.ApprovalSeq).Last().IsReversal
+            ? new ServiceError(ErrorKind.Conflict, "approval_restored_since", RestoredSince) : null;
+    }
+    /// <summary>R129: the requests that were sent back and leave nobody anything to do: a cancellation (it was declined and the booking counts on;
+    /// there is nothing in it to correct) and a change that was overtaken (it can be neither corrected nor approved). Counted as "returned for
+    /// correction", they kept their shift from ever being closed. A change that can still be corrected stays open.</summary>
+    public static IReadOnlySet<Guid> Settled(IReadOnlyCollection<Submission> records)
+    {
+        var back = records.Where(s => s.Status == SubmissionStatus.Returned && s.AmendsSubmissionId is not null).ToList();
+        if (back.Count == 0) return new HashSet<Guid>();
+        var parents = records.Where(s => s.AmendsSubmissionId is not null).GroupBy(s => s.SubmissionId).ToDictionary(g => g.Key, g => g.First().AmendsSubmissionId!.Value);
+        Guid Root(Guid id) { var seen = new HashSet<Guid>(); while (seen.Add(id) && parents.TryGetValue(id, out var up)) id = up; return id; }
+        var chains = records.Where(s => s.AmendsSubmissionId is not null).ToLookup(s => Root(s.SubmissionId));
+        return back.Where(s => s.IsReversal || OvertakenBy(s, chains[Root(s.SubmissionId)]) is not null).Select(s => s.SubmissionId).ToHashSet();
+    }
+    private static bool InForce(Submission root, IEnumerable<Submission> chain) => PostedView.ResolveStages(chain.Append(root).DistinctBy(s => s.SubmissionId)).Any(f => f.SubmissionId == root.SubmissionId);
+    public const string NewerChange = "A newer change of this booking is already approved, so this older change was not approved and the newer values stay. Return it. If the booking is still wrong, record a new change.";
+    public const string RestoredSince = "This booking was cancelled and then restored after this cancellation was requested, so it was not cancelled again. Return the request. If the booking should still be cancelled, request it again.";
+    public const string CopyRemoved = "Another entry was removed as a copy of this booking after this cancellation was requested, so the booking was not cancelled: the wheel would be counted nowhere. Return the request. If the booking should still be cancelled, request it again.";
     public const string ReversedSince = "This booking was cancelled after this change was made, so the change was not approved and the booking stays cancelled. Return the change. If the booking should count again, record a new change.";
+    public const string CorrectionOvertaken = "This request is older than what was approved for this booking since, so it can no longer be corrected. If the booking is still wrong, record a new change or cancellation.";
     public const string CorrectionReversedSince = "This booking was cancelled after this change was made, so the change can no longer be corrected and the booking stays cancelled. If the booking should count again, record a new change.";
 
     /// <summary>R84 (Astra R83 follow-up M1): the booking rules of a rejection amendment, checked again when it is approved, against
@@ -2001,7 +2047,7 @@ public sealed class RegisterService
     private async Task<ServiceError?> AmendmentRulesNowAsync(Submission cur)
     {
         if (cur.IsReversal || cur.AmendsSubmissionId is not Guid up || await _store.GetAsync(up) is not { } target) return null;
-        var inForceNow = (await InForceAsync(target, cur.SubmissionId)).InForce;
+        var inForceNow = await WeldBaseAsync(target, cur.SubmissionId);
         if (_options.StageTraceability && cur.Kind == RegisterKinds.Rejection && cur.Current.MachineId == null &&
             !RegisterValidation.HistoricalNote(cur.Current,inForceNow))
             return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost);
@@ -2474,8 +2520,12 @@ public sealed class RegisterService
                 if (s.Status != SubmissionStatus.Submitted) return E(Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified; return it instead."));
                 if (string.IsNullOrWhiteSpace(r.Note) || r.DuplicateOf is null) return E(Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_required", "Give the reason and the entry this one duplicates."));
                 var dup = await _store.GetAsync(r.DuplicateOf.Value);
-                if (dup is null || dup.SubmissionId == s.SubmissionId || dup.ShopId != s.ShopId || dup.Kind != s.Kind || dup.Status == SubmissionStatus.Voided)
-                    return E(Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_invalid", "The linked entry must be another entry of the same action in the same shop that is not voided."));
+                // R129: a booking is removed only when the entry that is kept is a booking that counts or still waits. One that was cancelled, or a
+                // request for a change, keeps no wheel in the figures. (A change that is removed takes no wheel away, so it may name either.) The day and shift are the screen's rule.
+                if (dup is null || dup.SubmissionId == s.SubmissionId || dup.ShopId != s.ShopId || dup.Kind != s.Kind || dup.ProductionDate != s.ProductionDate || dup.ShiftCode != s.ShiftCode || dup.Status == SubmissionStatus.Voided
+                    || s.AmendsSubmissionId is null && s.Kind == RegisterKinds.LeakTest && dup.Current.WheelId?.Trim().ToUpperInvariant() != s.Current.WheelId?.Trim().ToUpperInvariant()   // a FAIL removed as a copy of another wheel's test opened its retest
+                    || s.AmendsSubmissionId is null && (dup.AmendsSubmissionId is not null || dup.Status == SubmissionStatus.Approved && !InForce(dup, await _store.ChainAsync(dup.SubmissionId))))
+                    return E(Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_invalid", "The linked entry must be another booking of the same action in the same shop, day and shift that still counts or still waits: not voided, not cancelled, and not itself a change or cancellation."));
                 newStatus = SubmissionStatus.Voided; break;
             default: return E(Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "Unknown decision."));
         }
@@ -3110,7 +3160,7 @@ public sealed class RegisterService
             return counts.Any(s => SubmissionStatus.IsAwaitingReview(s.Status)) ? "awaiting" : counts.Any(s => s.Status == SubmissionStatus.Returned) ? "returned" : null;
         }
         var machines = MachineShiftRules.Classify(roster, facts).Select(m => m.State == MachineShiftState.CountMissing ? m with { CountWaits = Waits(m.MachineId) } : m).ToList();
-        int pending = all.Count(s => s.Status == SubmissionStatus.Submitted), returned = all.Count(s => s.Status == SubmissionStatus.Returned);
+        int pending = all.Count(s => s.Status == SubmissionStatus.Submitted), returned = all.Count(s => s.Status == SubmissionStatus.Returned) - Settled(all).Count;
         int verified = all.Count(s => s.Status == SubmissionStatus.Verified);   // R55: verified, awaiting the approver
         // R57 (Astra R56 M4): the same queues as the morning screen. With two levels a submitted amendment or reversal skips
         // verification: it waits for the HOD, so it is never "awaiting verification" (the verifier cannot clear it).
@@ -3474,7 +3524,8 @@ public sealed class RegisterService
             // R82 (Fable/Sonnet check): setting usage adds 0 to rejection (plant rule, 7 Dec): it is never one of the top defects
             var top = facts.Where(f => f.Kind == RegisterKinds.Rejection && RejectCategory.CountsAsRejection(f.Payload.Category)).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
                 .OrderByDescending(x => x.Qty).ThenBy(x => x.Defect).Take(3).ToList();
-            var waiting = (await _store.ListAsync(new RegisterQuery(shops, date, date, null, null, null, 0))).Where(x => SubmissionStatus.IsAwaitingReview(x.Status)).ToList();
+            var records = await _store.ListAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
+            var waiting = records.Where(x => SubmissionStatus.IsAwaitingReview(x.Status)).ToList(); var returned = records.Count(x => x.Status == SubmissionStatus.Returned) - Settled(records).Count;
             var steady = await _store.RegisterStampAsync(date, date) == before;
             if (!steady && attempt < 3) continue;
             var provisional = open.Count > 0 || !steady;
@@ -3482,8 +3533,8 @@ public sealed class RegisterService
             var note = !steady ? "Provisional: entries were being decided while these figures were read. Refresh to read them again."
                 : provisional ? "Provisional: some shifts are not closed; figures may still change." : "Every expected shift is closed or confirmed as not worked.";
             return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, provisional, note,
-                rates, open, top, Count(SubmissionStatus.Submitted) + Count(SubmissionStatus.Verified), Count(SubmissionStatus.Returned), LeakageRules.Summarize(facts), ReworkRules.Operations(facts),
-                Headline(facts, waiting, Count(SubmissionStatus.Returned))) { Reads = attempt, WholePlant = part.Count == 0, Shops = part, CastingInScope = hasCasting, RejectsCounted = _options.ConfirmedRules });
+                rates, open, top, Count(SubmissionStatus.Submitted) + Count(SubmissionStatus.Verified), returned, LeakageRules.Summarize(facts), ReworkRules.Operations(facts),
+                Headline(facts, waiting, returned)) { Reads = attempt, WholePlant = part.Count == 0, Shops = part, CastingInScope = hasCasting, RejectsCounted = _options.ConfirmedRules });
         }
     }
 

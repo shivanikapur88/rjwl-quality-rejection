@@ -144,7 +144,8 @@ public sealed partial record ManagementReport
 
         // Quantities that are not in any figure above yet. A correction is listed with its own state; its original stays counted until it is approved.
         var waiting = table.Detail("Quantities by approval status", "Stage", "Kind", "State", "Bookings", "Quantity");
-        foreach (var g in records.Where(s => s.Kind is RegisterKinds.Production or RegisterKinds.Rejection && s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned)
+        var settled = RegisterService.Settled(records);
+        foreach (var g in records.Where(s => s.Kind is RegisterKinds.Production or RegisterKinds.Rejection && s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned && !settled.Contains(s.SubmissionId))
             .GroupBy(s => (Stage: s.Current.DetectionStage ?? (s.Kind == RegisterKinds.Production ? "Production" : "Unknown"), Kind: s.Kind + (s.IsReversal ? " reversal" : s.AmendsSubmissionId != null ? " amendment" : ""), s.Status))
             .OrderBy(g => g.Key.Stage, StringComparer.Ordinal).ThenBy(g => g.Key.Kind, StringComparer.Ordinal).ThenBy(g => g.Key.Status, StringComparer.Ordinal))
             waiting.Rows.Add([g.Key.Stage, g.Key.Kind, g.Key.Status, g.Count(), g.Sum(s => (long)(s.Current.Quantity ?? s.Current.Produced ?? 0))]);

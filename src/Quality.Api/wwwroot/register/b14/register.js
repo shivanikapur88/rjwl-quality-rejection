@@ -8372,7 +8372,9 @@
       const station = stationOf(s.stationCode);
       if (station) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Revise the amendment', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s }) }));
     }
-    if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
+    // R129: a cancellation that was sent back had no way on from this list, and no word about it
+    if (tab === 'returned' && s.isReversal) li.append(el('p', { class: 'note', text: 'This request was sent back and the booking was not cancelled by it. There is nothing to correct here. If the booking should still be cancelled, open it under Posted and request it again.' }));
+    else if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
     // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking; the HOD corrects it with a reason and
     // another HOD signs it (the server refuses this while the month is still open)
     const hodDue = hodCorrectionDue(view0);
@@ -8415,7 +8417,7 @@
       if (choices.has(key)) { choices.set(key, null); continue; }
       const eligible = key !== s.submissionId.toLowerCase() && other.kind === s.kind && other.shopId === s.shopId
         && other.productionDate === s.productionDate && other.shiftCode === s.shiftCode
-        && ['Submitted', 'Verified', 'Approved', 'Returned'].includes(other.status) && canCompare(other);
+        && ['Submitted', 'Verified', 'Approved', 'Returned'].includes(other.status) && (s.amendsSubmissionId || !other.amendsSubmissionId) && canCompare(other);   // R129: a request for a change keeps no wheel in the figures
       choices.set(key, eligible ? other : null);
     }
     return [...choices.values()].filter(Boolean);
@@ -8535,7 +8537,7 @@
     const quiet = !h.attendance.length && !h.lastSync && !h.pending && !h.returned;
     if (h.status !== 'Closed' && h.status !== 'Not worked' && quiet) row.append(el('button', { type: 'button', class: 'btn', text: 'Record as not worked', onclick: oneTap(async () => {
       const id = nid('nw');
-      const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
+      const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('p', { class: 'note', text: 'Its makers cannot start this shift or book in it after that, until the plant QM reopens it.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
         validate: x => (x.note || '').trim() ? null : 'Say why the shift was not worked.' });
       if (!v) return;
       try { await call('/api/register/shifts/not-worked', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, note: v.note.trim() } }); toast('Recorded as not worked.'); } catch (e) { toast(e.message); }

@@ -234,6 +234,12 @@ function createPracticeServer(data, opts) {
 
   // ---------------------------------------------------------------- the approved bookings
   /** Payload in force of a booking's chain, and the numbers of the chain (RegisterService.InForceAsync). */
+  /** RegisterService.WeldBaseAsync: what a change is judged against; for a cancelled rejection what the booking last said. */
+  function basisOf(target, exclude) {
+    const root = rootOf(target), now = inForce(target, exclude).payload; if (now || target.kind !== 'Rejection') return now;
+    const last = rows().filter(s => s !== root && rootOf(s) === root && s.submissionId !== exclude && !s.isReversal && s.status === 'Approved').sort(by(s => s.approvedAt, approvalSeq)).at(-1) || root;
+    return approvedPayload(last) || current(last);
+  }
   function inForce(target, exclude) {
     const root = rootOf(target), chain = rows().filter(s => rootOf(s) === root);
     let p = approvedPayload(root) || current(root);
@@ -321,11 +327,11 @@ function createPracticeServer(data, opts) {
     }
     return open;
   }
-  const covers = mine => { const part = !mine || shops.every(s => mine.includes(s.id)) ? [] : mine.length ? shops.filter(s => mine.includes(s.id)).map(s => s.name || s.code) : ['-']; return { wholePlant: !part.length, shops: part, rejectsCounted: true }; };   // R128 D2, D8
+  const covers = mine => { const part = !mine || shops.every(s => mine.includes(s.id)) ? [] : mine.length ? shops.filter(s => mine.includes(s.id)).map(s => s.name || s.code) : ['-']; return { wholePlant: !part.length, shops: part, castingInScope: stations.some(s => s.stage === 'GDC' && (!mine || mine.includes(s.shopId))), rejectsCounted: true }; };   // R128 D2, D8
   function morning(u, date) {
     reader(u, 'The morning screen is for Quality Managers and Management.');
     const mine = readable(u), { facts, rates } = period(mine, date, date), open = openShifts(mine, date);
-    const today = rows().filter(s => s.productionDate === date && (!mine || mine.includes(s.shopId))), n = st => today.filter(s => s.status === st).length;
+    const today = rows().filter(s => s.productionDate === date && (!mine || mine.includes(s.shopId))), n = st => today.filter(s => s.status === st && !settled(s)).length;
     const rej = facts.filter(f => f.kind === 'Rejection'), rework = facts.filter(f => f.kind === 'Rework'), wheels = rej.filter(f => counts(f.payload.category));
     const waiting = today.filter(s => ['Submitted', 'Verified'].includes(s.status)), fresh = waiting.filter(s => !s.amendsSubmissionId);
     const top = [...groupBy(wheels, f => f.payload.defect ?? f.payload.category)].map(([defect, f]) => ({ defect, qty: sum(f, qty) })).sort((a, b) => b.qty - a.qty || a.defect.localeCompare(b.defect)).slice(0, 3);
@@ -429,7 +435,7 @@ function createPracticeServer(data, opts) {
       if (!mayReview(u, target.shopId)) no(FORBIDDEN, 'shop_not_assigned', 'This entry is outside your shops.');
       if (!text(b.reason)) no(BAD, 'reason_required', 'Give the reason for the amendment.');
       if (target.kind !== b.kind || target.stationCode !== b.stationCode || target.productionDate !== b.productionDate || target.shiftCode !== b.shiftCode) no(BAD, 'amend_mismatch', "An amendment keeps the entry's action, station, day and shift.");
-      before = inForce(target).payload;
+      before = basisOf(target);
     } else {
       if (!isMaker(u)) no(FORBIDDEN, 'not_operator', OPERATOR_ONLY);
       if (!st.kinds.includes(b.kind)) no(BAD, 'action_not_at_station', 'This action is not done at this station.');
@@ -451,9 +457,11 @@ function createPracticeServer(data, opts) {
     if (!['Submitted', 'Returned'].includes(s.status)) no(CONFLICT, 'not_correctable', 'This entry is already decided; a change now needs an amendment.');
     if ((b.note || '').length > 500) no(BAD, 'note_too_long', 'Keep the note to 500 characters.', ['500']);
     if (s.currentVersion !== b.expectedVersion) no(CONFLICT, 'stale_version', 'This entry changed since you opened it. Refresh and try again.');
-    const st = stationOf(s.stationCode), cur = current(s);
+    const st = stationOf(s.stationCode), cur = current(s), old = s.amendsSubmissionId && overtaken(s);
+    if (old) no(CONFLICT, ...(old[0] === 'approval_reversed_since' ? ['correction_reversed_since', 'This booking was cancelled after this change was made, so the change can no longer be corrected and the booking stays cancelled. If the booking should count again, record a new change.']
+      : ['correction_overtaken', 'This request is older than what was approved for this booking since, so it can no longer be corrected. If the booking is still wrong, record a new change or cancellation.']));
     if (!s.isReversal) {
-      const basis = s.amendsSubmissionId ? inForce(s, s.submissionId).payload : cur;
+      const basis = s.amendsSubmissionId ? basisOf(s, s.submissionId) : cur;
       checkPayload(st, s.kind, p, basis);
       if ((p.machineId ?? null) !== (cur.machineId ?? null)) checkMachine(st, s.kind, p.machineId ?? null);
       checkCasting(st, s.kind, p, s.productionDate, s.shiftCode, basis);
@@ -500,7 +508,9 @@ function createPracticeServer(data, opts) {
       if (verified) no(CONFLICT, 'already_verified', 'This entry is already verified; return it instead.');
       if (!text(r.note) || !r.duplicateOf) no(BAD, 'duplicate_link_required', 'Give the reason and the entry this one duplicates.');
       const d = get(r.duplicateOf);
-      if (!d || d === s || d.shopId !== s.shopId || d.kind !== s.kind || d.status === 'Voided') no(BAD, 'duplicate_link_invalid', 'The linked entry must be another entry of the same action in the same shop that is not voided.');
+      if (!d || d === s || d.shopId !== s.shopId || d.kind !== s.kind || d.productionDate !== s.productionDate || d.shiftCode !== s.shiftCode || d.status === 'Voided'
+        || !s.amendsSubmissionId && s.kind === 'LeakTest' && String(current(d).wheelId).trim().toUpperCase() !== String(current(s).wheelId).trim().toUpperCase()
+        || !s.amendsSubmissionId && (d.amendsSubmissionId || d.status === 'Approved' && !inForce(d).payload)) no(BAD, 'duplicate_link_invalid', 'The linked entry must be another booking of the same action in the same shop, day and shift that still counts or still waits: not voided, not cancelled, and not itself a change or cancellation.');
       return 'Voided';
     }
     no(BAD, 'decision_unknown', 'Unknown decision.');
@@ -510,15 +520,27 @@ function createPracticeServer(data, opts) {
     s.decisions.push({ versionNo: s.currentVersion, decision: r.decision, decidedBy: u.id, decidedAt: at, note, signature, duplicateOf: r.duplicateOf ?? null, reasonCode: r.decision === 'Return' && !s.amendsSubmissionId ? r.reasonCode : null, seq: ++seq });
     s.status = status; if (status === 'Approved') Object.assign(s, { approvedVersion: s.currentVersion, approvedBy: u.id, approvedAt: at, signature });
   }
+  /** RegisterService.OvertakenAsync (R128, R129): a request does not undo what was approved after it was made. */
+  /** RegisterService.Settled: sent back, and nothing left for anybody to do. */
+  const settled = s => s.status === 'Returned' && !!s.amendsSubmissionId && (s.isReversal || !!overtaken(s));
+  function overtaken(s) {
+    const made = x => x.versions[0].submittedAt, root = rootOf(s), at = made(s), done = rows().filter(x => x !== s && x.amendsSubmissionId && x.status === 'Approved' && rootOf(x) === root), cancelled = done.some(x => x.isReversal && x.approvedAt > at);
+    if (!s.isReversal) return cancelled ? ['approval_reversed_since', 'This booking was cancelled after this change was made, so the change was not approved and the booking stays cancelled. Return the change. If the booking should count again, record a new change.']
+      : done.some(x => !x.isReversal && made(x) > at) ? ['approval_newer_change', 'A newer change of this booking is already approved, so this older change was not approved and the newer values stay. Return it. If the booking is still wrong, record a new change.'] : null;
+    if (!inForce(root).payload) return null;
+    if (cancelled) return ['approval_restored_since', 'This booking was cancelled and then restored after this cancellation was requested, so it was not cancelled again. Return the request. If the booking should still be cancelled, request it again.'];
+    return rows().some(x => x.status === 'Voided' && x.decisions.some(d => d.decision === 'Void' && d.duplicateOf === root.submissionId && d.decidedAt > at))
+      ? ['approval_copy_removed', 'Another entry was removed as a copy of this booking after this cancellation was requested, so the booking was not cancelled: the wheel would be counted nowhere. Return the request. If the booking should still be cancelled, request it again.'] : null;
+  }
   function decide(u, id, b) {
     const s = get(id), note = b.note?.trim() || null; if (!s || !mayRead(u, s)) no(MISSING, 'not_found', 'Entry not found.');
     if (note && /^\s*Group\s+[0-9a-f]{32}\s*\(/i.test(note)) no(BAD, 'note_group_form', 'A note cannot start with the word Group followed by a group number: that form is kept for group decisions.');
-    const status = checkDecision(u, s, b);
+    const status = checkDecision(u, s, b), old = status === 'Approved' && s.amendsSubmissionId && overtaken(s); if (old) no(CONFLICT, ...old);
     if (status === 'Approved' && s.amendsSubmissionId && !s.isReversal) {
       const lost = 'This amendment can no longer be approved: the booking in force changed after it was made, and against that booking it breaks a booking rule. Nothing was approved; the figures in force are unchanged.';
       if (s.kind === 'Production') { if (clash(s.shopId, s.productionDate, s.shiftCode, current(s), s.submissionId, s.amendsSubmissionId)) no(CONFLICT, 'approval_production_clash', CLASH_AT_APPROVAL); }
       else {
-        const basis = inForce(s, s.submissionId).payload, e = punchErrors(s.kind, current(s), basis);
+        const basis = basisOf(s, s.submissionId), e = punchErrors(s.kind, current(s), basis);
         if (e.length) no(CONFLICT, 'approval_rules', lost + ' ' + e.join(' '));
         try { checkCasting(stationOf(s.stationCode), s.kind, current(s), s.productionDate, s.shiftCode, basis); }
         catch (x) { if (!(x instanceof Refusal)) throw x; no(CONFLICT, 'approval_rules', lost + ' ' + x.message, [x.code]); }
@@ -635,7 +657,7 @@ function createPracticeServer(data, opts) {
   const stintView = a => ({ ...a, isOperatorStint: !!a.stationCode, handedOver: !!a.handoverAt });
   function handover(shopId, date, shift) {
     const all = rows().filter(s => s.shopId === shopId && s.productionDate === date && s.shiftCode === shift), n = f => all.filter(f).length, machines = machineShift(producing(shopId), posted([shopId], date, date).filter(f => f.shiftCode === shift));
-    const pending = n(s => s.status === 'Submitted'), adjustments = n(s => s.status === 'Submitted' && s.amendsSubmissionId), verified = n(s => s.status === 'Verified'), returned = n(s => s.status === 'Returned'), toVerify = pending - adjustments;
+    const pending = n(s => s.status === 'Submitted'), adjustments = n(s => s.status === 'Submitted' && s.amendsSubmissionId), verified = n(s => s.status === 'Verified'), returned = n(s => s.status === 'Returned' && !settled(s)), toVerify = pending - adjustments;
     for (const m of machines) if (m.state === 'Production count missing') {   // R128 D15: a count that was entered but waits is not a missing one
       const c = all.filter(s => s.kind === 'Production' && !s.amendsSubmissionId && current(s).machineId === m.machineId); m.countWaits = c.some(s => ['Submitted', 'Verified'].includes(s.status)) ? 'awaiting' : c.some(s => s.status === 'Returned') ? 'returned' : null;
     }
@@ -654,9 +676,12 @@ function createPracticeServer(data, opts) {
   }
   const place = b => [b.shopId, b.productionDate, b.shiftCode], notReviewer = u => no(FORBIDDEN, 'not_reviewer', 'You do not review this shop and shift.');
   function setClose(b, next) { const c = closeOf(...place(b)); if (c) Object.assign(c, next, { version: c.version + 1 }); else closes.push({ shopId: b.shopId, productionDate: b.productionDate, shiftCode: b.shiftCode, closedBy: null, closedAt: null, reopenedBy: null, reopenedAt: null, reopenReason: null, note: null, version: 1, ...next }); return closeOf(...place(b)); }
+  // The practice page shows one fixed production day, whatever the reader's own clock says.
+  const notBegun = b => { if (!practice && startOf(b.shiftCode) && Date.parse(`${b.productionDate}T${startOf(b.shiftCode)}:00+05:30`) > Date.parse(now())) no(BAD, 'shift_not_begun', 'This shift has not started yet. Check the date and the shift.'); };
   function closeShift(u, b) {
     if (!mayReview(u, b.shopId)) no(FORBIDDEN, 'shop_not_assigned', 'This shop is outside your scope.');   // the maker's own close is a preview only
     const h = handover(...place(b)); if (isFinal(closeOf(...place(b)))) return h;
+    notBegun(b);
     return { ...h, status: setClose(b, h.exceptions.length ? { status: 'Shift ended — exceptions open', closedBy: null, closedAt: null } : { status: 'Closed', closedBy: u.id, closedAt: now() }).status };
   }
   function confirmHandover(u, b) {

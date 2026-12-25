@@ -23,8 +23,9 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         var exceptions = Tables.Single(t => t.Name == "Open review").Detail("Exception summary", "Check", "Count");
         exceptions.Rows.Add(["Missing machine counts", Tables.Single(t => t.Name == "Daily reconciliation").Breakdown.Single(x => x.Name == "Production checks")
             .Rows.Count(x => x[^1] is string label && label.Contains("Missing production",StringComparison.Ordinal))]);
+        var settled = RegisterService.Settled(selected);
         foreach (var status in new[] { SubmissionStatus.Submitted, SubmissionStatus.Verified, SubmissionStatus.Returned })
-            exceptions.Rows.Add([status, selected.Count(x => x.Status == status)]);
+            exceptions.Rows.Add([status, selected.Count(x => x.Status == status && !settled.Contains(x.SubmissionId))]);
         exceptions.Rows.Add(["HOLD awaiting cavity confirmation", issues.Open]);
         exceptions.Rows.Add(["HOLD awaiting booking or closure", issues.Confirmed]);
         exceptions.Rows.Add(["Rework reconciliation", Tables.Single(t => t.Name == "Recorded rework decisions").Breakdown.Single(x => x.Name == "Rework checks").Rows.Sum(x => (int)x[2]!)]);
@@ -231,7 +232,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         }
         if (CavitySheet is { } cavities)
         {
-            var layout = cavities.Report.Sheet($"QUALITY    /    {DieWise}     •     {PeriodName}    /    {Shift}{(Synthetic ? "     •     SYNTHETIC DATA" : "")}", cavities.Models, cavities.Casting, cavities.After);
+            var layout = cavities.Report.Sheet($"QUALITY    /    {DieWise}     •     {PeriodName}    /    {Shift}{(Synthetic ? "     •     SYNTHETIC DATA" : "")}", cavities.Models, cavities.Casting, cavities.After, cavities.Aliases);
             layout.Links["A2"] = (indexName, 1);
             sheets.Add(layout);
             index.Set(row, 0, "Die-wise rejection, plant column layout").Set(row, 1, DieWise).Set(row, 2, DieWiseReport.SheetName).Set(row, 3, Math.Max(0, layout.Rows.Count - DieWiseReport.FirstRow - 1));
@@ -429,7 +430,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             AddApprovalMovement(bridge, records, previous, current, baseline, now, period);
         }
         var queue = Add("Open review", "Shift", "Submitted", "Verified", "Returned", "Oldest (hours)");
-        foreach (var g in records.Where(s => s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
+        var settled = RegisterService.Settled(records);
+        foreach (var g in records.Where(s => s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned && !settled.Contains(s.SubmissionId)).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
             queue.Rows.Add([g.Key, g.Count(s => s.Status == SubmissionStatus.Submitted), g.Count(s => s.Status == SubmissionStatus.Verified),
                 g.Count(s => s.Status == SubmissionStatus.Returned), Math.Max(0, (int)(now - g.Min(s => s.CreatedAt)).TotalHours)]);
         var outcomes = Add("Recorded rework decisions", "Shift", "Pass", "Fail", "Pass %", "Current pass", "Current fail");

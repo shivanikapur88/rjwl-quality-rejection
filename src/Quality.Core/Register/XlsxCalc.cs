@@ -129,6 +129,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
     /// <summary>One value of a result. A range stands for one value only where Excel would take the cell in the formula's own row or column; that is not guessed.</summary>
     private object? One(object? v, int row = -1, int col = -1) => v is Ref a ? a.One ? Saved(Grid(a.Sheet), a.Top, a.Left) : throw new Unknown("it uses a range as one value") : v;
 
+    private static bool Fixed(Node n) => n switch { Area => false, Unary u => Fixed(u.A), Binary b => Fixed(b.A) && Fixed(b.B), Call c => c.Args.All(Fixed), _ => true };
     private object? Eval(Node n, string sheet, XlsxReadFormula f)
     {
         object? Go(Node x) => One(Eval(x, sheet, f));
@@ -194,7 +195,10 @@ public sealed class XlsxCalc(Xlsx.Book book)
         switch (c.Name)
         {
             case "IF":
-                { Need(2, 3); var t = Truth(At(0)); return t is not bool yes ? t : yes ? At(1) : n == 3 ? At(2) : false; }
+                {
+                    // R129: IF(TRUE,0.06,C46/B46) gives the right figure today and never another one
+                    Need(2, 3); if (Fixed(c.Args[0]) && !c.Args.All(Fixed)) throw new Unknown("it chooses by a fixed condition"); var t = Truth(At(0)); return t is not bool yes ? t : yes ? At(1) : n == 3 ? At(2) : false;
+                }
             case "IFERROR": { Need(2, 2); var v = At(0); return v is XlsxBad ? At(1) : v; }
             case "ISERROR": Need(1, 1); return At(0) is XlsxBad;
             case "N": { Need(1, 1); var v = At(0); return v is double or XlsxBad ? v : v is true ? 1d : 0d; }
