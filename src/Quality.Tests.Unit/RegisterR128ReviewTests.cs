@@ -21,6 +21,18 @@ public class RegisterR128ReviewTests
     }
     private static string RateColumn { get { var g = Xlsx.Read(new MemoryStream(New())).Sheet(G); return Xlsx.ColName(Enumerable.Range(0, 60).First(c => g.Text(2, c) == "Rej. Qty") + 1); } }
 
+    [Fact]
+    public void Every_sheet_of_the_earlier_layout_is_wide_enough_for_a_date()
+    {
+        using var zip = new ZipArchive(new MemoryStream(Old())); var n = 0;
+        foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("xl/worksheets/sheet")))
+        {
+            using var r = new StreamReader(e.Open()); var head = r.ReadToEnd().Split("<sheetData")[0]; n++;
+            Assert.Matches("(defaultColWidth|<col [^>]*width)=.1[3-9]", head);   // a date needs 11; the program default of 8.43 shows ###
+        }
+        Assert.True(n > 5);
+    }
+
     [Theory]
     [InlineData(67 / 1500d, null, DprOutcome.Saved)]
     [InlineData(100 * 67 / 1500d, DprControl.Fails, DprOutcome.Errors)]

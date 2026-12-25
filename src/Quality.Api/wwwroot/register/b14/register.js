@@ -6674,8 +6674,8 @@
       // R65 (Astra R64 M2): a group the server found from the decision notes (historical) is said with that basis
       say(got.g.historical ? gpRecordedSaid(got.g, rec.decision)
         : got.state === 'outOfScope' ? 'This group was recorded. You can no longer see its entries.'
-        : r.replayed ? T('Confirmed: this group of {0} bookings had been recorded.', n)
-          : rec.decision === 'Verify' ? T('{0} bookings verified as correct entries.', n) : T('{0} bookings approved and signed.', n), 'recorded');
+        : r.replayed ? n === 1 ? 'Confirmed: this 1 booking had been recorded.' : T('Confirmed: this group of {0} bookings had been recorded.', n)
+          : rec.decision === 'Verify' ? n === 1 ? '1 booking verified as a correct entry.' : T('{0} bookings verified as correct entries.', n) : n === 1 ? '1 booking approved and signed.' : T('{0} bookings approved and signed.', n), 'recorded');
     }
     redraw();
     return out;

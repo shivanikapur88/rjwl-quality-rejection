@@ -257,6 +257,8 @@ public static class Xlsx
                         var last = sh.Rows.TryGetValue(head, out var names) ? names.Keys.Max() : 0;
                         w.WriteRaw($"<cols><col min='1' max='{last + 1}' width='13' customWidth='1'/></cols>");
                     }
+                    // R128: without a width a date shows as ### in the earlier DPR layout
+                    if (sh.HeadRow is null && sh.ColumnWidths.Count == 0) w.WriteRaw("<sheetFormatPr defaultColWidth='13' defaultRowHeight='15'/>");
                     if (sh.ColumnWidths.Count > 0)
                     {
                         w.WriteStartElement("cols", Main);

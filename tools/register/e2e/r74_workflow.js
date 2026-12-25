@@ -557,7 +557,7 @@ async function p3_si_selects_and_confirms(browser, base) {
     await page.locator('#dlgOk').click();
     await until(page, async () => (await page.locator('#selResult').count()) === 1, 'the result is shown on the row');
     assert.deepEqual(st.groups.map(g => [g.decision, g.items]), [['Verify', [{ submissionId: gid(1), version: 1 }]]], 'exactly the frozen member, at its version');
-    assert.match(await page.locator('#selResult').textContent(), /1 bookings verified as correct entries/);
+    assert.match(await page.locator('#selResult').textContent(), /1 booking verified as a correct entry/);
     await until(page, async () => (await activeId(page)) === 'selResult', 'focus lands on the result');
     assert.match(await selStatus(page), /Selected: 0 of/);
     assert.deepEqual(st.errors, []);
