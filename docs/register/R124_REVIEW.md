@@ -1,6 +1,6 @@
 # R124 review guide
 
-Use synthetic data only. The register stays disabled in the release, with two approval levels. Plant installation, parallel running, live capture and retirement of the sheets and DPR remain on hold. No plant rule changes in this round, and 29 plant decisions stay open ([R124_TRACEABILITY.md](R124_TRACEABILITY.md)). Figures are reconciled in [R124_CALCULATIONS.md](R124_CALCULATIONS.md).
+Use synthetic data only. The register stays disabled in the release, with two approval levels. Plant installation, parallel running, live capture and retirement of the sheets and DPR remain on hold. No plant rule changes in this round, and 29 plant decisions stay open (`docs/register/R124_TRACEABILITY.md`). Figures are reconciled in [R124_CALCULATIONS.md](R124_CALCULATIONS.md).
 
 ## Corrections to figures and reports
 
@@ -109,4 +109,4 @@ Run the SQL suite twice, from different paths and with different seeds. Keep the
 
 ## Still open
 
-The 29 decisions in the traceability file, and physical tablets, printers and barcodes. Repeat the evidence list of [R123_REVIEW.md](R123_REVIEW.md).
+The 29 decisions in the traceability file, and physical tablets, printers and barcodes. Repeat the evidence list of `docs/register/R123_REVIEW.md`.

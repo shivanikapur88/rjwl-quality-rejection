@@ -9,7 +9,7 @@ Rules only. Every model, machine, person and figure in the repository is synthet
 - **Provisional**: works on a documented assumption until the plant answers.
 - **Awaiting**: nothing is built, or the feature is switched off, because a decision is needed.
 
-"Implemented" never means accepted by the plant. Sources: *Reply* is a plant answer recorded in [DECISIONS_R59.md](DECISIONS_R59.md) or a later review; *Brief* is the R124 request, and *Review* is the independent review of R124 or R125.
+"Implemented" never means accepted by the plant. Sources: *Reply* is a plant answer recorded in `docs/register/DECISIONS_R59.md` or a later review; *Brief* is the R124 request, and *Review* is the independent review of R124 or R125.
 
 ## Start and booking
 
