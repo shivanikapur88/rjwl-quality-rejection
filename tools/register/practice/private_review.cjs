@@ -26,6 +26,7 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)};
  await p.locator('#app form button[type=submit]').first().click();
  await p.getByRole('button',{name:stage==='MC'?'Reject':'रिजेक्ट',exact:true}).first().click();
  await p.check('[name=category][value='+(stage==='MC'?'MR':'Casting')+']');
+ if(stage==='GDC')for(const x of await p.locator('input[name=defect]').evaluateAll(a=>a.map(i=>[i.value,i.disabled])))check(x[1]===/^(hub|spoke) crack\b/i.test(x[0]),'a crack heading that awaits the plant');
  const machines=p.locator('input[name=machineId]');
  const byCell=stage==='GDC' && data.reviewCells?.length;
  const options=byCell ? data.reviewCells : [null];
