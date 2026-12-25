@@ -49,7 +49,7 @@ BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
 ]
 KIT = [   # name, command; {k} is the kit folder, {h} its page
     *((n, f'node tools/register/practice/{n}.cjs {{k}}') for n in ('test', 'r102-drafts', 'stages', 'r101', 'r100', 'r96-independent', 'duplicate-draft', 'r93', 'r94', 'r90', 'hold-retry', 'practice-drafts',
-        'draft-storage', 'buttons', 'hindi-grids', 'print', 'r110-report', 'r124-offline', 'r124-widths')),
+        'draft-storage', 'buttons', 'hindi-grids', 'print', 'r110-report', 'r124-offline', 'r124-widths', 'r128-practice')),
     *((f'duplicate-draft {" ".join(x)}', f'node tools/register/practice/duplicate-draft.cjs {{k}} {" ".join(x)}') for x in (('--saved-owner',), ('--saved-owner', '--reset'), ('--exit',))),
     *((n, f'node tools/register/practice/{n}.cjs {{h}}') for n in ('r96', 'r108', 'r116_screens', 'r118-hold')),
     ('r117 catalogue', 'node tools/register/practice/r117_catalogue.cjs {h} {k}/choices.json'), ('r111 hindi', 'node tools/register/practice/r111-hindi.cjs {k}/report.json'),

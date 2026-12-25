@@ -45,7 +45,7 @@ const checkGrid=require('./defects.cjs');
    await p.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});
    await pick('dieId');
    await p.evaluate(()=>{document.querySelector('#toast').hidden=true;scrollTo(0,0)});
-   await p.screenshot({path:path.join(dir,'screens',String(29+i)+'-rework-'+i+'.jpg'),fullPage:true,quality:90});
+   await require('./picture.cjs')(p,path.join(dir,'screens',String(29+i)+'-rework-'+i+'.jpg'));
    await p.setViewportSize({width:360,height:800});await checkGrid(p,station);
    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await send();await p.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===2);

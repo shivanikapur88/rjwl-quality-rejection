@@ -20,7 +20,7 @@ const path = require('node:path');
   const model=()=>page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});
   const shot=async name=>{
    await page.evaluate(()=>{document.querySelector('#toast').hidden=true;scrollTo(0,0)});
-   await page.screenshot({path:path.join(kit,'screens',name+'.jpg'),fullPage:true,quality:90});
+   await require('./picture.cjs')(page,path.join(kit,'screens',name+'.jpg'));
   };
   const rows=n=>page.waitForFunction(n=>document.querySelectorAll('#ledger tr').length===n+1,n);
   const start=async code=>{
@@ -67,8 +67,10 @@ const path = require('node:path');
      submissionId:crypto.randomUUID(),kind,productionDate:'2026-12-14',stationCode:'MC-LINE',shiftCode:'S2',payload})});
     if(!result.ok)throw Error(String(result.status));
    };
+   const start=shiftCode=>fetch('/api/register/shift/start',{method:'POST',body:JSON.stringify({stationCode:'MC-LINE',productionDate:'2026-12-14',shiftCode})});
+   await start('S2');   // R128: the page asks, as the API does, that the maker has started the shift he books in
    await add('Production',{machineId:base.machineId,modelId:base.modelId,produced:1,grossMachining:true});
-   for(let i=0;i<2;i++)await add('Rejection',{...base,category:'Setting',holdTag:null,detectionSource:'tablet',
+   for(let i=0;i<2;i++)await add('Rejection',{...base,category:'Setting',defect:null,holdTag:null,detectionSource:'tablet',
     detectionShift:'S2',detectedLocal:'2026-12-14T20:45',deviceCapturedAt:'2026-12-14T15:15:00.000Z'});
   },held);
   await page.locator('#sheet > summary').click();

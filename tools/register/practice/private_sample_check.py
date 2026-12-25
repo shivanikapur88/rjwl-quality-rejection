@@ -59,7 +59,7 @@ def check(kit, work):
             expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
             assert [m['code'] for m in station['machines']]==[expected]
     assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
-    assert 'PRIVATE · R127 · OFFLINE' in html
+    assert 'PRIVATE · R128 · OFFLINE' in html
     assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
     for invalid in ['SYN-G123','Machine','7']:
         sheet.append(['SYN','SYN-LINE',invalid])

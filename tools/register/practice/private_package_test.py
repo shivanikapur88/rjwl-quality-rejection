@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from openpyxl import Workbook, load_workbook
@@ -13,7 +14,7 @@ TOOL = Path(__file__).with_name('private_package_check.py')
 def every_sha(html): return __import__('hashlib').sha256(html.read_bytes()).hexdigest()
 
 
-def run(html, lists, work, name, target=None):
+def run(html, lists, work, name, target=None, touch=None):
     book = Workbook(); book.remove(book.active)
     for sheet, rows in lists.items():
         s = book.create_sheet(sheet); s.append(COLUMNS[sheet])
@@ -21,7 +22,13 @@ def run(html, lists, work, name, target=None):
             s.append(r)
             for c in s[s.max_row]:
                 if c.data_type == 'f': c.data_type = 's'
-    book.save(work/f'{name}.xlsx'); out = target or work/f'{name}-result.xlsx'
+    raw = touch(book) if touch else None; book.save(work/f'{name}.xlsx')
+    if isinstance(raw, dict):   # what openpyxl does not write itself: {sheet: (text in its XML, new text)}
+        with zipfile.ZipFile(work/f'{name}.xlsx') as z: parts = {n: z.read(n) for n in z.namelist()}
+        for sheet, (old, new) in raw.items():
+            part = f'xl/worksheets/sheet{book.sheetnames.index(sheet)+1}.xml'; assert old.encode() in parts[part]; parts[part] = parts[part].replace(old.encode(), new.encode(), 1)
+        with zipfile.ZipFile(work/f'{name}.xlsx', 'w') as z: [z.writestr(n, b) for n, b in parts.items()]
+    out = target or work/f'{name}-result.xlsx'
     r = subprocess.run([sys.executable, str(TOOL), str(html), str(work/f'{name}.xlsx'), str(out), *([str(work/'lists.json')] if (work/'lists.json').exists() else [])], capture_output=True, text=True)
     found = [[c.value for c in row] for s in load_workbook(out) if s.title in COLUMNS for row in list(s.rows)[1:]] if r.returncode != 2 else []
     return r.returncode, r.stdout, found
@@ -90,8 +97,42 @@ def test(kit, work):
     # a comparison that could compare nothing is never a pass
     for name, lists in (('empty', {M: []}), ('blank name', {M: [('SYN-A', None)]})): assert run(html, lists, work, name)[0] == 2, name
     assert run(html, same, work, 'exists', work/'same-result.xlsx')[0] == 2                                  # nothing is overwritten
+    # R128: leaving out any one of the 14 lists is never a success, and that list is named
+    whole = {k: v for k, v in same.items() if k != 'Details'}
+    for sheet, first, label in LISTS:
+        less = {**whole, sheet: [r for r in whole[sheet] if r[:len(first)] != first]}; less = {k: v for k, v in less.items() if v}
+        code, said, found = run(html, less, work, 'without ' + label); line = next(x for x in said.splitlines() if x.startswith(label + ':'))
+        assert code == 3 and 'NOT COMPARED' in line and f'INCOMPLETE: 1 of {len(LISTS)}' in said and said.count('The same names in the same order') == len(LISTS)-1, (label, code, said)
+    # what the plant's workbook does not show is compared, but not confirmed without a person
+    hide = lambda **k: lambda b: [setattr(b['Defects'].row_dimensions[2], a, v) for a, v in k.items()]
+    def wide(sheet, letter, **k): return lambda b: [setattr(b[sheet].column_dimensions[letter], a, v) for a, v in k.items()]
+    def filtered(b): b['Defects'].auto_filter.ref = b['Defects'].dimensions; b['Defects'].auto_filter.add_filter_column(2, ['SYN run']); b['Defects'].row_dimensions[2].hidden = True
+    def note(b): b['Machines']['C1'] = 'Note'; b['Machines']['C3'] = 'withdrawn'; b['Machines'].column_dimensions['C'].hidden = True
+    for name, touch, lists in (('hidden row', hide(hidden=True), 1), ('row without height', lambda b: {'Defects': ('<row r="2"', '<row r="2" ht="0" customHeight="1"')}, 1), ('filtered row', filtered, 1), ('hidden column', wide('Models', 'B', hidden=True), 1), ('hidden note', note, 2),
+                               ('folded columns', lambda b: b['Operations'].column_dimensions.group('B', 'C', hidden=True), 5), ('column without width', lambda b: {'Defects': ('<sheetData>', '<cols><col min="2" max="3" width="0" customWidth="1"/></cols><sheetData>')}, 6),
+                               ('hidden sheet', lambda b: setattr(b['Models'], 'sheet_state', 'hidden'), 1)):
+        code, said, found = run(html, whole, work, name, touch=touch); assert (code, found) == (3, []) and said.count('NOT CONFIRMED: the reference hides') == lists and f'NOT CONFIRMED: {lists} lists' in said, (name, code, said)
+    def also(b): b['Defects'].row_dimensions[2].hidden = True; b['Defects']['C2'] = 'SYN other'
+    code, said, found = run(html, whole, work, 'hidden and different', touch=also); assert code == 1 and [f[0] for f in found] == ['Possibly renamed'] and 'NOT CONFIRMED' in said
+    code, said, found = run(html, whole, work, 'grouped and open', touch=lambda b: b['Operations'].column_dimensions.group('B', 'C', hidden=False)); assert (code, found) == (0, []), said
+    # a workbook that cannot be read safely is refused; the message says where, without a name of the list
+    def cell(sheet, at, value): return lambda b: b[sheet].__setitem__(at, value)
+    for name, touch, words in (('a heading twice', cell('Models', 'C1', 'cavity'), 'a heading is given twice'), ('another heading', cell('Models', 'B1', 'Die'), 'the first row must be'), ('headings in another order', lambda b: (cell('Machines', 'A1', 'Machine')(b), cell('Machines', 'B1', 'Stage')(b)), 'the first row must be'),
+                               ('workbook error', cell('Machines', 'B3', '#REF!'), 'a workbook error in B3'), ('no stored result', cell('Defects', 'C4', '=UPPER("syn")'), 'a formula without a stored result in C4'),
+                               ('a row of formulas', lambda b: b['Models'].append(['=1&"x"', '=2&"y"']), 'a formula without a stored result'), ('ids among names', cell('Machines', 'B3', 8002), 'An id is not a name'),
+                               ('ids among models', cell('Models', 'A3', 9000), 'An id is not a name'), ('merged names', lambda b: b['Models'].merge_cells('A2:A3'), 'rows without a name')):
+        code, said, _ = run(html, whole, work, name, touch=touch); assert code == 2 and words in said and 'SYN' not in said, (name, code, said)
+    broken = work/'broken.xlsx'; broken.write_text('not a workbook'); half = work/'half.xlsx'
+    with zipfile.ZipFile(half, 'w') as z: z.writestr('[Content_Types].xml', '<Types/>')
+    for file in (broken, half, work/'absent.xlsx'):
+        r = subprocess.run([sys.executable, str(TOOL), str(html), str(file), str(work/f'{file.stem}-out.xlsx'), str(work/'lists.json')], capture_output=True, text=True); assert r.returncode == 2 and 'not a readable' in r.stdout and not r.stderr, (file.name, r)
+    # equipment under the wrong stage, or in the wrong casting cell; a subtotal and a placeholder are never entries of the page
+    turn = lambda rows, at, new: [new if i == at else r for i, r in enumerate(rows)]; m = whole['Machines']; last = max(i for i, r in enumerate(m) if r[0] == 'GDC')
+    code, said, found = run(html, {**whole, 'Machines': m[:last] + m[last+1:] + [('MC', m[last][1])]}, work, 'wrong stage'); assert code == 1 and found[0][:5] == ['Under another stage', 'MC', m[last][1], 'GDC', m[last][1]], found
+    cells = whole['Cells']; code, said, found = run(html, {**whole, 'Cells': turn(cells, 0, (cells[0][0], 'SYN-CELL-X'))}, work, 'wrong cell'); assert (code, [f[0] for f in found]) == (1, ['In another cell']), found
+    for word in ('Total', 'NEW'): code, said, found = run(html, {**whole, M: whole[M] + [('SYN-B', word)]}, work, word); assert (code, [f[0] for f in found]) == (1, ['Missing from the page']), word
     inside = Path(__file__).with_name('never.xlsx'); assert run(html, same, work, 'in git', inside)[0] == 2 and not inside.exists()
-    print('PASS missing, extra, renamed, reordered and repeated entries in models, operations, machines and all six defect lists; a list that was not compared is never a success; names stay out of the log')
+    print('PASS missing, extra, renamed, reordered and repeated entries in models, operations, machines and all six defect lists; each of the 14 lists left out, hidden, filtered, folded or without width, errors, ids and wrong equipment; a list that was not compared is never a success; names stay out of the log')
 
 
 if __name__ == '__main__':

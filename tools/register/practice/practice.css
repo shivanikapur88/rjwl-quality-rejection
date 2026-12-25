@@ -60,3 +60,10 @@
 #try .mgPanel td.mgWarning, #try #rates td.mgWarning { background:#ffedcc; color:#663301; font-weight:700 }
 
 #try #outputRows td:last-child { white-space:normal; overflow-wrap:anywhere; min-width:10rem }
+/* R128: who is practising. The pressed button is the person whose screens are shown below. */
+#roleBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0; padding: 10px 12px; background: #fff; border: 1px solid #9db9c6; border-radius: 8px }
+#roleBar b { font-size: 16px }
+#roles { display: flex; flex-wrap: wrap; gap: 8px }
+#try #roles button { margin: 0 }
+#try #roles button[aria-pressed=true] { background: #0b5c4e; color: #fff; border-color: #0b5c4e; font-weight: 700 }
+#roleBar p { flex-basis: 100%; margin: 0; font-size: 15px }
