@@ -9,7 +9,7 @@ public sealed partial record ManagementReport
         DateTime baseline, DateTime now, string period)
     {
         var links = bridge.Detail("All approved decisions since baseline", "Period", "Day / shift", "Action",
-            "Booking → decision", "Reason", "Authorised by", "Approved UTC");
+            "Booking → decision", "Reason", "Authorised by", "Approved IST");
         var changes = bridge.Detail("Machining movements by decision", "Decision", "Measure", "Before", "After", "Change");
         var other = bridge.Detail("Other activity since baseline", "Decision", "Activity", "Before", "After", "Change");
         var check = bridge.Detail("Movement reconciliation", "Measure", "Expected change", "Listed change", "Difference", "Check");
@@ -33,7 +33,7 @@ public sealed partial record ManagementReport
             links.Rows.Add([period, $"{a.ProductionDate:yyyy-MM-dd} / {a.ShiftCode}",
                 a.Kind + (a.IsReversal ? " reversal" : a.AmendsSubmissionId.HasValue ? " amendment" : " original"),
                 a.AmendsSubmissionId is Guid parent ? $"{parent:D} → {id}" : id, a.Reason, a.ApprovedBy,
-                a.ApprovedAt!.Value.ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture)]);
+                PlantTime(a.ApprovedAt!.Value)]);
             var root = a;
             int depth=0;
             while (root.AmendsSubmissionId is Guid up && byId.TryGetValue(up,out var ancestor) && depth++ < records.Count)

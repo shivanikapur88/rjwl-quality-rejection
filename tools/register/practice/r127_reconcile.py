@@ -72,6 +72,14 @@ def printed(name, report):
         # figures stay whole, and nothing leaves the page
         cut = [i + 1 for i, p in enumerate(pdf) if any(re.fullmatch(r'\d+%|\.\d+%?|\d+\.', w[4]) and w[4] != '80%' for w in p.get_text('words')) or any(w[2] > p.rect.width - 20 for w in p.get_text('words'))]
         same(f'{name}, pages: {kept} with a broken figure or text past the edge', cut, [])
+        # R128 (D3): a date and a booking number stand on one line, every page is numbered, no section heading ends a page, and the last page is used
+        one = re.compile(r'\d{4}-\d\d-\d\d|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'); part = re.compile(r'\d{4}-\d\d-|\d{4}-\d\d-\d|[0-9a-f]{8}-[0-9a-f-]*|([0-9a-f]{4}-){2,}[0-9a-f]*')
+        words = [(i + 1, w[4]) for i, p in enumerate(pdf) for w in p.get_text('words')]
+        same(f'{name}, pages: {kept} with a date or booking number on two lines', [x for x in words if part.fullmatch(x[1]) and not one.fullmatch(x[1])][:5], [])
+        same(f'{name}, pages: {kept}, bookings in it whole', kind is not None or any(len(w) == 36 and one.fullmatch(w) for _, w in words), True)
+        foot = [re.sub(r'\s', '', p.get_text(clip=(p.rect.width - 120, p.rect.height - 36, p.rect.width, p.rect.height))) for p in pdf]; same(f'{name}, pages: {kept} numbered', foot, [f'{i + 1}/{len(pdf)}' for i in range(len(pdf))])
+        lines = [[(l['bbox'][3], l['spans'][0]['size']) for b in p.get_text('dict')['blocks'] for l in b.get('lines', []) if l['bbox'][3] < p.rect.height - 32] for p in pdf]
+        same(f'{name}, pages: {kept} that end with a heading', [i + 1 for i, l in enumerate(lines[:-1]) if l and max(l)[1] > 9.3], []); same(f'{name}, pages: {kept}, rows on the last page', len({round(y) for y, _ in lines[-1]}) >= 8, True)
         print(f'  {kept}: {len(pdf)} pages, less than 40% used: {empty}'); same(f'{name}, pages: {kept} mostly blank', len(empty) <= max(1, len(pdf) // 25), True)
     return text
 

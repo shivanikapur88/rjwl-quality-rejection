@@ -32,6 +32,26 @@ public static class AnalysisJson
 public static class AnalysisValidator
 {
     public const int MaxRowsPerTable = 50_000, MaxQuantity = 10_000_000, MaxPeriodDays = 92;
+    /// <summary>R128 (L17): the most that the quantities of one table may add up to. The screens add them as 32-bit numbers, and at most two tables together
+    /// (the defects and the setting of the register), so that a dataset that was accepted can always be read.</summary>
+    public const long MaxTotal = 1_000_000_000;
+
+    private static IEnumerable<(string Table, long Total)> Totals(AnalysisBundle b)
+    {
+        static long N(int? v) => v is > 0 ? v.Value : 0;
+        yield return ("register", b.Register.Where(r => r is not null).Sum(r => N(r.GdcProduction) + N(r.WarmUp) + N(r.CastingDefects) + N(r.MachineSetting) + N(r.CrRegister) + N(r.MachiningProduction) + N(r.MrRegister) + N(r.CramMachining) + N(r.CramPt) + N(r.CramFinal)));
+        yield return ("stageDefects", b.StageDefects.Where(r => r is not null).Sum(r => N(r.Quantity)));
+        yield return ("volumes", b.Volumes.Where(r => r is not null).Sum(r => N(r.Quantity)));
+        yield return ("defectSummary", b.DefectSummary.Where(r => r is not null).Sum(r => N(r.Quantity)));
+        yield return ("rework", b.Rework.Where(r => r is not null).Sum(r => N(r.Operations) + N(r.Minutes)));
+        yield return ("wip", b.Wip.Where(r => r is not null).Sum(r => N(r.Opening) + N(r.Cast) + N(r.Transferred) + N(r.ClosingReported) + Math.Abs((long)(r.Adjustments ?? 0))));
+        if (b.Leak is not { } t) yield break;
+        yield return ("leak.consolidate", t.Consolidate.Where(r => r is not null).Sum(r => N(r.Failures)));
+        yield return ("leak.daily", t.Daily.Where(r => r is not null).Sum(r => N(r.Failures)));
+        yield return ("leak.castByDie", t.CastByDie.Where(r => r is not null).Sum(r => N(r.Cast)));
+        yield return ("leak.castByDate", t.CastByDate.Where(r => r is not null).Sum(r => N(r.Cast)));
+        yield return ("leak.tested", t.Tested.Where(r => r is not null).Sum(r => N(r.Tested)));
+    }
 
     public static IReadOnlyDictionary<string, int> TableRows(AnalysisBundle b) => new Dictionary<string, int>
     {
@@ -66,6 +86,7 @@ public static class AnalysisValidator
         if (b.Calculation is not null && !b.IsConfirmed) Bad("bundle", null, $"calculation is \"{AnalysisBundle.Confirmed}\" or left out (the earlier workbook basis).");
         if (b.InventoryStatus is not null && b.InventoryStatus is not ("provisional" or "corrected")) Bad("bundle", null, "inventoryStatus is \"provisional\", \"corrected\" or omitted.");
         foreach (var (name, n) in TableRows(b)) if (n > MaxRowsPerTable) Bad(name, null, $"At most {MaxRowsPerTable:N0} rows.");
+        foreach (var (name, total) in Totals(b)) if (total > MaxTotal) Bad(name, null, $"The quantities add up to {total:N0}. The most is {MaxTotal:N0}.");
         bool InPeriod(DateOnly d) => d >= b.PeriodFrom && d <= b.PeriodTo;
         void Qty(string t, int row, int? v, string field) { if (v is < 0 or > MaxQuantity) Bad(t, row, $"{field} must be 0 to {MaxQuantity:N0}."); }
         void Text(string t, int row, string? v, string field, bool required = true) { if ((required && string.IsNullOrWhiteSpace(v)) || v?.Length > 100) Bad(t, row, $"{field} is {(required ? "required, " : "")}at most 100 characters."); }

@@ -432,14 +432,24 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   .mgPrint table { table-layout:auto }
   .mgPrint td, .mgPrint th { overflow-wrap:normal }
   .mgPrint td:not(.mgText) { white-space:nowrap }
-  .mgPrint td.mgId { overflow-wrap:anywhere; font-size:7pt }
+  .mgPrint td.mgId { font-size:6.5pt }
   .mgPrint .mgWide td, .mgPrint .mgWide th { font-size:7.5pt; padding:3px 4px }
-  .mgPrint .mgWide td.mgId { font-size:6.5pt; min-width:72px }
+  .mgPrint .mgWide td.mgId { font-size:6.5pt }
+  .mgPrint :is(td.mgDay,td.mgId>span) { white-space:nowrap }
   .mgPrint details > p { break-inside:avoid }
   .mgPrint thead { display:table-header-group }
+  /* R128 (D3): the last rows of a table stay together, so that no page holds two or three rows alone */
+  .mgPrint tbody tr:nth-last-child(-n+7) { break-before:avoid }
+  .mgPrint { page:managementReport }
+  .mgPrint :is(h3,summary,details > p) { break-after:avoid }
+  .mgPrint :is(td,th) { padding:3px 7px; line-height:1.3 }
+  .mgPrint td.mgText:first-child:not(.mgId) { white-space:nowrap }
   .mgPrint details { border-width:0; border-top:3px solid #11685f; border-radius:0; padding:0 }
   .mgPrint .mgBanner~h3 { display:block }
   .mgPrint .mgStats~h3~h3 { display:none }
   .mgPrint details h3 { display:block }
   .mgPrint .mgStats small { font-size:8pt }
 }
+/* R128: the report is printed across the page, with its own page numbers */
+@page managementReport { size:A4 landscape; margin:11mm 11mm 13mm; @bottom-right { content:counter(page) " / " counter(pages); font:8pt system-ui,sans-serif; color:#39536a } }
+.mgSay:empty { display:none }

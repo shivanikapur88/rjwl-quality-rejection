@@ -894,13 +894,15 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpGet("reports/management")]
     public async Task<IActionResult> ManagementReview([FromQuery] string? month, [FromQuery] string? shift,
-        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false, [FromQuery] string? day = null)
+        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false, [FromQuery] string? day = null, [FromQuery] string? lists = null)
     {
         Response.Headers.CacheControl = "no-store";
         var configured = config[$"Register:MachiningTargets:{month}"];
         decimal? target = decimal.TryParse(configured, System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var pct) && pct is >= 0 and <= 100 ? pct : null;
-        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target, day);
+        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target, day, excel);
+        // R128 (W10 C): lists=on-demand is how the screen opens the report; without it every row is in the answer
+        if (result.IsSuccess && !excel && lists == "on-demand") return Ok(result.Value!.ForScreen());
         if (!result.IsSuccess || !excel) return Map(result);
         return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{result.Value!.Day ?? month}_{shift}.xlsx");
     }

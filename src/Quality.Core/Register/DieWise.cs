@@ -36,7 +36,7 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
     };
     public static string Defect(PostedFact f) => f.Payload.Category == RejectCategory.WarmUp ? WarmUp : string.IsNullOrWhiteSpace(f.Payload.Defect) ? "Not recorded" : f.Payload.Defect.Trim();
 
-    public static DieWiseReport Build(IReadOnlyCollection<PostedFact> facts, Func<PostedFact, string?> stage, IReadOnlyList<ModelInfo> models)
+    public static DieWiseReport Build(IReadOnlyCollection<PostedFact> facts, Func<PostedFact, string?> stage, IReadOnlyList<ModelInfo> models, Func<PostedFact, bool>? conflict = null)
     {
         var names = models.ToDictionary(m => m.Id, m => m.ModelName);
         var dies = models.SelectMany(m => m.Dies).ToDictionary(d => (d.ModelId, d.Id));
@@ -58,7 +58,8 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
             var days = made.Where(f => f.Payload.Produced is not null).Select(f => f.ProductionDate).ToHashSet();
             // A reject found at GDC was cast that day: its cavity should have a count. One found later was cast on another day.
             var gap = lost.Any(f => f.Payload.DetectionStage == Stages.Gdc && !days.Contains(f.ProductionDate));
-            string[] flags = [mapped ? "" : "Mapping pending", production == null ? units > 0 || made.Length > 0 ? "Missing production" : "" : production == 0 ? units > 0 ? "Rejects at zero" : "Zero production" :
+            // R128 (L13): two counts that contradict each other are said here as in every other casting table
+            string[] flags = [mapped ? "" : "Mapping pending", conflict != null && made.Any(conflict) ? "Conflicting counts" : "", production == null ? units > 0 || made.Length > 0 ? "Missing production" : "" : production == 0 ? units > 0 ? "Rejects at zero" : "Zero production" :
                 units > production ? Above : "", gap && production is not null ? ManagementReport.MissingDay : ""];
             lines.Add(new(g.Key.ModelId, g.Key.DieId, g.Key.ModelId is int id ? names.GetValueOrDefault(id, $"#{id}") : "Unassigned", Cavity(g.Key.ModelId, g.Key.DieId, g.Key.Unreadable), mapped, production,
                 Sum(CastingBlock), Sum(AfterBlock), lost.Where(f => f.Payload.DetectionStage == Stages.PostOps && Block(f) == CastingBlock).Sum(f => (long)f.Payload.Quantity!.Value),
@@ -172,7 +173,7 @@ public sealed partial record ManagementReport
 
     private void AddDieWise(PlantContext x, IReadOnlyList<ModelInfo> models, IReadOnlyList<DefectOption>? catalogue)
     {
-        var report = DieWiseReport.Build(x.Facts, x.Stage, models); var q = PlantRates.Of(x.Facts, x.Stage);
+        var report = DieWiseReport.Build(x.Facts, x.Stage, models, x.CastingConflict); var q = PlantRates.Of(x.Facts, x.Stage);
         string[] Names(params string[] categories) => (catalogue ?? []).Where(o => categories.Contains(o.Category)).OrderBy(o => o.SortOrder).ThenBy(o => o.Id).Select(o => o.Name).Distinct(StringComparer.Ordinal).ToArray();
         CavitySheet = (report, models, Names(RejectCategory.Casting), Names(RejectCategory.CRAM));
         var table = new ManagementTable(DieWise, ["Model", "Cavity", "Casting production", "Total casting rejection", "Of which Post Operations", "Total after-machining rejection",

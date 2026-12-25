@@ -8334,20 +8334,24 @@
 
   // ---------------------------------------------------------------- morning screen and period report
   // R53 (Fable UI/UX F34): the rate names in words beside their abbreviations
+  const COUNTED_ANYWAY = 'Counts missing. The rejects are in the rates.';   // R128 (D8)
   const RATE_NAMES = { CR: 'casting rejection', MR: 'machining rejection', CRAM: 'casting defects found after casting' };
-  function rateKpis(rates, leftOut = true) {
+  // R128 (D2): the plant's 5% target is held against the plant's figure only. A reader of some shops sees their part, named as such.
+  function rateKpis(rates, leftOut = true, scope = {}) {
+    const part = scope.wholePlant === false, shops = (scope.shops || []).join(', ');
     // R82 (Sonnet check L7): the left-out list is said once under the tiles, not on every tile
     const out = leftOut ? [...new Set(rates.flatMap(r => r.exclusions || []))] : [];
     const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
-      return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
+      return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : part && r.name === 'Overall' ? 'Overall, your shops only' : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
         r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? 'Count missing' : 'No production' }),
         el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
-        r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
+        r.name === 'Overall' && part ? el('div', { class: 'w', text: T('Rejects booked in {0}. This is not the plant figure, so the 5% target does not apply.', shops) })
+          : r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
         null);
     }));
-    return out.length ? el('div', {}, tiles, el('h3', { text: 'Left out of the rates' }), el('ul', { class: 'hint' }, out.map(x => el('li', { text: x })))) : tiles;
+    return out.length ? el('div', {}, tiles, el('h3', { text: scope.rejectsCounted ? COUNTED_ANYWAY : 'Left out of the rates' }), el('ul', { class: 'hint' }, out.map(x => el('li', { text: x })))) : tiles;
   }
 
   async function renderMorning(body) {
@@ -8364,7 +8368,7 @@
     body.append(head);
     const figs = managementFigures(m.figures);
     if (figs) body.append(figs);
-    body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
+    body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates, true, m)));
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
       el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${catLabel(t.defect)}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
@@ -8404,7 +8408,7 @@
           }))))));
     }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
-    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates, false)));
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates, false, r)));
     // R59 revised: the plant's S1/S2 shifts; old A/B/C bookings by the agreed mapping, the rest in "Unresolved" (never split)
     try {
       const m = await call(`/api/register/reports/shift-map?from=${q.from}&to=${q.to}`);
@@ -8416,12 +8420,12 @@
         el('p', { class: 'note' + (m.balanced ? '' : ' bad'), text: m.balanced ? 'The reported totals equal the booked totals.' : 'The reported totals do not equal the booked totals: report this.' }),
         ...m.notes.map(n => el('p', { class: 'note warn', text: n }))));
     } catch { /* the period figures above stand on their own */ }
-    if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
+    if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: r.rejectsCounted ? COUNTED_ANYWAY : 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
     if (r.dies.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Dies: casting-origin rejects against wheels cast' }),
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Die' }), el('th', { class: 'num', text: 'Wheels cast' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { class: 'num', text: 'Rate' }), el('th', { text: 'Exposure' }))),
         el('tbody', {}, r.dies.map(d => el('tr', {}, el('th', { scope: 'row', text: d.die }), el('td', { class: 'num', text: fmtN(d.wheelsCast) }), el('td', { class: 'num', text: fmtN(d.castingOriginRejects) }), el('td', { class: 'num', text: fmtPct(d.rate) }),
-          el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
+          el('td', {}, el('span', { class: 'chip ' + (d.wheelsCast == null ? 'missing' : d.provisional ? 'saved' : 'ok'), text: d.wheelsCast == null ? 'Count missing' : !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
   // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
@@ -8564,11 +8568,29 @@
     const num = h => Number(r.headers.get(h) || 0) || 0;
     return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out'), dashboard: r.headers.get('X-Register-Dashboard') !== 'does-not-read' };
   }
+  const BOOKING_ID = /[0-9a-f]{8}-[0-9a-f]{4}-/i, PLANT_DAY = /^\d{4}-\d\d(-\d\d)?( |$)[ \d:/S+]*$/;   // R128: neither is broken over two lines in print
   const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
     'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
     'Basis pending','Includes zero','Zero production','No count on some days','Rejects above casting']);
-  function managementPanel(report) {
+  // R128 (W10 C): the screen opens the report without its long booking lists. The first list that is opened, or the complete print, reads the whole
+  // report once. If a booking changed in between, the new report replaces the old one: a list never stands beside figures of another moment.
+  function managementPanel(report, readAll, note) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
+    const omitted = () => report.tables.flatMap(t => t.breakdown || []).filter(t => t.omittedRows);
+    const say = el('p', { class: 'mgSay', role: 'status', text: note || '' });
+    let reading = null;
+    const complete = () => reading ||= (async () => {
+      try {
+        const all = await readAll();
+        if (all.stamp !== report.stamp || all.baselineUtc !== report.baselineUtc) {
+          if (panel.isConnected) { const fresh = managementPanel(all, readAll, 'Bookings changed after this report was opened. The report was read again: open the list or print once more.'); panel.replaceWith(fresh); fresh.focus(); }
+          return false;
+        }
+        const lists = new Map(all.tables.flatMap(t => (t.breakdown || []).map(b => [t.name + '\n' + b.name, b.rows])));
+        for (const t of report.tables) for (const b of t.breakdown || []) if (b.omittedRows) { b.rows = lists.get(t.name + '\n' + b.name); delete b.omittedRows; }
+        return true;
+      } catch (e) { reading = null; if (!e.stale) say.textContent = e.message; return false; }
+    })();
     const ist = utc => {
       const parsed = timeOf(String(utc).replace(' ', 'T'));
       return parsed ? new Date(parsed.ms + 330 * 60000).toISOString().slice(0,16).replace('T',' ') + ' IST' : utc;
@@ -8576,7 +8598,8 @@
     const later = [];
     // R127: the summary for the Plant Head. Booking lists stay in the complete print and in Excel, and the page says so.
     const SUMMARY = ['Executive summary', 'Stage-wise calculation', 'Die-wise rejection', 'Stage performance', 'Defect Pareto', 'Plant Head review', 'Period trends', 'Open review'];
-    const printed = short => {
+    const printed = async short => {
+      if (!short && omitted().length && !await complete()) return;
       if (!short) later.splice(0).forEach(b => { if (b.isConnected) b.click(); });
       const clone = panel.cloneNode(true);
       if (short) {
@@ -8585,7 +8608,7 @@
       }
       clone.querySelectorAll('[hidden]').forEach(n=>n.hidden=false);
       clone.querySelectorAll('.mgDrill').forEach(n=>n.replaceWith(raw(n.textContent)));
-      clone.querySelectorAll('.mgNav,.mgCompare').forEach(n=>n.remove());
+      clone.querySelectorAll('.mgNav,.mgCompare,.mgSay,.scroll-hint').forEach(n=>n.remove());
       clone.querySelectorAll('details').forEach(d => { d.open = true; });
       clone.classList.add('mgPrint');
       document.body.append(clone);
@@ -8594,7 +8617,7 @@
     const print = el('button', { type: 'button', class: 'btn', text: 'Print or save PDF', onclick: () => printed(false) });
     const printShort = report.confirmedRules === true && el('button', { type: 'button', class: 'btn', text: 'Print summary', onclick: () => printed(true) });
     panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Rejection management report' }),
-      el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · ')))));
+      el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · '))), say));
     const total = report.tables[0].rows[0];
     const formatted = (c, v) => v == null ? '—' : c.endsWith('%') && Number.isFinite(v) ? v.toFixed(2) + '%' : String(v);
     // R127: the official plant figures first, each from its own row of the stage-wise calculation
@@ -8743,20 +8766,30 @@
       function renderTable(t, extra) {
         const matrix=t.name==='MR wheels by machine';
         if (extra) detail.append(el('h3',{text:t.name,'data-matrix':matrix}));
-        if (!t.rows.length) { detail.append(el('p', { text: 'No matching entries.' })); return; }
+        const size = t.omittedRows ?? t.rows.length;
+        // R127: thousands of booking rows are drawn only when asked for, and always for the complete print
+        if (extra && size > 300 && t.name !== 'MR detail') {
+          const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(size)) }), place = el('div', { 'data-list': fmtN(size) }, open);
+          open.onclick = () => { if (t.omittedRows) { open.disabled = true; complete().then(ok => ok ? place.replaceWith(tableOf(t, extra)) : open.disabled = false); } else place.replaceWith(tableOf(t, extra)); };
+          detail.append(place); later.push(open);
+        } else if (!size) { detail.append(el('p', { text: 'No matching entries.' })); }
+        else detail.append(tableOf(t, extra));
+      }
+      function tableOf(t, extra) {
+        const matrix=t.name==='MR wheels by machine';
         // words read from the left, figures line up on the right
         const words = t.columns.map((c, i) => t.rows.some(r => typeof r[i] === 'string' && !/^[+\-−]?[\d.,]+%?$/.test(r[i])));
         const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': tr(t.name) },
           el('thead', {}, el('tr', {}, t.columns.map((c, i) => (t.name === 'MR by defect and model' && c !== 'Defect') || (matrix && c !== 'Machine') ? el('th',{},raw(c)) : el('th', { class: words[i] ? 'mgText' : null, text: c })))));
         const rows = el('tbody');
-        const long = extra && t.rows.length > 300;   // R127: thousands of booking rows are drawn only when asked for, and always for printing
         const peak = matrix ? t.rows.reduce((a,r)=>Math.max(a,...r.slice(1)),1) : 1;
-        const draw = () => { for (const row of t.rows) {
+        for (const row of t.rows) {
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', { class: words[i] ? /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value) ? 'mgText mgId' : 'mgText' : null }, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
+            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
               label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
+            if (cell.classList.contains('mgId')) cell.replaceChildren(...value.split(' ').flatMap((part, n) => [n ? ' ' : '', el('span', {}, raw(part))]));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));
@@ -8771,14 +8804,11 @@
             return cell;
           });
           rows.append(el('tr', { 'data-machine':t.name==='MR detail'?row[2]:t.name==='Machine defect heatmap'?row[0]:null,'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
-        } };
-        if (long && !['MR detail'].includes(t.name)) {
-          const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(t.rows.length)) });
-          open.onclick = () => { draw(); open.remove(); };
-          detail.append(open); later.push(open);
-        } else draw();
+        }
         table.append(rows);
-        detail.append(el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
+        // R128 (L18): the summary names every list of single bookings by its length, however short it is
+        const ids = extra && t.rows.some(r => r.some(v => typeof v === 'string' && BOOKING_ID.test(v)));
+        return el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': ids || t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table);
       }
       renderTable(t, false);
       for (const extra of t.breakdown || []) renderTable(extra, true);
@@ -8850,9 +8880,9 @@
         result.replaceChildren();
         feedback.textContent = tr('Loading…');
         try {
-          const data = await sessionCall(path);
+          const data = await sessionCall(path + '&lists=on-demand');
           if (!result.isConnected || select.value !== shift || dayBox.value !== one || q.sheetMonth !== month) return;
-          const panel = managementPanel(data);
+          const panel = managementPanel(data, () => sessionCall(path));
           const excel = el('button', { type:'button', class:'btn', text:'Download latest Excel report', onclick: async () => {
             excel.disabled = true;
             try { feedback.textContent = (await download(path + '&excel=true', 'Management.xlsx')).name; }
@@ -9191,13 +9221,14 @@
   // R53 (Fable UI/UX F17): a table wider than its card gets a line under it: "Swipe the table sideways to see every column"
   let hintTimer = null;
   function markWideTables() {
-    for (const box of document.querySelectorAll('#app .scroll, #dlg .scroll')) {
+    for (const box of document.querySelectorAll('#app .scroll, #dlg .scroll, #app .mgScroll')) {
       const wide = box.scrollWidth > box.clientWidth + 2, next = box.nextElementSibling, has = next && next.classList.contains('scroll-hint');
       if (wide && !has) box.after(el('p', { class: 'scroll-hint', text: 'Swipe the table sideways to see every column.' }));
       else if (!wide && has) next.remove();
     }
   }
   try { new MutationObserver(() => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); }).observe(document.body, { childList: true, subtree: true }); } catch { }
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.mgPanel details')) markWideTables(); }, true);   // R128 (L19): a closed section has no width yet
   window.addEventListener('resize', () => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); });
   // R53 (Fable UI/UX F08): the header's "This tablet" button carries a mark when the offline app needs a repair (the worker serving
   // this page has an incomplete bundle, or the last install failed)

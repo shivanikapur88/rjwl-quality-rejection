@@ -492,7 +492,8 @@ public static class RegisterCatalogue
 public static class DieRules
 {
     public const int ProvisionalExposure = 2000;   // provisional threshold, pending plant sign-off
-    public sealed record DieRow(string Die, long WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
+    /// <param name="WheelsCast">R128 (D7): null when the die has no count, or one without a number. Never shown as 0.</param>
+    public sealed record DieRow(string Die, long? WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
     /// <summary>Die figures from posted register facts: wheels cast (casting production on the die), and the die's
     /// casting-origin rejects: warm-up and casting defects at GDC plus CRAM found later. MR and setting are not the die's.</summary>
     public static IReadOnlyList<DieRow> FromFacts(IReadOnlyList<PostedFact> facts, IReadOnlySet<int> castingShops, Func<int, string> dieName)
@@ -500,14 +501,15 @@ public static class DieRules
         var withDie = facts.Where(f => f.Payload.DieId is int).ToList();
         return Compare(withDie.GroupBy(f => f.Payload.DieId!.Value).Select(g => (
             dieName(g.Key),
-            g.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId)).Sum(f => (long)(f.Payload.Produced ?? 0)),
+            Cast(g.Where(f => f.Kind == RegisterKinds.Production && f.Payload.ProductionStage == null && castingShops.Contains(f.ShopId)).ToArray()),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting).Sum(f => f.Payload.Quantity ?? 0),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category == RejectCategory.CRAM).Sum(f => f.Payload.Quantity ?? 0),
             0)));
+        static long? Cast(PostedFact[] counts) => counts.Length == 0 || counts.Any(f => f.Payload.Produced is null) ? null : counts.Sum(f => (long)f.Payload.Produced!.Value);
     }
 
-    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, long Cast, int Cr, int Cram, int Mr)> dies) =>
-        dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast, 2, MidpointRounding.AwayFromZero) : null, d.Cast < ProvisionalExposure))
+    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, long? Cast, int Cr, int Cram, int Mr)> dies) =>
+        dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast.Value, 2, MidpointRounding.AwayFromZero) : null, !(d.Cast >= ProvisionalExposure)))
             .OrderByDescending(r => r.Provisional ? -1 : r.Rate ?? -1).ToList();
 }
 

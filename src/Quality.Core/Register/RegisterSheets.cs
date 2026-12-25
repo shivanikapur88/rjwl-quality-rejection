@@ -252,7 +252,7 @@ public sealed class RegisterSheetsService
 
     /// <param name="day">R127: one production day of the month (yyyy-MM-dd) for the daily report; empty for the whole month.</param>
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
-        Func<int, string?> customer, decimal? target = null, string? day = null)
+        Func<int, string?> customer, decimal? target = null, string? day = null, bool workbook = true)
     {
         if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
         if (!TryMonth(month, out var first) || first.Year == 9999)
@@ -266,7 +266,9 @@ public sealed class RegisterSheetsService
                 return Fail<ManagementReport>(ErrorKind.Validation, "day_invalid", "Choose a day of this month.");
             only = one;
         }
-        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
+        // R128 (W10 C): the shops, models, machines, stations and shift records are read once for the whole report
+        var allShops = await _master.GetAllShopsAsync();
+        var shops = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
         if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
         var scope = _options.StageTraceability ? null : shops;
@@ -275,7 +277,11 @@ public sealed class RegisterSheetsService
         bool Chosen(Submission s) => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift;
         var all = period.Where(s => shops.Contains(s.ShopId));
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
-        var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var allMachines = await _master.GetMachinesAsync(null, null, null); var models = await _store.GetModelsAsync();
+        var stageOf = _options.StageTraceability || _options.ConfirmedRules ? (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage) : [];
+        var closes = new Dictionary<(int, DateOnly, string), ShiftClose?>();
+        async Task<ShiftClose?> CloseOf(int shop, DateOnly on, string code) => closes.TryGetValue((shop, on, code), out var known) ? known : closes[(shop, on, code)] = await _store.GetShiftCloseAsync(shop, on, code);
+        var machines = allMachines.Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
         var now = _time.GetUtcNow().UtcDateTime;
         var baseline = await _register.ReportBaselineAsync(first, now);
         IReadOnlyList<Submission> prior = first.Year > 1
@@ -293,32 +299,31 @@ public sealed class RegisterSheetsService
                 .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         }
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), models, machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
         if (_options.StageTraceability)
         {
-            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
             report.AddStageRates(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
-                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
-                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+                x => stageOf.GetValueOrDefault(x.StationCode, "")), models,
+                allMachines.ToDictionary(m => m.Id, m => m.MachineCode), customer);
         }
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
         // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
         foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
-            var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
+            var status = (await CloseOf(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
         if (_options.ConfirmedRules)
         {
             // Second review M-C: late rejections are listed for every shop (a GDC one changes a closed shift's totals too),
             // while the unclosed-shift list above stays the Machine Shop's.
-            var names = (await _master.GetAllShopsAsync()).ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
+            var names = allShops.ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
             var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, only ?? first, only ?? end.AddDays(-1), null, null, null, 0));
             var late = report.Tables.Single(t => t.Name == "Open review")
                 .Detail("Received after shift close", "Day", "Shift", "Shop", "Station", "Received IST", "Status", "Booking");
             late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
-                _store.GetShiftCloseAsync, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
+                CloseOf, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
         var holds = await _store.ReportHoldsAsync(shops, only ?? first, only?.AddDays(1) ?? end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
@@ -327,7 +332,6 @@ public sealed class RegisterSheetsService
             holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
         if (_options.ConfirmedRules)
         {
-            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
             var pending=report.Tables.Single(t=>t.Name=="Open review")
                 .Detail("All stages by station","Station","Submitted","Verified","Returned","Adjustments pending");
@@ -339,10 +343,13 @@ public sealed class RegisterSheetsService
                     openItems.Count(s=>s.AmendsSubmissionId!=null)]);
             }
             report.ApplyConfirmed(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
-                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
-                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer,
-                PostedView.ResolveStages(slice, baseline), slice, baseline, await _store.GetDefectsAsync());
+                x => stageOf.GetValueOrDefault(x.StationCode, "")), models,
+                allMachines.ToDictionary(m => m.Id, m => m.MachineCode), customer,
+                PostedView.ResolveStages(slice, baseline), slice, baseline, workbook ? await _store.GetDefectsAsync() : null);   // the defect list orders the columns of the workbook's cavity sheet only
         }
+        if (report.People() is { Count: > 0 } ids)
+            report.NamePeople((await _master.GetUsersAsync(null, null, null)).Where(x => ids.Contains(x.Id)).ToDictionary(x => x.Id, x => (x.DisplayName ?? "", (string?)x.EmployeeCode)));
+        report.StampFrom(period.Where(Chosen));
         return ServiceResult<ManagementReport>.Ok(report);
     }
 

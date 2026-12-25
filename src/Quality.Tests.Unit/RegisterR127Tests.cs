@@ -249,7 +249,7 @@ public class RegisterR127Tests
             Loss(Stages.Machining, RejectCategory.CRAM, 3), Loss(Stages.PreTreatment, RejectCategory.CRAM, 2), Loss(Stages.Final, RejectCategory.CRAM, 1), Loss(Stages.Machining, RejectCategory.MR, 50),
             Cast(500, die: 12),                                             // production only
             Loss(Stages.Final, RejectCategory.CRAM, 4, die: 13),            // rejection only
-            Cast(0, die: 14), Cast(0, die: 15), Loss(Stages.Gdc, RejectCategory.Casting, 2, die: 15),
+            RegisterR124Tests.Cast(0, die: 14, machine: 2), RegisterR124Tests.Cast(0, die: 15, machine: 2), RegisterR124Tests.Loss(Stages.Gdc, RejectCategory.Casting, 2, die: 15, machine: 2),   // R128 (L13): on a machine of their own, or the counts contradict each other
             Cast(200, day: 2, die: 16), Loss(Stages.Gdc, RejectCategory.Casting, 1, day: 1, die: 16),   // counted, but not on the day of the reject
             Loss(Stages.Gdc, RejectCategory.Casting, 6, model: 2, die: 21), // same displayed number as SYN-A 1, whose production is not borrowed
             Cast(40, model: 3, die: 31), Cast(10, model: 4, die: 41), Loss(Stages.Final, RejectCategory.CRAM, 11, model: 4, die: 41), Cast(20, model: 4, die: 42), Loss(Stages.Final, RejectCategory.CRAM, 9, die: 99)];
