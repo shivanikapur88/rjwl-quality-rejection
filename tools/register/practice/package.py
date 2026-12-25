@@ -51,25 +51,9 @@ c.setTitle('R128 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 from reportlab.lib.pagesizes import A4
-from PIL import Image
+from screen_parts import parts
 scale = A4[0] / 680
 h = A4[1] / scale
-def parts(im, room):
-    """R128 (D3): a long screen is cut into pages at a readable size, between two lines of the screen, instead of a strip on one page."""
-    pic = Image.open(im).convert('RGB')
-    width, height = pic.size
-    if height * 616 / width <= room * 1.35: return [pic], False   # a little narrower than the page still reads well
-    step, top, found = int(room * width / 616), 0, []
-    pages = min(-(-height // (step * 88 // 100)), 4); step = min(step, height // pages + step // 8)   # even pages, never a last one with two lines
-    grey = pic.convert('L')
-    while top < height and len(found) < 4:
-        end = min(height, top + step)
-        if end < height:   # the calmest row in the last eighth of the page
-            rows = [(max(line) - min(line), -y) for y in range(end - step // 8, end) for line in [grey.crop((0, y, width, y + 1)).tobytes()]]
-            end = -min(rows)[1]
-        found.append(pic.crop((0, top, width, end)))
-        top = end
-    return found, top < height
 for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     assert im.name.startswith(f'{i:02d}-')
     lines = simpleSplit(note,'regular',13,610)
