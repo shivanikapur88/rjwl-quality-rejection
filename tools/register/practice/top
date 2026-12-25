@@ -1,5 +1,4 @@
 <aside id="try"><div class="trybar"><b>R128 · Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
-<div id="roleBar" role="group" aria-labelledby="roleTitle"><b id="roleTitle">Practice as</b> <span id="roles"></span><p id="roleNote"></p></div>
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <div id="reviewProfile" class="hint"></div>
 <details id="reportDemo"><summary>Management Report · Worked Shift</summary>
@@ -30,4 +29,5 @@
 <label><span id="basisC"></span><input id="basisSetup" min="0" type="number" value="4"></label>
 <label><span id="basisLoss"></span><input id="basisRejects" min="0" type="number" value="6"></label>
 </div>
-<p id="basisResult" role="status"></p></details></aside>
+<p id="basisResult" role="status"></p></details>
+<div id="roleBar" role="group" aria-labelledby="roleTitle"><b id="roleTitle">Practice as</b> <span id="roles"></span><p id="roleNote"></p></div></aside>

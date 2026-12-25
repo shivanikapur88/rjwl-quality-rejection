@@ -199,8 +199,8 @@ public sealed class RegisterWorkedShiftTests
             return f with { Payload = f.Payload with { MachineId = machines.FirstOrDefault(t=>t.Value==name).Key } };
         }).Where(f=>f.ShopId == fx.Shop("MC")).ToArray();
         var noon = fx.Date.ToDateTime(new TimeOnly(18,0),DateTimeKind.Utc);
-        ManagementReport Build(PostedFact[] facts, bool confirmed=false) => ManagementReport.Build("2031-06","S1",true,noon.Date.AddMinutes(30),noon,
-            facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),[],confirmedRules:confirmed);
+        ManagementReport Build(PostedFact[] facts, bool confirmed=false, Submission[]? records=null) => ManagementReport.Build("2031-06","S1",true,noon.Date.AddMinutes(30),noon,
+            facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),records ?? [],confirmedRules:confirmed);
         var report = Build(rows);
         var totals = report.Tables[0].Rows[0];
         var trend = report.Tables[1].Breakdown.Single(t => t.Name == "Calendar trend");
@@ -271,15 +271,30 @@ public sealed class RegisterWorkedShiftTests
         {
             if (Environment.GetEnvironmentVariable("R100_REVIEW") == "1")
             {
-                var gross = combined.Select(f=>f.Kind != RegisterKinds.Production ? f : f with {
-                    Payload = f.Payload with {
-                        GrossMachining=stageById[f.SubmissionId]==Stages.Machining ? true : null,
-                        CastingCell=stageById[f.SubmissionId]==Stages.Gdc ? "SYN-CELL-1" : null }
+                // R128 (D3): the kit's report shows this very shift, every stage of it, so it agrees with Worked-shift.xlsx and WORKED_SHIFT.md. The invented
+                // casting example above only exercises the report; it once replaced the shift's own casting, PT and FI bookings here (50 cast, 22.00%).
+                var bays = fx.Root.GetProperty("punches").EnumerateArray().Select(p => p.GetProperty("machine").GetString()!).Except(machines.Values).ToArray();
+                var plan = new Dictionary<int,string>(machines); foreach (var bay in bays) plan[900 + plan.Count] = bay;
+                var stageOf = new Dictionary<Guid,string>(); i = 0;
+                var gross = Facts(fx).Select(f => {
+                    var stage = new[] { "GDC", "MC", "PT", "FI" }.Single(x => fx.Shop(x) == f.ShopId); stageOf[f.SubmissionId] = Stage(stage);
+                    var place = f.Kind == RegisterKinds.Production ? null : punches[i++].GetProperty("machine").GetString();
+                    return f with { Payload = f.Kind == RegisterKinds.Production
+                        ? f.Payload with { GrossMachining = stage == "MC" ? true : null, CastingCell = stage == "GDC" ? "SYN-CELL-1" : null }
+                        : f.Payload with { CastingCell = stage == "GDC" ? "SYN-CELL-1" : null, MachineId = plan.Single(t => t.Value == place).Key } };
                 }).ToList();
-                report = Build(gross.Where(f=>stagesForReview(f)).ToArray(), true);
-                bool stagesForReview(PostedFact f) => stageById[f.SubmissionId]==Stages.Machining;
+                var machined = gross.Where(f => stageOf[f.SubmissionId] == Stages.Machining).ToArray();
+                // each booking with its approval, so the Plant Head review lists every movement since the start of the day and nothing is left to check
+                report = Build(machined, true, machined.Select(f => new Submission { SubmissionId = f.SubmissionId, Kind = f.Kind, StationCode = "MC", ShopId = f.ShopId, ProductionDate = f.ProductionDate, ShiftCode = f.ShiftCode,
+                    CreatedBy = 7, CreatedAt = f.PostedAt.AddMinutes(-30), Status = SubmissionStatus.Approved, ApprovedVersion = 1, ApprovedBy = 9, ApprovedAt = f.PostedAt, Versions = [new(1, f.Payload, 7, f.PostedAt.AddMinutes(-30), null)] }).ToArray());
                 report.AddExceptions([], (0,0), 0);
-                report.ApplyConfirmed(gross, stageById, Models(fx), roster, id=>customers.GetValueOrDefault(id));
+                report.ApplyConfirmed(gross, stageOf, Models(fx), plan, id=>customers.GetValueOrDefault(id));
+                // the same figures as the worked shift: 220 cast, 4 casting rejects, 9 machined-side rejects, 13 in all
+                var figures = report.Tables.Single(t => t.Name == "Stage-wise calculation").Rows.ToDictionary(r => (string)r[1]!, r => (Convert.ToInt64(r[2]), r[3] is null ? 0 : Convert.ToInt64(r[3])));
+                Assert.Equal((4L, 220L), figures["GDC rejection"]); Assert.Equal((4L, 220L), figures["Consolidated CR"]); Assert.Equal((6L, 196L), figures["Actual MR"]);
+                Assert.Equal((3L, 196L), figures["Overall CRAM"]); Assert.Equal((13L, 220L), figures["Plant rejection"]);
+                Assert.DoesNotContain(report.Tables.Where(t => t.Name is "Stage performance" or "Stage-wise calculation" or "Die-wise rejection").SelectMany(t => t.Rows), r => Equals(r[^1], "Missing production"));
+                Assert.All(report.Tables.SelectMany(t => t.Breakdown).Single(b => b.Name == "Movement reconciliation").Rows, r => Assert.Equal("Matched", r[4]));
                 bytes=report.Workbook();
             }
             File.WriteAllBytes(Path.Combine(path,"Management-review.xlsx"),bytes);

@@ -92,7 +92,7 @@ const labels={'MR balance':'MR के बाद शेष',Cell:'सेल','Gro
 data.calendar.currentShift='S1';
 // R128 (D3): one exercise, four people. The practice register (practice_server.js) answers every one of them as the API does.
 const roles=[
- {id:7,role:'Operator',signIn:'Inspector',name:'Practice',label:msg('Maker','मेकर')},
+ {id:7,role:'Operator',signIn:'Inspector',name:msg('Practice','अभ्यास'),label:msg('Maker','मेकर')},
  {id:8,role:'QualityManager',signIn:'QualityManager',name:msg('Practice Section Incharge','अभ्यास सेक्शन इंचार्ज'),label:msg('Section Incharge','सेक्शन इंचार्ज')},
  {id:9,role:'PlantQualityManager',signIn:'PlantQualityManager',name:msg('Practice HOD 1','अभ्यास HOD 1'),label:'HOD'},
  {id:10,role:'PlantQualityManager',signIn:'PlantQualityManager',name:msg('Practice HOD 2','अभ्यास HOD 2'),label:msg('Second HOD','दूसरे HOD')}];
@@ -112,15 +112,17 @@ if(me.role!=='Operator')Object.assign(c,{selectedReview:true,shopMachines:data.s
 else{const a=server.openStint(me.id),st=a&&data.stations.find(s=>s.code===a.stationCode);if(st)c.openShift={...a,machineIds:st.machines.map(m=>m.id)};}
 // An amendment replaces a booking's figures when it is approved; it is not a second punch. A voided duplicate is not counted.
 const list={[Symbol.iterator]:()=>server.list.filter(x=>!x.submission.amendsSubmissionId&&x.submission.status!=='Voided')[Symbol.iterator]()};
+if(passed)window.addEventListener('load',()=>setTimeout(()=>{$('roleBar').scrollIntoView();$('roles').querySelector('[aria-pressed=true]').focus({preventScroll:true});},150));
+if(passed)$('activity').textContent=msg('Practice entries kept: ','अभ्यास की एंट्रियाँ बनी हुई हैं: ')+server.list.length+msg(' · No data sent',' · डेटा नहीं भेजा गया');
 $('roleTitle').textContent=msg('Practice as','अभ्यास की भूमिका');
 $('roleNote').textContent=me.role==='Operator'?msg('Book here as the maker, then choose Section Incharge to verify and HOD to approve.','यहाँ मेकर के रूप में एंट्री करें। फिर सेक्शन इंचार्ज चुनकर जाँचें और HOD चुनकर स्वीकृत करें।')
  :me.role==='QualityManager'?msg('Verify correct entries or return wrong ones with a reason. Morning and Period count an entry only after the HOD approves it.','सही एंट्री जाँचकर आगे भेजें या गलत एंट्री कारण के साथ लौटाएँ। सुबह और अवधि की रिपोर्ट में एंट्री HOD की स्वीकृति के बाद ही आती है।')
- :msg('Approve verified entries. Amend or reverse an approved entry under Posted; another HOD must approve that change. Reports change only after approval.','जाँची हुई एंट्री स्वीकृत करें। स्वीकृत एंट्री में संशोधन या उसे रद्द करना Posted में होता है; वह बदलाव दूसरे HOD स्वीकृत करते हैं। रिपोर्ट स्वीकृति के बाद ही बदलती है।');
+ :msg('Approve verified entries. Amend or reverse an approved entry under Posted; another HOD must approve that change. Reports change only after approval.','जाँची हुई एंट्री स्वीकृत करें। स्वीकृत एंट्री में संशोधन या उसे रद्द करना “पोस्ट की गई” में होता है; वह बदलाव दूसरे HOD स्वीकृत करते हैं। रिपोर्ट स्वीकृति के बाद ही बदलती है।');
 $('roles').replaceChildren(...roles.map(r=>{const b=document.createElement('button');b.type='button';b.textContent=r.label;b.dataset.role=r.id;b.setAttribute('aria-pressed',String(r===me));b.onclick=()=>switchRole(r);return b;}));
 async function switchRole(r){
  if(r===me)return;
  if(document.querySelector('#app form')&&!confirm(msg('Leave this form? A new entry that is not saved is lost.','यह फ़ॉर्म छोड़ें? जो एंट्री सेव नहीं हुई वह हट जाएगी।')))return;
- sessionStorage.setItem(passKey,JSON.stringify({id:r.id,state:server.save()}));location.reload();
+ sessionStorage.setItem(passKey,JSON.stringify({id:r.id,state:server.save()}));history.replaceState(null,'',location.pathname+location.search);location.reload();
 }
 function changed(what,s,n){
  calc();
