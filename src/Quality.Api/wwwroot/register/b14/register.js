@@ -8444,6 +8444,28 @@
    *  the month and what was done with it, the figures that do not agree, and the notes. Used for a new run and a reopened one. */
   const COVERAGE = { Compared: ['ok', 'Compared'], 'Register only': ['returned', 'Register only'], 'Sheet only': ['returned', 'Sheet only'], 'No entries on either side': ['ok', 'No entries on either side'],
     'Open in the register': ['saved', 'Open in the register'], 'Before cutover': ['saved', 'Before cutover'], 'Not reached yet': ['saved', 'Not reached yet'], 'Not selected': ['saved', 'Not selected'] };
+  // R128 (M3): what the workbook itself allows to be said; the figures can agree while a formula, an Excel error or a percentage is still open
+  const OUTCOMES = {
+    calculated: ['ok', 'Calculation reconciled', 'The saved figures agree, and every formula behind them was worked out again and gives its saved result.'],
+    saved: ['ok', 'Saved values reconciled', 'The saved figures agree. The sheets hold typed values and no formulas, so there was no formula to check.'],
+    formulas_open: ['saved', 'Formula verification incomplete', 'The saved figures agree, but not every formula could be worked out again. Those results were read as saved, not confirmed.'],
+    errors: ['returned', 'Workbook contains errors', 'The workbook has failed checks or Excel errors. Correct them and compare again.'],
+    review: ['returned', 'Workbook requires review', 'The workbook has points that a person must look at before its figures are used.'],
+    differs: ['returned', 'Figures differ from the register', 'The workbook is consistent in itself, but figures differ from the register.'],
+    nothing: ['saved', 'Nothing compared', 'No figure was compared.'],
+  };
+  const DPR_LAYOUTS = { earlier: 'Earlier plant layout', 'stage-wise-1': 'New plant layout (stage-wise)' };
+  function reconOutcome(sm) {
+    const o = OUTCOMES[sm.outcome]; if (!o) return el('p', { class: 'note warn', role: 'note', text: 'This run was made before formulas and percentages were checked. Compare the workbook again.' });
+    const ch = sm.checks || {}, open = ch.open || [], layout = DPR_LAYOUTS[sm.layout];
+    return el('div', {},
+      el('p', { class: 'note ' + (o[0] === 'ok' ? '' : 'warn'), role: 'status' }, el('strong', { text: o[1] }), ' ', tr(o[2])),
+      el('p', { class: 'muted', text: (layout ? T('Layout: {0}.', tr(layout)) + ' ' : '') + (ch.formulas ? T('Formulas behind the figures: {0}; worked out again with the same result: {1}.', fmtN(ch.formulas), fmtN(ch.verified)) : tr('No formulas behind the figures.')) }),
+      open.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Points of the workbook that are open' }),
+        el('thead', {}, el('tr', {}, el('th', { text: 'Cell or sheet' }), el('th', { text: 'Check' }), el('th', { text: 'What' }), el('th', { class: 'num', text: 'In the sheet' }), el('th', { class: 'num', text: 'Expected' }))),
+        el('tbody', {}, open.map(c => el('tr', {}, el('th', { scope: 'row', lang: 'en', class: 'file' }, raw(c.where)), el('td', {}, el('span', { class: 'chip ' + (c.kind === 'Not verified' ? 'saved' : 'returned'), text: c.kind })),
+          el('td', { lang: 'en' }, raw(c.what)), el('td', { class: 'num', lang: 'en' }, raw(c.recorded ?? '–')), el('td', { class: 'num', lang: 'en' }, raw(c.expected ?? '–'))))))) : null);
+  }
   function reconSummaryView(sm) {
     const n = { agree: sm.agree, differs: sm.differ, registerOnly: sm.registerOnly, sheetOnly: sm.sheetOnly };
     const controls = sm.controls || [], coverage = sm.coverage || [];
@@ -8462,22 +8484,24 @@
     // B7 (Astra M4): final dates with no figure on either side and no failed check: "no figures to compare", neither agree nor not
     const none = !sm.allAgree && !controls.length && !(n.agree + n.differs + n.registerOnly + n.sheetOnly);
     const oc = (agree, empty, differ) => sm.allAgree ? agree : none ? empty : differ;
+    const openPoints = sm.allAgree && !sm.legacy && !sm.clean;   // R128: the figures agree, the workbook is not clear: said in the same line
     const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: selected
           ? T(covered === 1 ? oc('1 selected date reconciled ({1}): the register and the sheets agree.', '1 selected date reconciled ({1}): no figures to compare.', '1 selected date reconciled ({1}): they do not agree.')
               : oc('{0} selected dates reconciled ({1}): the register and the sheets agree.', '{0} selected dates reconciled ({1}): no figures to compare.', '{0} selected dates reconciled ({1}): they do not agree.'), fmtN(covered), sm.coveredPeriod || '')
           : T(oc('Register-covered period reconciled ({0}): the register and the sheets agree.', 'Register-covered period reconciled ({0}): no figures to compare.', 'Register-covered period reconciled ({0}): they do not agree.'), sm.coveredPeriod || '') }),
-        ' ', tr(selected ? 'The month is not complete: only the selected dates were compared.' : 'The month is not complete: the register does not cover every date.'))
+        ' ', openPoints ? tr('The workbook itself is not clear: see its result above.') + ' ' : '', tr(selected ? 'The month is not complete: only the selected dates were compared.' : 'The month is not complete: the register does not cover every date.'))
       : !sm.monthComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: 'Interim result: monthly reconciliation incomplete. ' }), T(notFinal.length === 1 ? '{0} date is not final in the register: {1}.' : '{0} dates are not final in the register: {1}.', fmtN(notFinal.length), notFinal.slice(0, 8).map(c => fmtShort(c.date)).join(', ') + (notFinal.length > 8 ? ' …' : '')))
-      : el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), role: 'status' }, el('strong', { text: oc('Monthly reconciliation complete: the register and the sheets agree.', 'Monthly reconciliation complete: no figures to compare.', 'Monthly reconciliation complete: they do not agree.') }));
+      : el('p', { class: 'note ' + (sm.allAgree && !openPoints ? '' : 'warn'), role: 'status' }, el('strong', { text: oc('Monthly reconciliation complete: the register and the sheets agree.', 'Monthly reconciliation complete: no figures to compare.', 'Monthly reconciliation complete: they do not agree.') }),
+        openPoints ? ' ' + tr('The workbook itself is not clear: see its result above.') : '');
     const verdict = controls.length
       ? T(controls.length === 1 ? '{0} workbook check failed or could not be read: the sheets get no all-clear.' : '{0} workbook checks failed or could not be read: the sheets get no all-clear.', fmtN(controls.length)) + ' ' + reconVerdict(n)
       : reconVerdict(n);
     const counts = {}; coverage.forEach(c => { counts[c.coverage] = (counts[c.coverage] || 0) + 1; });
     return el('div', {},
-      status, wbNote,
-      el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), text: verdict }),
+      sm.legacy ? null : reconOutcome(sm), status, wbNote,
+      el('p', { class: 'note ' + (sm.allAgree && !openPoints ? '' : 'warn'), text: verdict }),
       reconCounts(n),
       controls.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Workbook checks that failed' }),
         el('thead', {}, el('tr', {}, el('th', { text: 'Cell or sheet' }), el('th', { text: 'Check' }), el('th', { text: 'What' }), el('th', { class: 'num', text: 'In the sheet' }), el('th', { class: 'num', text: 'Expected' }))),
@@ -8538,7 +8562,7 @@
     const a = el('a', { href: URL.createObjectURL(blob), download: decodeURIComponent(name) }); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     const num = h => Number(r.headers.get(h) || 0) || 0;
-    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out') };
+    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out'), dashboard: r.headers.get('X-Register-Dashboard') !== 'does-not-read' };
   }
   const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
     'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
@@ -8900,7 +8924,7 @@
         next.disabled = true;
         try {
           const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}&layout=stage-wise-1`, `Register_DPR_${q.sheetMonth}_new_layout.xlsx`);
-          said.replaceChildren(el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }));
+          said.replaceChildren(...[d.dashboard ? null : el('p', { class: 'note warn', role: 'alert', text: T('{0}: not for the morning dashboard. It reads only the earlier layout and refuses this file. The file says so too.', d.name) }), el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) })].filter(Boolean));
         } catch (e) { if (!e.stale) said.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
         finally { next.disabled = false; }
       } });
@@ -8918,7 +8942,7 @@
         list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { class: 'num', text: 'Checks failed' }), el('th', { text: 'Month' }), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' })))),
           el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShortAt(x.runAt)} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
             el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
-            el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' })),
+            el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' }), /: the figures agree, /.test(x.verdict || '') ? el('span', { class: 'chip returned', text: 'Workbook not clear' }) : null),
             el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': T('Open the run of {0}', x.fileName), onclick: async () => {
               try {
                 const d = await sessionCall(`/api/register/reconciliations/${x.id}`);
@@ -8926,7 +8950,7 @@
                 const dd = d.detail || {};
                 const sm = { agree: d.agree, differ: d.differs, registerOnly: d.registerOnly, sheetOnly: d.sheetOnly, lines: dd.lines || [], notes: dd.notes || [], coverage: dd.coverage || [],
                   controls: dd.controls || [], monthComplete: d.monthComplete, daysCompared: dd.daysCompared || [], daysWithDifferences: dd.daysWithDifferences || [], legacy: !dd.coverage,
-                  periodComplete: dd.periodComplete, coveredPeriod: dd.coveredPeriod, coveredKind: dd.coveredKind, allAgree: dd.allAgree };
+                  periodComplete: dd.periodComplete, coveredPeriod: dd.coveredPeriod, coveredKind: dd.coveredKind, allAgree: dd.allAgree, outcome: dd.outcome, clean: dd.clean, checks: dd.checks, layout: dd.layout };
                 sm.allAgree = !(sm.differ + sm.registerOnly + sm.sheetOnly) && !sm.controls.length && (sm.agree > 0);
                 detail.replaceChildren(el('h3', { class: 'wrap' }, raw(d.fileName), ' · ', d.month),
                   el('p', { class: 'muted' }, el('span', { text: 'Fingerprint (SHA-256): ' }), el('code', { lang: 'en' }, raw(d.fileSha256.slice(0, 16) + '…'))),

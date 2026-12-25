@@ -209,6 +209,10 @@ def kit(a):
         if step('daily, monthly and DPR examples', ['dotnet', str(UNIT), '-noColor', '-class', '*R127Examples*'], R127_EXAMPLES_DIR=str(examples)):
             step('every output against a second calculation', [py, f'{here}/r127_reconcile.py', str(examples), str(k), str(examples / 'result.json')])
             step('a long table in the short print', ['node', f'{here}/r127-long.cjs', str(examples / 'monthly.json')])
+        dpr = a.out / 'dpr'; shutil.rmtree(dpr, ignore_errors=True); dpr.mkdir()   # R128: both DPR layouts written, calculated again by LibreOffice, compared cell by cell and read back
+        if step('DPR in both layouts', ['dotnet', str(UNIT), '-noColor', '-class', '*R128DprLayoutTests'], R128_DPR_DIR=str(dpr)) and step('DPR calculated again, cell by cell', [py, f'{here}/r128_dpr_roundtrip.py', str(dpr)]):
+            for d in (dpr, dpr / 'recalculated'): step(f'layout before a dashboard, {d.name}', ['node', 'tools/register/e2e/dpr_layout.js', '--check', str(d)])
+            step('DPR read back after the calculation', ['dotnet', str(UNIT), '-noColor', '-class', '*R128DprLayoutTests'], R128_DPR_READ=str(dpr / 'recalculated'))
     return s.close()
 
 
