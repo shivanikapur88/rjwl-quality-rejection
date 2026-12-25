@@ -1784,6 +1784,9 @@ public sealed class RegisterService
                 // R59: one replay rule BEFORE any conflict: a copy of this request stored while this one waited for the lock is answered
                 // by the replay rule (below, after the rollback), never by "shift closed", "changed meanwhile" or "number used"
                 if (await _store.GetAsync(r.SubmissionId) is not null) throw new RebookAbort(Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry."));
+                // R128: the entry that is left is held before anything is written, so a selection that still names it (an old list) is
+                // waited for here, and never meets the new entry half-way
+                await _store.HoldEntriesAsync([id]);
                 if (_options.StageTraceability && s.Kind == RegisterKinds.Rejection && (Tag(s.Current) != "" || Tag(r.Payload) != ""))
                     return Fail<SubmissionView>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch);
                 if (ShiftCloseStatus.IsFinal((await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode))?.Status))
@@ -2353,7 +2356,6 @@ public sealed class RegisterService
         foreach (var i in items)
             if (await _store.GetAsync(i.SubmissionId) is { } x && x.Decisions.Any(d => d.Note is not null && d.Note.StartsWith(tag, StringComparison.Ordinal)))
                 return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was already used for another decision or another set of entries. Nothing was decided now.");
-        var at = Now;
         try
         {
             // R128: as a single decision (R126), a selection does not keep everything it reads locked. It used to, up to the end of the
@@ -2362,6 +2364,7 @@ public sealed class RegisterService
             await _store.InChainAsync(GroupKey(r.GroupId), async () =>
             {
                 await _store.HoldEntriesAsync(items.Select(i => i.SubmissionId).ToList());
+                var at = Now;   // after the waits, as a save does (R61): the month can become final meanwhile
                 if (!await _store.TryAddDecisionGroupAsync(new DecisionGroup(r.GroupId, r.Decision, u.Id, at, groupNote, items.Count, members))) throw new GroupRecorded();
                 // every entry is checked before the first one is written: a selection that reads after it has written can wait for another
                 // selection that does the same, and one of the two would be ended
