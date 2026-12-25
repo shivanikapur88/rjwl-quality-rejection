@@ -200,6 +200,17 @@ def build(*projects):
     sh(['dotnet', 'build-server', 'shutdown'])
 
 
+def stale(*folders):
+    """R129: our program files in a build folder that are older than their own source files, or are not there. A result of such a build says nothing about this commit."""
+    found = []
+    for folder in folders:
+        files = sorted(folder.glob('Quality.*.dll')); found += [] if files else [f'{folder.relative_to(ROOT).as_posix()}: nothing built']
+        for dll in files:
+            own = [f.stat().st_mtime for f in (ROOT / 'src' / dll.stem).rglob('*') if f.suffix in ('.cs', '.csproj') and not {'bin', 'obj'} & set(f.relative_to(ROOT / 'src' / dll.stem).parts)]
+            if own and max(own) > dll.stat().st_mtime: found.append(f'{dll.relative_to(ROOT).as_posix()}: older than its source')
+    return found
+
+
 def listed(dll): return [m for m in sh(['dotnet', str(dll), '-list', 'methods']).stdout.split() if m.startswith('Quality.Tests.')]
 
 
@@ -569,6 +580,9 @@ def main():
         if found := needs(a.what, a.names): sys.exit(not_set_up(a, a.what, found))
         if not a.no_build and a.what in ('fast', 'focus', 'calc', 'unit', 'sql', 'perf', 'walk', 'connected', 'kit'):
             build(*(['Quality.Tests.Unit'] if a.what not in ('sql', 'walk', 'connected') else []), *(['Quality.Tests.Integration'] if a.what in ('focus', 'sql', 'perf') else []), *(['Quality.Api'] if a.what in ('walk', 'connected') else []), *(['Quality.Tests.ClockHost'] if a.what == 'walk' else []))
+        if a.no_build and a.what in ('fast', 'focus', 'calc', 'unit', 'sql', 'perf', 'walk', 'connected', 'kit'):
+            used = [ROOT / f'src/{n}/bin/Debug/net10.0' for n in ('Quality.Api', 'Quality.Tests.ClockHost')[:2 if a.what == 'walk' else 1]] if a.what in ('walk', 'connected') else [d.parent for d, on in ((UNIT, a.what not in ('sql', 'perf')), (SQL, a.what in ('focus', 'sql', 'perf'))) if on]
+            if old := stale(*used): sys.exit('\n'.join(old) + '\n--no-build: this build does not belong to the files here. Nothing has run. Run it again without --no-build.')
         ok = {'fast': lambda: unit(a) & browser(a, ('wording', 'hindi ids', 'bundle')), 'unit': lambda: unit(a), 'calc': lambda: unit(a, CALC, 'calc'), 'sql': lambda: sql(a), 'browser': lambda: browser(a),
               'focus': lambda: focus(a), 'walk': lambda: walk(a), 'connected': lambda: connected(a), 'rehearsal': lambda: rehearsal(a), 'kit': lambda: kit(a), 'perf': lambda: perf(a), 'package': lambda: package(a), 'release': lambda: release(a)}[a.what]()
     kept = a.out / f"{a.what}{'-' + a.label if a.label else ''}.json"

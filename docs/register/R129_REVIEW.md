@@ -41,6 +41,7 @@ R129 corrects what a deep check of R128 found. The [calculations](R128_CALCULATI
 | 19 Low | A reconciliation stored before R128 was called unclear, though its workbook was never checked for that | It says only that it is older than the check | Reproduced |
 | 20 Low | On the management report: the word "null", a heading over nothing in the print, a failed list reported far above the button, and "Bookings changed" staying after the list was read again | Corrected | Reproduced, except the heading: covered |
 | 21 Low | "1 missing counts", shift letters A/B/C on a plant with S1 and S2, and no Hindi for "no figures to compare" | Corrected | Reproduced, except the first: covered |
+| 22 Medium | With `--no-build`, the test runner could test an older build and write the result down for the newer commit. Found in the final run of this round | It compares our program files with their sources and refuses an older build. Nothing is run | Reproduced |
 
 The tests are in `RegisterR129Tests`, `RegisterR129DprTests`, `RegisterR100Rules`, `RegisterR127Tests`, `RegisterRuleTests`, the extended R128 tests, `verify_test.py`, `r128_tablet.js` and `r128-reports.cjs`.
 

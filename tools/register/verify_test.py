@@ -85,6 +85,13 @@ with tempfile.TemporaryDirectory() as tmp:
     v.run_part = lambda s, d, n, m, seed, extra=(), env=None: (chunks.append(m), s.add(n, len(m), 0, 0, 0), {x: 1 for x in m})[2]; quiet(lambda: v.sql(args()))
     ok(all(len(c) == 1 for c in chunks if any(h in m for m in c for h in v.HEAVY)) and [3] == [len(c) for c in chunks if len(c) > 1], 'a test with a large data set shares its databases with no other test'); v.listed, v.run_part = real
 
+    # R129: with --no-build an older build was run and its result written down for the newer commit
+    root = v.ROOT; v.ROOT = Path(tmp) / 'built'; own = v.ROOT / 'src/Quality.Core/Rules.cs'; to = v.ROOT / 'src/Quality.Tests.Integration/bin/Debug/net10.0'
+    own.parent.mkdir(parents=True); own.write_text('//'); ok(v.stale(to) == ['src/Quality.Tests.Integration/bin/Debug/net10.0: nothing built'], 'a folder without a build is named'); to.mkdir(parents=True)
+    for n in ('Quality.Core.dll', 'Other.dll'): (to / n).write_bytes(b'MZ')
+    v.os.utime(to / 'Other.dll', (1, 1)); ok(not v.stale(to), 'a build that is newer than its sources is used'); v.os.utime(to / 'Quality.Core.dll', (1, 1)); f = v.stale(to); ok(len(f) == 1 and f[0].endswith('Quality.Core.dll: older than its source'), 'a program file older than its source is named')
+    (own.parent / 'obj').mkdir(); v.os.utime(own, (0, 0)); (own.parent / 'obj/Generated.cs').write_text('//'); ok(not v.stale(to), 'a generated file is no source'); v.ROOT = root; shutil.rmtree(Path(tmp) / 'built')
+
     # R128 (W11): what is missing is said before anything runs, and is neither a pass nor a failure of the register
     def clone(name, *more):
         subprocess.run(['git', 'init', '-q', str(Path(tmp) / name)], check=True); d = Path(tmp) / name
