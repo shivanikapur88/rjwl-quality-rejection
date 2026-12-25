@@ -151,7 +151,7 @@ public sealed partial class RegisterTests
                 ("rework awaiting a result", f.SupA, $"{list}?{month}&awaitingOutcome=true&limit=200"), ("HOD route", f.Pqm, $"{list}?{month}&hodRoute=true&limit=200"), ("status counts", f.SupA, $"{list}/counts?{month}"),
                 ("review summary, one day", f.SupA, $"/api/register/review/summary?shopId={f.Cnc}&{day}"), ("review rows, one day", f.SupA, $"/api/register/review/rows?shopId={f.Cnc}&{day}"), ("maker's own list", f.OpM, $"{list}?{day}&limit=200"),
                 ("maker's context", f.OpM, "/api/register/context"), ("one booking with a correction", f.Pqm, $"{list}/{rej}"), ("handover", f.Pqm, $"/api/register/shifts/handover?shopId={f.Cnc}&productionDate={d:yyyy-MM-dd}&shiftCode=S1"),
-                ("morning report", f.Mgmt, $"{reports}/morning?date={d:yyyy-MM-dd}"), ("period report, month", f.Mgmt, $"{reports}/period?{month}"), ("management report, month", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1"),
+                ("morning report", f.Mgmt, $"{reports}/morning?date={d:yyyy-MM-dd}"), ("period report, month", f.Mgmt, $"{reports}/period?{month}"), ("management report, month", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1"), ("management report, as the screen opens it", f.Mgmt, $"{reports}/management?month=2036-09&shift=S1&lists=on-demand"),
                 ("machining workbook", f.Mgmt, "/api/register/export/machining-review?month=2036-09&shift=S1"), ("DPR workbook", f.Pqm, "/api/register/export/dpr?month=2036-09"), ("sheet views, month", f.Mgmt, $"/api/register/sheets/views?{month}"),
                 ("leak tests", f.SupA, $"{list}?{month}&kind=LeakTest&limit=200"), ("rework", f.SupA, $"{list}?{month}&kind=Rework&limit=200"),
             })

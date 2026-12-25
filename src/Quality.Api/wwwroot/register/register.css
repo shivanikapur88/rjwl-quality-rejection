@@ -434,7 +434,7 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   .mgPrint td:not(.mgText) { white-space:nowrap }
   .mgPrint td.mgId { font-size:6.5pt }
   .mgPrint .mgWide td, .mgPrint .mgWide th { font-size:7.5pt; padding:3px 4px }
-  .mgPrint .mgWide td.mgId { font-size:6pt }
+  .mgPrint .mgWide td.mgId { font-size:6.5pt }
   .mgPrint :is(td.mgDay,td.mgId>span) { white-space:nowrap }
   .mgPrint details > p { break-inside:avoid }
   .mgPrint thead { display:table-header-group }
