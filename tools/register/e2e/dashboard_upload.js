@@ -1,13 +1,17 @@
 // Stage B3 (link to the morning dashboard): a register DPR export goes through the dashboard's OWN "Upload sheets" unchanged.
 // SYNTHETIC only: the workbook is the register's export of synthetic entries; the dashboard page is the v39 synthetic build; the
 // claude.ai store is a mock in this browser (nothing is published anywhere).
-// Usage: node dashboard_upload.js <dashboard page.html> <register export.xlsx> <expected.json> > result.json
+// Usage: node dashboard_upload.js <dashboard page.html> <register export.xlsx> <expected.json> [--expect-refusal] > result.json
 // expected.json: { "days": { "2031-05-01": { "gdc": 160, "cr": 9, ... } } } — the register's own figures for the exported days.
 // Checks: the workbook is read without an error; the dashboard's reconciliation does not report a difference; the daily table carries
 // the register's figures; the publish through the dialog completes and every table is written.
 const { chromium } = require('playwright');
 const fs = require('fs');
-const [,, pageFile, wb, expFile] = process.argv;
+const [,, pageFile, wb, expFile, mode] = process.argv;
+// R128 (WS5): a layout the dashboard does not read is refused here, before its page is opened. With --expect-refusal the page is asked
+// as well, to show that it does not take the file either; nothing is published in that mode.
+const { layout, why } = require('./dpr_layout.js').layoutOf(fs.readFileSync(wb)), asked = mode === '--expect-refusal';
+if (layout !== 'earlier' && !asked) { console.log(JSON.stringify({ all: false, refused: true, layout, why, error: 'Not for the morning dashboard: it reads the earlier layout only. Nothing was uploaded.' }, null, 1)); process.exit(1); }
 const expected = JSON.parse(fs.readFileSync(expFile, 'utf8'));
 const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_daily', 'defect_daily'];
 (async () => {
@@ -45,6 +49,8 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
       defects: r?.model_defect, rework: r?.rework_daily, daily: r?.daily };
   });
   out.read = { phase: read.phase, error: read.error, status: read.status.slice(0, 800), checks: read.checks, tables: read.tables };
+  if (asked) { out.layout = layout; out.ok = { refused_by_the_dashboard: read.phase === 'error' && layout !== 'earlier', nothing_written: Object.keys(st.db).every(k => !k.startsWith('datasets/')) && st.n === 0 };
+    out.all = Object.values(out.ok).every(Boolean); console.log(JSON.stringify(out, null, 1)); await b.close(); process.exit(out.all ? 0 : 1); }
   out.ok.read_without_error = read.phase === 'checked';
   // the daily table carries the register's figures for every exported day
   const mism = [];

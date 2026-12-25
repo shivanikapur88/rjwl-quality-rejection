@@ -6,7 +6,13 @@ using System.Xml;
 namespace Quality.Core.Register;
 
 /// <summary>A cell that cannot be trusted as a value (a formula without a saved result, an Excel error, a bad text reference).</summary>
-public sealed record XlsxBad(string Reason);
+/// <param name="Error">R128: the Excel error itself ("#DIV/0!"), when the cell shows one.</param>
+/// <param name="NoResult">R128: a formula that was saved without its result.</param>
+public sealed record XlsxBad(string Reason, string? Error = null, bool NoResult = false);
+
+/// <summary>R128 (M3): the formula of a cell that was read. The rows and columns by which its references are moved are those of a shared formula
+/// that Excel writes once for many cells. It is never executed in Excel's sense: <see cref="XlsxCalc"/> works a few plain functions out again.</summary>
+public readonly record struct XlsxReadFormula(string Text, int Down = 0, int Right = 0, string? Unsupported = null);
 
 /// <summary>R127. A formula to write, with the value it has now, so that a reader that does not calculate shows the same figure. A fraction is
 /// stored as it is and shown as a percentage. The text comes from the code only, never from a booking.</summary>
@@ -20,6 +26,8 @@ public sealed record XlsxFormula(string Text, object Value, bool Fraction = fals
 public static class Xlsx
 {
     public const long MaxFile = 40L * 1024 * 1024, MaxPart = 120L * 1024 * 1024, MaxTotal = 400L * 1024 * 1024;
+    /// <summary>R128 (L12): the filled cells of the sheets that are read. The plant's largest workbook has about 400,000; one cell takes about 100 bytes here.</summary>
+    public const int MaxCells = 750_000, MaxRows = 1_048_576, MaxCols = 16_384, MaxMerges = 100_000, MaxText = 60_000_000;
     private const string Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -358,7 +366,15 @@ public static class Xlsx
     // ------------------------------------------------------------------------------------------------ reading
     public sealed class Book
     {
-        internal readonly Dictionary<string, byte[]> Parts = new(StringComparer.Ordinal);
+        /// <summary>R128 (L12): the workbook stays packed; a sheet is unpacked while it is read, not kept beside its cells.</summary>
+        internal byte[] File = []; internal readonly Dictionary<string, int> Parts = new(StringComparer.Ordinal);
+        internal T? Part<T>(string path, Func<Stream, T> read) where T : class
+        {
+            if (!Parts.TryGetValue(path, out var at)) return null;
+            using var zip = new ZipArchive(new MemoryStream(File, false), ZipArchiveMode.Read); using var s = zip.Entries[at].Open(); return read(s);
+        }
+        /// <summary>R128 (M1): the number formats by the style number of a cell; null where the number is shown as it is.</summary>
+        internal XlsxNumberFormat?[] Formats = []; private int _cells; private long _text;
         internal readonly Dictionary<string, string> SheetPaths = new(StringComparer.Ordinal);
         internal readonly List<string> Shared = [];
         private readonly Dictionary<string, Grid> _cache = new(StringComparer.Ordinal);
@@ -372,23 +388,29 @@ public static class Xlsx
         {
             if (_cache.TryGetValue(name, out var g)) return g;
             if (!SheetPaths.TryGetValue(name, out var path)) throw new InvalidDataException($"The workbook has no \"{name}\" sheet.");
-            if (!Parts.TryGetValue(path, out var raw)) throw new InvalidDataException($"The \"{name}\" sheet is missing from the workbook file.");
-            g = new Grid(name);
-            using var xr = XmlReader.Create(new MemoryStream(raw), Settings);
-            var row = -1;
+            g = Part(path, s => Read(name, s)) ?? throw new InvalidDataException($"The \"{name}\" sheet is missing from the workbook file.");
+            return _cache[name] = g;
+        }
+        private Grid Read(string name, Stream raw)
+        {
+            var g = new Grid(name); using var xr = XmlReader.Create(raw, Settings);
+            var row = -1; var shared = new Dictionary<string, (string Text, int Row, int Col)>(StringComparer.Ordinal); var copies = new List<(int Row, int Col, string Si)>();
+            InvalidDataException Large(string what) => new($"The workbook has {what}. It was not read.");
+            void Kept(string? text) { if (text is not null && (_text += text.Length) > MaxText) throw Large("too much text"); }
             while (xr.Read())
             {
                 if (xr.NodeType != XmlNodeType.Element) continue;
                 if (xr.LocalName == "row")
                 {
                     row = int.TryParse(xr.GetAttribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rr) ? rr - 1 : row + 1;
-                    if (!g.SeenRows.Add(row)) g.Bad.Add($"{name}!row {row + 1} appears twice");
+                    if (g.SeenRows.Count > MaxRows) throw Large($"more than {MaxRows} rows on \"{name}\"");
+                    if (!g.SeenRows.Add(row) && g.Bad.Count < 500) g.Bad.Add($"{name}!row {row + 1} appears twice");
                     continue;
                 }
-                if (xr.LocalName == "mergeCell") { if (xr.GetAttribute("ref") is string mref) g.Merges.Add(mref); continue; }
+                if (xr.LocalName == "mergeCell") { if (xr.GetAttribute("ref") is string mref) { if (g.Merges.Count >= MaxMerges) throw Large($"more than {MaxMerges} merged ranges on \"{name}\""); g.Merges.Add(mref); } continue; }
                 if (xr.LocalName != "c") continue;
-                var cref = xr.GetAttribute("r") ?? ""; var type = xr.GetAttribute("t");
-                bool hasF = false; string? v = null; var inline = new StringBuilder();
+                var cref = xr.GetAttribute("r") ?? ""; var type = xr.GetAttribute("t"); var style = xr.GetAttribute("s");
+                bool hasF = false; string? v = null, f = null, fType = null, fShared = null; var inline = new StringBuilder();
                 if (!xr.IsEmptyElement)
                     using (var sub = xr.ReadSubtree())
                     {
@@ -402,7 +424,7 @@ public static class Xlsx
                             else if (sub.NodeType == XmlNodeType.EndElement && sub.LocalName == "rPh") rph--;
                             else if (sub.NodeType == XmlNodeType.Element)
                             {
-                                if (sub.LocalName == "f") hasF = true;
+                                if (sub.LocalName == "f") { hasF = true; fType = sub.GetAttribute("t"); fShared = sub.GetAttribute("si"); f = sub.ReadElementContentAsString(); continue; }
                                 else if (sub.LocalName == "is") inIs = !sub.IsEmptyElement;
                                 else if (sub.LocalName == "rPh" && !sub.IsEmptyElement) rph++;
                                 else if (sub.LocalName == "v") { v = sub.ReadElementContentAsString(); continue; }
@@ -420,23 +442,39 @@ public static class Xlsx
                     "inlineStr" => inline.ToString(),
                     "str" => v ?? "",
                     "b" => v == "1",
-                    "e" => new XlsxBad("an Excel error value"),
-                    _ when hasF && string.IsNullOrEmpty(v) => new XlsxBad("formula without a saved value (open and save the workbook in Excel)"),
+                    "e" => Error(v),
+                    _ when hasF && string.IsNullOrEmpty(v) => new XlsxBad("formula without a saved value (open and save the workbook in Excel)", NoResult: true),
                     _ => string.IsNullOrEmpty(v) ? null : double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : new XlsxBad("not a number"),
                 };
-                if (col < 0 || r < 0) continue;
-                if (g.Cells.ContainsKey((r, col))) g.Bad.Add($"{name}!{cref} appears twice");
-                if (val is not null) g.Cells[(r, col)] = val;
+                if (col < 0 || r < 0 || col >= MaxCols || r >= MaxRows) continue;
+                if (g.Cells.ContainsKey((r, col)) && g.Bad.Count < 500) g.Bad.Add($"{name}!{cref} appears twice");
+                if (val is null) continue;
+                if (++_cells > MaxCells) throw Large($"more than {MaxCells} filled cells");
+                g.Cells[(r, col)] = val; if (type is not "s") Kept(val as string);
+                if (val is double && int.TryParse(style, NumberStyles.None, CultureInfo.InvariantCulture, out var xf) && xf < Formats.Length && Formats[xf] is { } shown) g.Formats[(r, col)] = shown;
+                if (!hasF) continue;
+                Kept(f);
+                if (fType == "shared" && fShared is not null)
+                {
+                    if (!string.IsNullOrEmpty(f)) { shared[fShared] = (f, r, col); g.Formulas[(r, col)] = new(f); }
+                    else copies.Add((r, col, fShared));
+                }
+                else g.Formulas[(r, col)] = new(f ?? "", Unsupported: fType is null or "normal" ? null : "an array formula or a data table");
             }
-            _cache[name] = g;
+            foreach (var (r, c, si) in copies) g.Formulas[(r, c)] = shared.TryGetValue(si, out var of) ? new(of.Text, r - of.Row, c - of.Col) : new("", Unsupported: "a shared formula whose text is missing");
             return g;
         }
+        private static XlsxBad Error(string? v) => v is "#REF!" or "#DIV/0!" or "#VALUE!" or "#N/A" or "#NAME?" or "#NUM!" or "#NULL!" ? new($"an Excel error value ({v})", v) : new("an Excel error value", "#ERROR!");
     }
 
     public sealed class Grid(string name)
     {
         public string Name { get; } = name;
         public Dictionary<(int Row, int Col), object> Cells { get; } = new();
+        /// <summary>R128 (M3): the formulas of the filled cells.</summary>
+        public Dictionary<(int Row, int Col), XlsxReadFormula> Formulas { get; } = new();
+        /// <summary>R128 (M1): number formats that show something else than the number itself (a percentage, a date, nothing).</summary>
+        internal Dictionary<(int Row, int Col), XlsxNumberFormat> Formats { get; } = new();
         public List<string> Bad { get; } = [];
         public List<string> Merges { get; } = [];
         internal HashSet<int> SeenRows { get; } = [];
@@ -457,14 +495,14 @@ public static class Xlsx
         {
             var letters = new string(r.TakeWhile(char.IsLetter).ToArray());
             at = (int.TryParse(r[letters.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n - 1 : -1, ColIndex(letters));
-            return at.Row >= 0 && at.Col >= 0;
+            return at is { Row: >= 0 and < MaxRows, Col: >= 0 and < MaxCols };
         }
     }
 
     /// <summary>Whitespace runs collapsed to one space, trimmed (as the dashboard reads headings).</summary>
     public static string Ws(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true, IgnoreWhitespace = false, CloseInput = true };
+    internal static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true, IgnoreWhitespace = false, CloseInput = true };
 
     /// <summary>Reads a workbook. Refuses a file that is not a workbook, is too large, or unpacks beyond the limits (zip bomb).</summary>
     public static Book Read(Stream input)
@@ -476,30 +514,36 @@ public static class Xlsx
         ZipArchive zip;
         try { zip = new ZipArchive(buf, ZipArchiveMode.Read, leaveOpen: true); }
         catch (InvalidDataException) { throw new InvalidDataException("This file is not an Excel workbook (.xlsx or .xlsm)."); }
-        var book = new Book(); long unpacked = 0;
+        var book = new Book { File = buf.ToArray() }; long unpacked = 0;
         using (zip)
         {
+            var at = -1;
             foreach (var e in zip.Entries)
             {
+                at++;
                 var path = e.FullName;
-                if (!(path == "xl/workbook.xml" || path == "xl/_rels/workbook.xml.rels" || path == "xl/sharedStrings.xml" || path.StartsWith("xl/worksheets/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal))) continue;
+                if (!(path == "xl/workbook.xml" || path == "xl/_rels/workbook.xml.rels" || path == "xl/sharedStrings.xml" || path == "xl/styles.xml" || path.StartsWith("xl/worksheets/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal))) continue;
                 if (e.Length > MaxPart) throw new InvalidDataException("A sheet in the workbook is too large to read.");
-                using var s = e.Open(); using var o = new MemoryStream();
+                using var s = e.Open(); long part = 0;
                 while ((n = s.Read(tmp, 0, tmp.Length)) > 0)
                 {
-                    unpacked += n;
-                    if (o.Length + n > MaxPart || unpacked > MaxTotal) throw new InvalidDataException("A sheet in the workbook unpacks to more than the limit; it was not read.");
-                    o.Write(tmp, 0, n);
+                    unpacked += n; part += n;
+                    if (part > MaxPart || unpacked > MaxTotal) throw new InvalidDataException("A sheet in the workbook unpacks to more than the limit; it was not read.");
                 }
-                book.Parts[path] = o.ToArray();
+                book.Parts[path] = at;
             }
         }
-        if (!book.Parts.TryGetValue("xl/workbook.xml", out var wb)) throw new InvalidDataException("This file is not an Excel workbook (.xlsx or .xlsm).");
+        if (!book.Parts.ContainsKey("xl/workbook.xml")) throw new InvalidDataException("This file is not an Excel workbook (.xlsx or .xlsm).");
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (book.Parts.TryGetValue("xl/_rels/workbook.xml.rels", out var rels))
-            using (var xr = XmlReader.Create(new MemoryStream(rels), Settings))
+        book.Part("xl/_rels/workbook.xml.rels", rels =>
+        {
+            using (var xr = XmlReader.Create(rels, Settings))
                 while (xr.Read()) if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "Relationship" && xr.GetAttribute("Id") is string id && xr.GetAttribute("Target") is string t) targets[id] = t;
-        using (var xr = XmlReader.Create(new MemoryStream(wb), Settings))
+            return targets;
+        });
+        book.Part("xl/workbook.xml", wb =>
+        {
+            using var xr = XmlReader.Create(wb, Settings);
             while (xr.Read())
             {
                 if (xr.NodeType != XmlNodeType.Element) continue;
@@ -511,9 +555,14 @@ public static class Xlsx
                     book.SheetPaths[name] = t.StartsWith('/') ? t[1..] : "xl/" + (t.StartsWith("./", StringComparison.Ordinal) ? t[2..] : t);
                 }
             }
-        if (book.Parts.TryGetValue("xl/sharedStrings.xml", out var ss))
-            using (var xr = XmlReader.Create(new MemoryStream(ss), Settings))
+            return targets;
+        });
+        book.Formats = book.Part("xl/styles.xml", XlsxNumberFormat.Read) ?? [];
+        book.Part("xl/sharedStrings.xml", ss =>
+        {
+            using (var xr = XmlReader.Create(ss, Settings))
             {
+                long text = 0;
                 // B4 (Astra H3): no Read() after ReadElementContentAsString (it is already past the element); on compact XML the
                 // old loop skipped the </si> that followed a <t>, so texts were lost and later shared-string numbers shifted.
                 StringBuilder? cur = null; var depthRph = 0;
@@ -523,11 +572,14 @@ public static class Xlsx
                     if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "si") { if (xr.IsEmptyElement) book.Shared.Add(""); else cur = new StringBuilder(); }
                     else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "rPh" && !xr.IsEmptyElement) depthRph++;
                     else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "rPh") depthRph--;
-                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && cur is not null && depthRph == 0) { cur.Append(xr.ReadElementContentAsString()); continue; }
+                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && cur is not null && depthRph == 0) { var part = xr.ReadElementContentAsString(); text += part.Length; if (text > MaxText) throw new InvalidDataException("The workbook has too much text. It was not read."); cur.Append(part); continue; }
                     else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "si" && cur is not null) { book.Shared.Add(cur.ToString()); cur = null; }
+                    if (book.Shared.Count > MaxCells) throw new InvalidDataException("The workbook has too many texts. It was not read.");
                     xr.Read();
                 }
             }
+            return targets;
+        });
         return book;
     }
 }

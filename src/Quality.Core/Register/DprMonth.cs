@@ -44,6 +44,8 @@ public sealed record DprDay(DateOnly Date, long? GdcProduction, int? WarmUp, int
 public sealed record DprControl(string Kind, string Where, DateOnly? Date, string What, string? Recorded = null, string? Expected = null)
 {
     public const string Fails = "Control fails", Unknown = "Unknown value", Ambiguous = "Ambiguous name", Missing = "Missing from the workbook";
+    /// <summary>R128: an Excel error or a formula that gives one, a formula that could not be worked out again, and a point that a person must look at.</summary>
+    public const string Error = "Excel error", Unverified = "Not verified", Review = "To look at";
 }
 
 /// <summary>B4 (Astra H2): the register's state of a day of the month.</summary>
@@ -107,6 +109,8 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
     public string Basis { get; init; } = "";
     /// <summary>R127, read from a workbook: the layout it was recognised as (<see cref="DprProfile"/>).</summary>
     public string? Layout { get; init; }
+    /// <summary>R128, read from a workbook: its formulas, and what is still open beside the failed checks.</summary>
+    public DprChecks Checks { get; init; } = DprChecks.None;
     public string StateOf(DateOnly d) => DayStates.TryGetValue(d, out var s) ? s : Days.Any(x => x.Date == d) ? DprDayState.Complete : DprDayState.NoEntries;
 }
 
@@ -244,6 +248,15 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
 {
     /// <summary>B4 (Astra H1): the workbook's controls that failed and the names that are ambiguous. Any one blocks the all-clear.</summary>
     public IReadOnlyList<DprControl> Controls { get; init; } = [];
+    /// <summary>R128: the formulas of the workbook, and what is still open beside the failed checks.</summary>
+    public DprChecks Checks { get; init; } = DprChecks.None;
+    /// <summary>R128: the layout the workbook was read as.</summary>
+    public string? Layout { get; init; }
+    /// <summary>R128: one of <see cref="DprOutcome"/>, with its title and what was checked. "Agrees" alone is said only when it is clean.</summary>
+    public string Outcome => DprOutcome.Of(this);
+    public string OutcomeTitle => DprOutcome.Title(Outcome);
+    public string OutcomeMeaning => DprOutcome.Meaning(Outcome);
+    public bool Clean => AllAgree && DprOutcome.IsClean(Outcome);
     /// <summary>B4 (Astra H2): every date of the month and what was done with it.</summary>
     public IReadOnlyList<ReconDay> Coverage { get; init; } = [];
     /// <summary>B5 (Astra H5): dates before the register's cutover: the workbook alone holds them. A month with any is never complete.</summary>
@@ -296,9 +309,9 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
     /// <summary>B7 (Astra M4): the covered dates are final and neither side records a figure on them, and no workbook check failed:
     /// there is nothing to compare, which is neither agreement nor disagreement.</summary>
     public bool NothingToCompare => PeriodComplete && Compared == 0 && Problems == 0 && Controls.Count == 0;
-    private string Outcome => AllAgree ? "agrees" : NothingToCompare ? "no figures to compare" : "does not agree";
-    public string Status => MonthComplete ? $"Monthly reconciliation complete: {Outcome}"
-        : PeriodComplete ? $"{CoveredHeadline}: {Outcome}; monthly reconciliation incomplete"
+    private string Said => AllAgree ? Clean ? "agrees" : $"the figures agree, {DprOutcome.Title(Outcome).ToLowerInvariant()}" : NothingToCompare ? "no figures to compare" : "does not agree";
+    public string Status => MonthComplete ? $"Monthly reconciliation complete: {Said}"
+        : PeriodComplete ? $"{CoveredHeadline}: {Said}; monthly reconciliation incomplete"
         : "Interim: monthly reconciliation incomplete";
     public string Verdict
     {
@@ -320,7 +333,8 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
                 : Coverage.Count > 0 ? " Every date of the month is accounted for." : "";
             if (wbOnly.Count > 0) tail += $" Before the register's cutover, workbook only, not compared: {Dates(wbOnly)} ({wbOnly.Count} date{S(wbOnly.Count)}).";
             if (notSel.Count > 0) tail += $" Not selected for this run, not compared: {Ranges(notSel)} ({notSel.Count} date{S(notSel.Count)}).";
-            return head + tail;
+            var open = Clean || Checks.Open.Count == 0 ? "" : $" {OutcomeTitle}: {Checks.Open.Count} point{S(Checks.Open.Count)} of the workbook {(Checks.Open.Count == 1 ? "is" : "are")} open.";
+            return head + open + tail;
         }
     }
     internal static string Dates(IReadOnlyList<DateOnly> d) => d.Count <= 8 ? string.Join(", ", d.Select(x => x.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)))
@@ -461,6 +475,6 @@ public static class DprReconcile
         var bad = lines.Where(l => l.Status != "Agree").ToList();
         var badDays = bad.Where(l => l.Date is not null).Select(l => l.Date!.Value).Distinct().OrderBy(d => d).ToList();
         return new ReconSummary(sheet.Month, lines.Count, lines.Count(l => l.Status == "Agree"), lines.Count(l => l.Status == "Differs"), lines.Count(l => l.Status == "Register only"),
-            lines.Count(l => l.Status == "Sheet only"), days, badDays, lines, notes) { Controls = controls, Coverage = coverage };
+            lines.Count(l => l.Status == "Sheet only"), days, badDays, lines, notes) { Controls = controls, Coverage = coverage, Checks = sheet.Checks, Layout = sheet.Layout };
     }
 }

@@ -862,6 +862,8 @@ public sealed class RegisterController : ApiControllerBase
         Response.Headers["X-Register-Rcm-Welding"] = r.Value.RcmWelding.ToString(System.Globalization.CultureInfo.InvariantCulture);
         Response.Headers["X-Register-Left-Out"] = r.Value.LeftOut.ToString(System.Globalization.CultureInfo.InvariantCulture);
         Response.Headers["X-Register-Reads"] = r.Value.Attempts.ToString(System.Globalization.CultureInfo.InvariantCulture);   // H9: >1 when the register changed during a read
+        // R128 (WS5): which layout it is, and whether the published morning dashboard reads it (decision 35: the earlier one only)
+        Response.Headers["X-Register-Layout"] = r.Value.Layout; Response.Headers["X-Register-Dashboard"] = r.Value.DashboardReads ? "reads" : "does-not-read";
         return File(r.Value.File, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", r.Value.FileName);
     }
 

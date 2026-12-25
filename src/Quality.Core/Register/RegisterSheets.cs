@@ -13,7 +13,7 @@ namespace Quality.Core.Register;
 public sealed record ReconciliationRun(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, string Source,
     int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict, string Lines, string Scope = RegisterSheetsService.PlantScope, bool MonthComplete = false, int Controls = 0);
 
-public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes, int RcmWelding, int LeftOut, int Attempts = 1);
+public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes, int RcmWelding, int LeftOut, int Attempts = 1, string Layout = "", bool DashboardReads = true);
 public sealed record ReconcileOutcome(long Id, string Month, string FileName, string FileSha256, DateTime RunAt, ReconSummary Summary, IReadOnlyList<DateOnly> RegisterDays, IReadOnlyList<string> RegisterNotes, string Scope);
 public sealed record ReconciliationListItem(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict,
     string Scope, bool MonthComplete, int Controls);
@@ -188,7 +188,7 @@ public sealed class RegisterSheetsService
                 $"The DPR workbook cannot hold everything in the register for {first:MMMM yyyy}, so it was not exported: {string.Join(" ", problems.Take(5))}{(problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "")}",
                 problems.Count.ToString(CultureInfo.InvariantCulture), string.Join("\n", problems.Take(50)));
         var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
-        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(profile.IsStageWise ? "_new_layout" : "")}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts));
+        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(profile.IsStageWise ? "_new_layout" : "")}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts, profile.Version, profile.DashboardReads));
     }
 
     /// <param name="month">B4 (Astra M2): the month the person chose; a workbook for another month is refused.</param>
@@ -221,7 +221,7 @@ public sealed class RegisterSheetsService
         var verdict = summary.Status + ". " + summary.Verdict;
         var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
             verdict.Length > 400 ? verdict[..397] + "..." : verdict,
-            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, Basis = register.Basis }, Json),
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, summary.Outcome, summary.OutcomeMeaning, summary.Clean, summary.Checks, summary.Layout, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
