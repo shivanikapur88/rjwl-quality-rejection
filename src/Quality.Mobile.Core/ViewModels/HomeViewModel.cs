@@ -63,7 +63,8 @@ public sealed class HomeViewModel : BaseViewModel
 				"QualityInspector" => "Quality Inspector", 
 				"Administrator" => "Administrator", 
 				"Supervisor" => "Supervisor", 
-				_ => "", 
+				null => "", 
+				_ => UserRoles.Label(text), 
 			};
 			if (1 == 0)
 			{

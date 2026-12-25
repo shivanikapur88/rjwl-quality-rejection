@@ -289,14 +289,14 @@ async function late_decision_keeps_form(browser, base) {
     const sec = page.locator('section', { has: page.getByRole('heading', { name: 'Amendments and reversals to approve (1)' }) });
     await sec.getByRole('button', { name: 'Return', exact: true }).click(); await page.locator('#dlg[open] textarea').fill('Synthetic note'); await page.locator('#dlgOk').click(); await until(() => answer, 'the decision');
     await page.locator('nav.tabs button', { hasText: /^Posted/ }).click(); await page.getByRole('button', { name: 'Amend', exact: true }).first().click();
-    await page.getByRole('button', { name: 'Submit for the plant QM' }).waitFor(); await page.locator('#app form textarea, #app form input[name=reason], #app form [name=remarks]').first().fill('SYN typed'); answer(); await sleep(700);
-    assert.equal(await page.getByRole('button', { name: 'Submit for the plant QM' }).count(), 1, 'the form stays'); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#app form textarea, #app form input')].some(x => x.value === 'SYN typed')), 'with its values'); assert.deepEqual(st.errors, []);
+    await page.getByRole('button', { name: 'Submit for the HOD' }).waitFor(); await page.locator('#app form textarea, #app form input[name=reason], #app form [name=remarks]').first().fill('SYN typed'); answer(); await sleep(700);
+    assert.equal(await page.getByRole('button', { name: 'Submit for the HOD' }).count(), 1, 'the form stays'); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#app form textarea, #app form input')].some(x => x.value === 'SYN typed')), 'with its values'); assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }
 
 const checks = { fault_storm, refused_never_resent, expiry_and_next_person, shift_changed_elsewhere, save_during_close, lost_close_answer, catalogue_failure, double_presses, storage_refused, repeated_warnings, stay_after_lost_change, change_answer_lost, first_start_answer_lost, server_busy_reload, conflict_is_not_refusal, old_app_sent_once, late_decision_keeps_form };
 module.exports = async function r124(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
-module.exports.checks = checks;
+module.exports.checks = checks; module.exports.helpers = { register, tablet, tab, rows, form, save, saved, wake };
 if (require.main === module) {
   const only = process.argv.slice(2);
   require('./r63_workflow').standalone({ checks: only.length ? Object.fromEntries(Object.entries(checks).filter(([n]) => only.includes(n))) : checks }, 'r124_offline')

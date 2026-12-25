@@ -354,9 +354,6 @@
       { name: 'stage', label: 'Found at', type: 'select', value: state.stage, auto: true, options: [['', 'All stages'], ['GDC', 'GDC stage'], ['MACHINING', 'Machining'], ['POSTOPS', 'Post Operations'], ['PT', 'PT'], ['FINAL', 'Final']] },
       { name: 'model', label: 'Model', type: 'select', value: state.model, auto: true, options: [['', 'All models'], ...r.availableModels.map(m => [m, m])] },
     ], v => set(v)));
-    const cavities = make('a', 'link-dark cavityLink', 'Rejection by cavity, ' + h.to.slice(0, 7));
-    cavities.href = '../register/#view=management&section=cavity&month=' + h.to.slice(0, 7); cavities.hidden = !mayOpenCavities;
-    body.append(cavities);
     const chips = make('div', 'chips');
     if (r.model) chips.append(chip('Model: ' + r.model, () => set({ model: '' })));
     if (r.stage) chips.append(chip('Found at: ' + r.stage, () => set({ stage: '' })));
@@ -895,13 +892,10 @@
   // ---------- B4: the shop-floor register's screens, by register role (the API decides; this only hides what the role cannot open)
   // R82 (Sonnet check M3): Booking points, as the register offers it to these roles
   const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets', 'sheets'], Management: ['morning', 'period', 'rejsheets', 'sheets'] };
-  // R127: the register's cavity report of the month in view, for the roles that may open it
-  let mayOpenCavities = false;
-  function cavityReport(allowed) { mayOpenCavities = allowed; document.querySelectorAll('.cavityLink').forEach(n => { n.hidden = !allowed; }); }
+  // R128 D10: no link to the rejection by cavity here: it is in the register's Management tab, and the roles that may open it do not sign in to this dashboard
   async function registerTabs() {
     const me = await api('/api/register/me');
     const show = REG_TABS[me && me.registerRole] || [];
-    cavityReport(show.includes('sheets') && me.registerRole !== 'QualityManager');
     document.querySelectorAll('#tabs a[data-reg]').forEach(a => { a.hidden = !show.includes(a.dataset.reg); });
     el('regGroup').hidden = show.length === 0;
     tabEdges();

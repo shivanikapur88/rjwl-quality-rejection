@@ -620,3 +620,10 @@ code { font-size: 0.8125rem; }
 .brand-title { font-weight: 700; opacity: 1 !important; display: inline !important; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .35); line-height: 1.2; }
 @media (max-width: 420px) { .brand-logo { height: 15px; } .brand-title { padding-left: 10px; font-size: 1rem; } }
 .brand .brand-title { font-weight: 600; }
+/* R128 L23: touch screens of every width. This stands last: the wide-screen rules above made a bar row 28 px again on a tablet. */
+@media (pointer: coarse) {
+  .prow { min-height: 44px; }
+  .link-dark, summary { min-height: 44px; display: inline-flex; align-items: center; }
+  details > summary { display: flex; }
+  label.check { min-height: 44px; }
+}

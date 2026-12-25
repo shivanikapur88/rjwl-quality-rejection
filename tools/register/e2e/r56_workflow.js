@@ -125,7 +125,7 @@ async function amendmentQueue(browser, base) {
   try {
     await page.getByRole('heading', { name: 'Amendments and reversals to approve (1)' }).waitFor({ timeout: 20000 });
     assert.ok(st.reads.some(r => r.includes('/submissions?') && r.includes('amendments=true')), 'the amendments are selected by the server');
-    await page.getByText('Amends a posted entry. Reason: recount (synthetic). The plant QM approves it.').waitFor();
+    await page.getByText('Amends a posted entry. Reason: recount (synthetic). The HOD approves it.').waitFor();
     await shot(page, 'r56_hod_amendment_queue');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }

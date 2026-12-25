@@ -228,6 +228,8 @@ public sealed record MachineShiftRow(int MachineId, string State, long? Produced
     public long Setting { get; init; }
     public long Mr { get; init; }
     public long Cram { get; init; }
+    /// <summary>R128 D15: with no approved count, a count that was entered: "awaiting" verification or approval, or "returned".</summary>
+    public string? CountWaits { get; init; }
 }
 
 public static class MachineShiftRules
