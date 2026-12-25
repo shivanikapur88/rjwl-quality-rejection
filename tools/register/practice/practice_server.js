@@ -321,6 +321,7 @@ function createPracticeServer(data, opts) {
     }
     return open;
   }
+  const covers = mine => { const part = !mine || shops.every(s => mine.includes(s.id)) ? [] : mine.length ? shops.filter(s => mine.includes(s.id)).map(s => s.name || s.code) : ['-']; return { wholePlant: !part.length, shops: part, rejectsCounted: true }; };   // R128 D2, D8
   function morning(u, date) {
     reader(u, 'The morning screen is for Quality Managers and Management.');
     const mine = readable(u), { facts, rates } = period(mine, date, date), open = openShifts(mine, date);
@@ -335,7 +336,7 @@ function createPracticeServer(data, opts) {
         warmUpApproved: sum(rej.filter(f => f.payload.category === 'WarmUp'), qty), settingApproved: sum(rej.filter(f => f.payload.category === 'Setting'), qty),
         reworkOperationsApproved: sum(rework, f => f.payload.operations), rcmOperationsApproved: sum(rework.filter(f => ['GDC', 'G12'].includes(f.payload.reworkStage)), f => f.payload.operations),
         awaitingVerification: fresh.filter(s => s.status === 'Submitted').length, awaitingApproval: fresh.filter(s => s.status === 'Verified').length, returned: n('Returned'), twoLevel: true,
-        adjustmentsAwaitingApproval: waiting.length - fresh.length, awaitingAnotherHod: 0 }, reads: 1 };
+        adjustmentsAwaitingApproval: waiting.length - fresh.length, awaitingAnotherHod: 0 }, reads: 1, ...covers(mine) };
   }
   function range(from, to, most, code, title) { if (!(to >= from) || day(to) - day(from) > most) no(BAD, code, title); }
   function periodReport(u, from, to, asOf) {
@@ -343,11 +344,11 @@ function createPracticeServer(data, opts) {
     range(from, to, 92, 'period_invalid', 'Choose a period of at most 93 days.');
     const p = period(readable(u), from, to, asOf), name = id => { for (const m of models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return `die ${id}`; };
     const dies = [...groupBy(p.facts.filter(f => f.payload.dieId), f => f.payload.dieId)].map(([id, f]) => {
-      const cast = sum(f.filter(x => x.kind === 'Production' && shopOf(x.shopId)?.code === 'GDC'), x => x.payload.produced), n = sum(f.filter(x => x.kind === 'Rejection' && ['WarmUp', 'Casting', 'CRAM'].includes(x.payload.category)), qty);
-      return { die: name(id), wheelsCast: cast, castingOriginRejects: n, rate: percent(n, cast), provisional: cast < 2000 };
+      const made = f.filter(x => x.kind === 'Production' && !x.payload.productionStage && shopOf(x.shopId)?.code === 'GDC'), cast = made.length && made.every(x => x.payload.produced != null) ? sum(made, x => x.payload.produced) : null, n = sum(f.filter(x => x.kind === 'Rejection' && ['WarmUp', 'Casting', 'CRAM'].includes(x.payload.category)), qty);
+      return { die: name(id), wheelsCast: cast, castingOriginRejects: n, rate: percent(n, cast), provisional: !(cast >= 2000) };
     }).sort((a, b) => (b.provisional ? -1 : b.rate ?? -1) - (a.provisional ? -1 : a.rate ?? -1));
     const wip = isIncharge(u) ? [] : ['HT', 'MC'].map(location => ({ figures: { location, opening: null, receipts: 0, issues: 0, returns: 0, closing: null, adjustment: null, note: 'opening count missing: no adjustment can be worked out' }, openingCounts: 0, closingCounts: 0, expectedClosing: null }));
-    return { from, to, source: SOURCE, view: asOf ? `As it stood at ${asOf}` : 'Amended view (approved amendments and reversals applied)', rates: p.rates, excluded: p.missing, dies, wip };
+    return { from, to, source: SOURCE, view: asOf ? `As it stood at ${asOf}` : 'Amended view (approved amendments and reversals applied)', rates: p.rates, excluded: p.missing, dies, wip, ...covers(readable(u)) };
   }
   function shiftMap(u, from, to) {
     reader(u, 'Reports are for Quality Managers and Management.');
@@ -435,7 +436,7 @@ function createPracticeServer(data, opts) {
       if (!stints.some(a => a.userId === u.id && a.stationCode === st.code && a.productionDate === b.productionDate && a.shiftCode === b.shiftCode)) no(CONFLICT, 'shift_not_started', 'Start your shift at this station first (sign in, choose the station and your machines).');
     }
     if (!b.isReversal) { checkPayload(st, b.kind, p, before); checkMachine(st, b.kind, p.machineId ?? null); checkCasting(st, b.kind, p, b.productionDate, b.shiftCode, before); }
-    if (!target && isFinal(closeOf(st.shopId, b.productionDate, b.shiftCode))) no(CONFLICT, 'shift_closed', 'This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.');
+    if (!target && isFinal(closeOf(st.shopId, b.productionDate, b.shiftCode))) no(CONFLICT, 'shift_closed', 'This shift is closed. A late entry needs the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment.');
     if (b.kind === 'Rejection' && !holdOk(st, b.productionDate, b.shiftCode, p, target, !!b.isReversal)) no(CONFLICT, 'hold_mismatch', HOLD_TEXT);
     if (!b.isReversal && b.kind === 'Production' && clash(st.shopId, b.productionDate, b.shiftCode, p, id, b.amendsSubmissionId)) no(CONFLICT, 'production_already_recorded', CLASH);
     const at = now(), s = { submissionId: id, kind: b.kind, stationCode: st.code, shopId: st.shopId, productionDate: b.productionDate, shiftCode: b.shiftCode, createdBy: u.id, createdAt: at, status: 'Submitted', currentVersion: 1,
@@ -635,18 +636,21 @@ function createPracticeServer(data, opts) {
   function handover(shopId, date, shift) {
     const all = rows().filter(s => s.shopId === shopId && s.productionDate === date && s.shiftCode === shift), n = f => all.filter(f).length, machines = machineShift(producing(shopId), posted([shopId], date, date).filter(f => f.shiftCode === shift));
     const pending = n(s => s.status === 'Submitted'), adjustments = n(s => s.status === 'Submitted' && s.amendsSubmissionId), verified = n(s => s.status === 'Verified'), returned = n(s => s.status === 'Returned'), toVerify = pending - adjustments;
-    const missing = machines.filter(m => m.state === 'Production count missing').length, unconfirmed = machines.filter(m => m.state.startsWith('Ran; no rejects')).length, ex = [], conflict = 'Conflicting production and rejection counts';
+    for (const m of machines) if (m.state === 'Production count missing') {   // R128 D15: a count that was entered but waits is not a missing one
+      const c = all.filter(s => s.kind === 'Production' && !s.amendsSubmissionId && current(s).machineId === m.machineId); m.countWaits = c.some(s => ['Submitted', 'Verified'].includes(s.status)) ? 'awaiting' : c.some(s => s.status === 'Returned') ? 'returned' : null;
+    }
+    const counted = machines.filter(m => m.countWaits === 'awaiting').length, missing = machines.filter(m => m.state === 'Production count missing').length - counted, unconfirmed = machines.filter(m => m.state.startsWith('Ran; no rejects')).length, ex = [], conflict = 'Conflicting production and rejection counts';
     if (machines.some(m => m.state === conflict)) ex.push(conflict);
     if (toVerify) ex.push(`${toVerify} pending for verification`); if (verified) ex.push(`${verified} verified and awaiting approval`);
     if (adjustments) ex.push(adjustments === 1 ? "1 adjustment awaiting the HOD's approval" : `${adjustments} adjustments awaiting the HOD's approval`); if (returned) ex.push(`${returned} returned for correction`);
-    if (missing) ex.push(`${missing} machine${missing > 1 ? 's' : ''} without a production count`); if (unconfirmed) ex.push(`${unconfirmed} machine${unconfirmed > 1 ? 's' : ''} ran with no rejects punched and none confirmed`);
+    if (missing) ex.push(`${missing} machine${missing > 1 ? 's' : ''} without a production count`); if (counted) ex.push(`${counted} machine${counted > 1 ? 's' : ''} with a production count awaiting approval`); if (unconfirmed) ex.push(`${unconfirmed} machine${unconfirmed > 1 ? 's' : ''} ran with no rejects punched and none confirmed`);
     const here = stints.filter(a => a.shopId === shopId && a.productionDate === date && a.shiftCode === shift), handovers = [...groupBy(here.filter(a => a.stationCode && !a.handoverAt), a => a.userId + '|' + a.stationCode).values()].map(g => {
       const last = g.at(-1); ex.push(`Handover not confirmed: ${nameOf(last.userId)} at ${last.stationCode}`);
       return { attendanceId: last.id, userId: last.userId, name: nameOf(last.userId), stationCode: last.stationCode, startedAt: g[0].startedAt, endedAt: last.endedAt };
     });
     const close = closeOf(shopId, date, shift), at = all.flatMap(s => s.versions.map(v => v.submittedAt)).sort().at(-1) ?? null;
     return { shopId, productionDate: date, shiftCode: shift, status: close?.status ?? 'Open', pending, returned, missingCounts: missing, unconfirmedZero: unconfirmed, unsynced: 0, lastSync: at, machines, exceptions: ex, supervisors: users.filter(u => isIncharge(u) && inShop(u, shopId)).map(u => u.id),
-      attendance: here.map(stintView), handovers, note: close?.note ?? null, close: null, awaitingApproval: verified, adjustmentsAwaitingApproval: adjustments, awaitingVerification: toVerify, awaitingAnotherHod: 0 };
+      attendance: here.map(stintView), handovers, note: close?.note ?? null, close: null, awaitingApproval: verified, adjustmentsAwaitingApproval: adjustments, awaitingVerification: toVerify, awaitingAnotherHod: 0, countsAwaitingApproval: counted };
   }
   const place = b => [b.shopId, b.productionDate, b.shiftCode], notReviewer = u => no(FORBIDDEN, 'not_reviewer', 'You do not review this shop and shift.');
   function setClose(b, next) { const c = closeOf(...place(b)); if (c) Object.assign(c, next, { version: c.version + 1 }); else closes.push({ shopId: b.shopId, productionDate: b.productionDate, shiftCode: b.shiftCode, closedBy: null, closedAt: null, reopenedBy: null, reopenedAt: null, reopenReason: null, note: null, version: 1, ...next }); return closeOf(...place(b)); }
