@@ -21,6 +21,8 @@ public static class ProductionRules
 
     public static string UtcStamp(DateTime instant) => instant.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
+    public static string MissingCounts(int count) => count == 1 ? "1 missing count" : $"{count} missing counts";
+
     // Pending the plant's definition, pass only cases inside both possible limits.
     public static bool HoldWindow(DateTime created, DateTime booked, DateOnly start, DateOnly day) =>
         booked >= created && booked - created <= TimeSpan.FromDays(1) && day.DayNumber - start.DayNumber is 0 or 1;

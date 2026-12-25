@@ -22,11 +22,11 @@ Check: `dotnet --list-runtimes` shows `Microsoft.AspNetCore.App 10.0.x`, and *Mo
 
 ## 2. The release folder
 
-1. Compare the SHA-256 of the archive with the digest you received separately: `Get-FileHash .\QualityRejection_R128.zip`.
-2. Extract it into a new, empty folder, `D:\QualityRegister\releases\R128`. Never extract over an older release.
+1. Compare the SHA-256 of the archive with the digest you received separately: `Get-FileHash .\QualityRejection_R129.zip`.
+2. Extract it into a new, empty folder, `D:\QualityRegister\releases\R129`. Never extract over an older release.
 3. Check every file against the list inside it. The commands print nothing when all agree and nothing else is in the folder. The second one names a file that is not on the list; do not install a folder with one:
 
-        cd D:\QualityRegister\releases\R128
+        cd D:\QualityRegister\releases\R129
         Get-Content SHA256SUMS.txt | ForEach-Object { $h, $f = $_ -split '  ', 2; if ((Get-FileHash $f).Hash -ne $h) { "DIFFERENT $f" } }
         $listed = Get-Content SHA256SUMS.txt | ForEach-Object { ($_ -split '  ', 2)[1] }
         Get-ChildItem -Recurse -File | ForEach-Object { './' + $_.FullName.Substring($PWD.Path.Length + 1).Replace('\', '/') } | Where-Object { $_ -ne './SHA256SUMS.txt' -and $_ -notin $listed } | ForEach-Object { "EXTRA $_" }
@@ -57,7 +57,7 @@ The application's login is one of these. Give it only what script 15 grants, in 
     | Start Mode | AlwaysRunning | the first person of the shift does not wait |
     | Idle Time-out | 0 | the application is not stopped at night |
 
-3. *Sites*, *Add Website*. Name `QualityRegister`, the pool above, physical path `D:\QualityRegister\releases\R128\api`, binding **https**, port 443, your host name and certificate. Remove a plain `http` binding, or keep it only to redirect.
+3. *Sites*, *Add Website*. Name `QualityRegister`, the pool above, physical path `D:\QualityRegister\releases\R129\api`, binding **https**, port 443, your host name and certificate. Remove a plain `http` binding, or keep it only to redirect.
 4. The `web.config` in the package starts the application inside IIS (`hostingModel="inprocess"`). Do not edit it: an upgrade replaces it.
 5. IIS refuses request bodies above 30,000,000 bytes by itself. Comparing a very large DPR workbook may need the application's own limit of 42,000,000:
 
@@ -128,9 +128,9 @@ If the keys are lost, nothing that was booked is lost. An allocation preview tha
 | 404.13 on a large workbook | the IIS request limit (section 4) |
 | 503 from `/api/health/ready` | read the answer: it names the database or the script |
 
-## 9. Upgrade: R127 to R128, or R126 to R128
+## 9. Upgrade: R128 to R129, or R127 to R129
 
-R128 changes no table and no script. The shipped `appsettings.json` no longer logs every database command. The databases of R126 and R127 are used as they are. Read the section "R128 upgrade" in `INSTALL.md` for what changes in the figures and what has to be published again.
+R129 changes no table and no script. The databases of R127 and R128 are used as they are. From R127: the shipped `appsettings.json` no longer logs every database command. Read the section "R129 upgrade" in `INSTALL.md` for what changes in the figures and what has to be published again.
 
 1. Announce the stop. On each tablet, wait until no entry is waiting to be sent, or note which tablet still holds entries. They stay on the tablet.
 2. Back up the three databases (runbook, section 5). Note the present physical path of the site: it is the way back.
@@ -138,7 +138,7 @@ R128 changes no table and no script. The shipped `appsettings.json` no longer lo
 4. Stop the application pool and wait until its worker process has ended.
 5. Point the site at the new folder:
 
-        & $env:windir\system32\inetsrv\appcmd.exe set vdir "QualityRegister/" /physicalPath:"D:\QualityRegister\releases\R128\api"
+        & $env:windir\system32\inetsrv\appcmd.exe set vdir "QualityRegister/" /physicalPath:"D:\QualityRegister\releases\R129\api"
 
 6. Start the pool. Do the checks of section 8. The settings of section 5 are kept.
 7. Open the register on each tablet once while it is connected. The page takes over the new version by itself. Never clear the browser's data: entries waiting to be sent are kept there.
@@ -153,11 +153,11 @@ If you must replace files inside one folder instead: put a file named `app_offli
 3. Start the pool and do the checks of section 8 again.
 4. Open the register on each tablet once while it is connected and check that the version is the old one.
 
-The databases stay as they are: **do not restore a backup to go back one release.** Entries made with R128 stay valid and are read by R127 and R126. Restoring would lose them. The shared entry databases are never restored whole (runbook, section 4a).
+The databases stay as they are: **do not restore a backup to go back one release.** Entries made with R129 stay valid and are read by R128 and R127. Restoring would lose them. The shared entry databases are never restored whole (runbook, section 4a).
 
-R126 does not know the stage-wise basis of the DPR. After going back to R126, publish again each register month that R127 or R128 published.
+R126 does not know the stage-wise basis of the DPR. After going back to R126, publish again each register month that R127, R128 or R129 published.
 
-If the server was switched off or stopped in the middle of an upgrade: nothing is half changed in the databases, because R128 runs no script. Look at the site's physical path, choose one of the two folders, check it against its `SHA256SUMS.txt` and go on from step 4 of the upgrade or step 1 of the rollback.
+If the server was switched off or stopped in the middle of an upgrade: nothing is half changed in the databases, because R129 runs no script. Look at the site's physical path, choose one of the two folders, check it against its `SHA256SUMS.txt` and go on from step 4 of the upgrade or step 1 of the rollback.
 
 ## 11. What the rehearsal on Windows must show
 

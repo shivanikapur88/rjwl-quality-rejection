@@ -127,7 +127,7 @@ const T = {
       await button('Handover & close'); await page.waitForTimeout(400); await shot('handover');
       assert.equal(await app.locator('nav.tabs button').count(), 6, 'a tab without a practice answer is offered');
       if (process.env.PRACTICE_AXE) for (const id of [9, 8, 7]) { if (id !== 9) await as(id); const found = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map(v => v.id + ' ' + v.nodes[0].target)); assert.deepEqual(found, []); }
-      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R128/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
+      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R129/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
 
       // Reset, and a plain reload, start again as the maker with nothing kept
       await page.click('#restartDemo'); await page.waitForFunction(() => document.querySelector('#roles [data-role="7"]')?.getAttribute('aria-pressed') === 'true'); await page.waitForTimeout(500);

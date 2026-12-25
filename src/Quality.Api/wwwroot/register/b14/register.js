@@ -118,6 +118,10 @@
   }
   /** R61 (Astra R60 L1): every .scroll wrapper of a section is a region named by the section's heading. el() calls it when a section
    *  is built; a screen that adds a wrapper to a section built earlier (a redrawn table) calls it again once the wrapper is in. */
+  /** R129: on a phone a row of a wide review table stands as a card, each figure under its heading (register.css): nothing lies under Open. */
+  const labelCells = (row, heads) => [...row.cells].forEach((c, i) => { if (heads[i]) c.dataset.label = tr(heads[i]); });
+  /** "Open" is also the state of a shift, which Hindi names with another word than the button. */
+  const openWord = () => I18N.get() === 'hi' ? 'खोलें' : 'Open';
   function labelScrolls(sec) {
     const h = sec.querySelector(':scope > h2, :scope > h3');
     if (h) for (const w of sec.querySelectorAll('.scroll:not([aria-labelledby])')) {
@@ -910,12 +914,16 @@
   /** Saves an entry on the tablet (state "Saved on this tablet") and tries to send it at once. The id is the form's own
    *  (B3, Astra H3): pressing Save twice, or saving again after a storage error, keeps ONE entry. Throws when the tablet cannot
    *  store it (Astra H6): the caller keeps the values on screen and nothing is recorded. */
+  /** R129: how far the tablet's clock stands from the server's at this moment, by the time that has passed since the shift was read. That does not
+   *  need the network; it is kept with a new rejection, so that a clock which is put right before the sending can still be explained. */
+  const clockAtSave = () => { const s = clockSamples.get(S.ctx); if (!s || visitPreview()) return 0; const d = Math.round(Date.now() - s.ms - (performance.now() - s.tick)); return clockWrong(d) ? d : 0; };
   async function saveEntry(entry, replaces) {
     // B10 (Astra M2): rev is this record's own revision token (a new one on every save); savedAt is only shown
     const item = { id: entry.id, draftId: entry.draftId, draftRevision:entry.draftRevision, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, shopId: replaces?.shopId ?? stationOf(entry.stationCode)?.shopId ?? null,
       productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), offlineAtSave: !navigator.onLine || !!replaces, rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
+    const clockSeen = !replaces && entry.payload.detectionSource === 'tablet' ? clockAtSave() : 0; if (clockSeen) item.clockAtSave = clockSeen;
     const write = pastMark => replaces ? Outbox.replace(replaces.id, item, Outbox.revOf(replaces), pastMark) : Outbox.save(item, pastMark).then(() => true);
     const refused = (text, flag) => { const e = new Error(text); e.closing = true; e[flag] = true; return e; };
     // R54 (Astra H1): a NEW entry belongs to the stint its form was opened for. When that stint is no longer the one open here (it was
@@ -1148,6 +1156,14 @@
     && !!it.payload.deviceCapturedAt && Number.isFinite(r.date);
   const clockEarly = (it, r) => clockRefused(it, r) ? Math.floor(Date.parse(it.payload.deviceCapturedAt) / 60000) * 60000 - r.date : 0;   // how far its time is still to come
   const clockOff = (it, r) => { if (!clockRefused(it, r)) return 0; const d = Date.now() - r.date; return d > CLOCK_LIMIT || d < -CLOCK_BEHIND ? d : 0; };
+  /** R129: a clock that was wrong at Save and has been put right before the sending shows no difference at the answer. Then the one seen at Save
+   *  counts: a clock behind as it is (elapsed time never runs fast), one ahead only when the entry's time is really still to come. Without one
+   *  the entry says that its time cannot be put right here (`ahead: 0`): it is never a form that can only be refused again. */
+  const clockCause = (it, r) => {
+    const now = clockOff(it, r), early = clockEarly(it, r), kept = it.clockAtSave || 0; if (!clockRefused(it, r)) return null;
+    if (now) return { ahead: now }; if (kept < -CLOCK_BEHIND) return { ahead: kept };
+    return early > CLOCK_LIMIT ? { ahead: kept >= early ? kept : 0 } : null;
+  };
   async function flushLocked() {
     if (flushing || !S.session) return false;
     const sess = S.session, own = owner(), mine = () => S.session === sess;
@@ -1280,7 +1296,7 @@
             if (mine()) scheduleRetry(); continue;
           }
           await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
-            lastError: found === 'mismatch' ? NOT_SAVED_REUSED : problem(r), ...(found !== 'mismatch' && clockOff(it, r) ? { clock: { ahead: clockOff(it, r) } } : {}),
+            lastError: found === 'mismatch' ? NOT_SAVED_REUSED : problem(r), ...(found !== 'mismatch' && clockCause(it, r) ? { clock: clockCause(it, r) } : {}),
             code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code, refusedApp: APP_N }));
           if (mine()) toast('An entry was not accepted. Open it to correct it.');
         }
@@ -2842,7 +2858,7 @@
   function renderShift() {
     // R53 (Astra M1, H2): a stint closed meanwhile (a Close answered while a form was open) is never drawn as open
     if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) { renderStart(); return; }
-    S.view = 'shift';
+    S.view = 'shift'; const focused = /^new-/.test(document.activeElement?.id) ? document.activeElement.id : null;   // R129: an answer that redraws the screen leaves the focus where it was
     const k = shiftKey(); const station = stationOf(k.station); const os = S.ctx.openShift;
     const items = myItems();
     const mine = items.filter(i => !i.other);
@@ -2866,7 +2882,7 @@
       ? 'Production comes from Casting. Do not enter it again.' : 'Production comes from the Machine Shop. Do not enter it again.'}));
     const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
       station.kinds.length ? null : el('p', { class: 'note', text: 'Nothing is entered at this station now.' }),   // R128 L22: never an empty card
-      el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
+      el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', id: 'new-' + kind, class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
     const left = el('div', {}, actions);
     // A later version must not leave an obsolete defect in the banner or Repeat.
     if (S.savedInfo && items.some(i => lastSavedId(i.id) &&
@@ -2923,6 +2939,7 @@
       progressPanel(k, counted, unknown || capped || unread || waiting, station.kinds.includes('Production') ? boardMachines : []), el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
+    if (focused && document.activeElement === document.body) document.getElementById(focused)?.focus({ preventScroll: true });
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
@@ -3062,6 +3079,7 @@
           li.append(el('p', { class: 'note warn', text: 'Each welding operation is now its own booking. Correct this entry to one weld and send it, then punch each other weld as a new booking.' }));
           if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
         } else if (item.o.code === 'already_corrected') li.append(el('p', { class: 'note warn', text: 'This entry was already corrected under another number. Check your entries; discard this copy.' }));
+        else if (item.o.clock?.ahead === 0) { /* R129: its time cannot be put right here: the note above says what to do */ }
         else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
         row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
       } else {
@@ -3602,8 +3620,9 @@
   }
   const clockWrong = d => d > CLOCK_LIMIT || d < -CLOCK_BEHIND;
   const clockMin = d => fmtN(Math.round(Math.abs(d) / 60000));
-  const clockSaid = o => T(o.clock.ahead > 0 ? 'Not accepted: the tablet clock was about {0} minutes ahead of the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".'
-    : 'Not accepted: the tablet clock was about {0} minutes behind the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".', clockMin(o.clock.ahead), localSaid(o.payload.detectedLocal));
+  const clockSaid = o => o.clock.ahead === 0 ? T('Not accepted: the tablet clock was ahead when this wheel was booked, so its detection time ({0}) is later than now. How far it was ahead is not known, so the time cannot be put right here. Note the values, press Discard and book the wheel again. If its shift is over, show it to the Quality Manager first.', localSaid(o.payload.detectedLocal))
+    : T(o.clock.ahead > 0 ? 'Not accepted: the tablet clock was about {0} minutes ahead of the server, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".'
+    : 'Not accepted: the tablet clock was about {0} minutes behind the server, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".', clockMin(o.clock.ahead), localSaid(o.payload.detectedLocal));
   const localSaid = t => typeof t === 'string' && t.length >= 16 ? fmtDate(t.slice(0, 10)) + ' ' + t.slice(11, 16) : '–';
   /** A new rejection is not saved with a clock the server would refuse: the difference seen when the shift was read is measured again
    *  first (a tablet that slept can look wrong and be right). Without an answer the tablet's time is kept, as offline. */
@@ -3628,7 +3647,7 @@
       return null;
     }
     const ok = await ask({ title: 'Was the wheel found at this time?', okText: 'Yes, use this time', body: [
-      el('p', { text: T('The tablet clock was about {0} minutes wrong when this entry was sent.', clockMin(o.clock.ahead)) }),
+      el('p', { text: T('The tablet clock was about {0} minutes wrong for this entry.', clockMin(o.clock.ahead)) }),
       el('p', { text: T('Time kept by the tablet: {0}', localSaid(was)) }), el('p', {}, el('strong', { text: T('Time by the server\'s clock: {0}', localSaid(local)) })),
       el('p', { class: 'hint', text: 'If this is not when the wheel was found, press Cancel and show the entry to the Quality Manager. Both times are written in the remarks.' })] });
     if (!ok || !same()) return null;
@@ -4402,6 +4421,7 @@
           if (!live()) return;
           if (next && S.ctx.openShift && stationOf(station.code)) { renderForm({ kind, station: stationOf(station.code), saved: describe(kind,payload).title, savedDetail: savedDetails(kind,payload,true) }); return; }
           renderShift();
+          if (document.activeElement === document.body) document.getElementById('new-' + kind)?.focus({ preventScroll: true });   // R129: the next booking is one key away
           return;
         }
       } catch (e) {
@@ -5477,15 +5497,17 @@
       if (rPages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { rPages.pop(); q.rOpen = null; go('review'); } }));
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
+      const named = ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''];
       card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary openers' },
-        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => c ? el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })
+        el('thead', {}, el('tr', {}, named.map((c, i) => c ? el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })
           : el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' }))))),
         el('tbody', {}, groups.map(g => {
           const open = q.rOpen === g.key;
           const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || '–' }), el('td', { text: g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { class:'defectName', text: defectLabel(g) }),
             el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
-            el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
+            el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : openWord(), onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
+          labelCells(rows[0], named);
           if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, markTwice(g.entries).map(e => reviewEntryCard(g, e))))));
           return rows;
         }).flat()))));
@@ -5682,7 +5704,8 @@
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: rowDefect(g) }), cols.map(([k]) => el('td', { class: 'num', text: fmtN(g[k]) })),
             el('td', {}, el('button', { type: 'button', class: 'btn', id: 'open-' + g.key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'rowDrill' : null, 'aria-label': T(open ? 'Close the bookings of {0}, {1}' : 'Open the bookings of {0}, {1}', modelLabel(g.modelId), rowDefect(g)),
               // R76 (Astra R75 M3): a row with bookings already chosen is read again on opening, so its choices are looked up by number
-              text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; q.rFocus = 'open-' + g.key; if (!open && rowSel(g.key).length) go('review'); else draw(); } })))];
+              text: open ? 'Close' : openWord(), onclick: () => { q.rOpen = open ? null : g.key; q.rFocus = 'open-' + g.key; if (!open && rowSel(g.key).length) go('review'); else draw(); } })))];
+          labelCells(out[0], head);
           return out;
         }).flat()))));
       // R74: the open row's bookings sit below the table, not inside its sideways-scrolling box, so every card and checkbox is
@@ -6641,6 +6664,8 @@
     // signer is settled whoever is on the screen
     // R74: what was said is also returned ({ state, text }: recorded, refused, pending), for the selected-review row to show and focus
     let out = null;
+    // R129: the server says "Nothing was decided" itself; its days are shown as on every other screen
+    const undecided = m => /^Nothing was decided: /.test(m) ? tr(m).replace(/\b\d{4}-\d\d-\d\d\b/g, d => fmtDate(d)) : T('Nothing was decided: {0}', m);
     const say = (msg, state) => { out = { state, text: tr(msg) }; if (S.session === sess) toast(msg); };
     let r;
     try { r = await call('/api/register/decisions/group', { method: 'POST', session: sess, body: { groupId: rec.groupId, decision: rec.decision, items: rec.items, note: gpSavedNote(rec) } }); }
@@ -6658,11 +6683,11 @@
       if (refusedGroup(x, rec.groupId)) {
         // the register answered and refused this group number: nothing of it was recorded and it never can be, so it is no longer pending
         const cl = await gpClear(rec, text);
-        if (cl === 'changed' || cl === 'failed') { say(cl === 'changed' ? GP_CHANGED_SEND : T('Nothing was decided: {0}', x.message), 'pending'); redraw(); return out; }
+        if (cl === 'changed' || cl === 'failed') { say(cl === 'changed' ? GP_CHANGED_SEND : undecided(x.message), 'pending'); redraw(); return out; }
         gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
         say(x.code === 'stale_version' || x.code === 'decided_meanwhile' || x.code === 'not_verified'
           ? tr('Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.')
-          : T('Nothing was decided: {0}', x.message), 'refused');
+          : undecided(x.message), 'refused');
       } else say(T('Confirmation pending: {0} The group is kept on this tablet; press Check the pending group.', x.message), 'pending');
       redraw();
       return out;
@@ -8217,7 +8242,8 @@
       if (i.kind !== 'Rejection' && i.kind !== 'Rework') continue;
       if (i.src === 'server' && i.v.submission.status === 'Voided') continue;
       const day = i.src === 'server' ? i.v.submission.productionDate : (i.o.productionDate || shiftKey().date);
-      const st = i.src === 'tablet' ? 'Not yet sent' : { Submitted: twoLevel() ? 'Pending For Verification' : 'Awaiting approval', Verified: 'Verified', Returned: 'Returned', Approved: 'Approved' }[i.v.submission.status] || i.v.submission.status;
+      const st = i.src === 'tablet' ? (i.o.held || ['refused', 'awaiting'].includes(i.o.state) ? stateChip(i).textContent : 'Not yet sent') : {   // R129: the words of the entry's own card
+         Submitted: twoLevel() ? 'Pending For Verification' : 'Awaiting approval', Verified: 'Verified', Returned: 'Returned', Approved: 'Approved' }[i.v.submission.status] || i.v.submission.status;
       // R82 (Sonnet check A): machine setting usage adds 0 to rejection, so it has its own line and is never in "Rejected wheels"
       const kind = i.kind === 'Rejection' && i.payload.category === 'Setting' ? 'Setting' : i.kind;
       const key = `${day}|${kind}|${i.payload.modelId || ''}|${st}`;
@@ -8372,7 +8398,9 @@
       const station = stationOf(s.stationCode);
       if (station) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Revise the amendment', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s }) }));
     }
-    if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
+    // R129: a cancellation that was sent back had no way on from this list, and no word about it
+    if (tab === 'returned' && s.isReversal) li.append(el('p', { class: 'note', text: 'This request was sent back and the booking was not cancelled by it. There is nothing to correct here. If the booking should still be cancelled, open it under Posted and request it again.' }));
+    else if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
     // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking; the HOD corrects it with a reason and
     // another HOD signs it (the server refuses this while the month is still open)
     const hodDue = hodCorrectionDue(view0);
@@ -8415,7 +8443,7 @@
       if (choices.has(key)) { choices.set(key, null); continue; }
       const eligible = key !== s.submissionId.toLowerCase() && other.kind === s.kind && other.shopId === s.shopId
         && other.productionDate === s.productionDate && other.shiftCode === s.shiftCode
-        && ['Submitted', 'Verified', 'Approved', 'Returned'].includes(other.status) && canCompare(other);
+        && ['Submitted', 'Verified', 'Approved', 'Returned'].includes(other.status) && (s.amendsSubmissionId || !other.amendsSubmissionId) && canCompare(other);   // R129: a request for a change keeps no wheel in the figures
       choices.set(key, eligible ? other : null);
     }
     return [...choices.values()].filter(Boolean);
@@ -8535,7 +8563,7 @@
     const quiet = !h.attendance.length && !h.lastSync && !h.pending && !h.returned;
     if (h.status !== 'Closed' && h.status !== 'Not worked' && quiet) row.append(el('button', { type: 'button', class: 'btn', text: 'Record as not worked', onclick: oneTap(async () => {
       const id = nid('nw');
-      const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
+      const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('p', { class: 'note', text: 'Its makers cannot start this shift or book in it after that, until the plant QM reopens it.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
         validate: x => (x.note || '').trim() ? null : 'Say why the shift was not worked.' });
       if (!v) return;
       try { await call('/api/register/shifts/not-worked', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, note: v.note.trim() } }); toast('Recorded as not worked.'); } catch (e) { toast(e.message); }
@@ -8586,13 +8614,16 @@
   // R128 (D2): the plant's 5% target is held against the plant's figure only. A reader of some shops sees their part, named as such.
   function rateKpis(rates, leftOut = true, scope = {}) {
     const part = scope.wholePlant === false, shops = (scope.shops || []).join(', ');
+    // R129: these two are taken over the casting production, which a reader without a casting shop never gets: no count is missing
+    const noCasting = r => scope.castingInScope === false && (r.name === 'Overall' || r.name === 'CR'), noMachining = r => scope.machiningInScope === false && r.name === 'MR';
+    const notTheirs = r => r.production === null && r.name !== 'Overall' && !r.rejects && (noCasting(r) || noMachining(r));   // nor are there "0 rejects": they are not shown to them
     // R82 (Sonnet check L7): the left-out list is said once under the tiles, not on every tile
     const out = leftOut ? [...new Set(rates.flatMap(r => r.exclusions || []))] : [];
     const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
       return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : part && r.name === 'Overall' ? 'Overall, your shops only' : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
-        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? 'Count missing' : 'No production' }),
-        el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
+        r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? (noCasting(r) ? 'Casting is not in your shops' : noMachining(r) ? 'Machining is not in your shops' : 'Count missing') : 'No production' }),
+        notTheirs(r) ? null : el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
         r.name === 'Overall' && part ? el('div', { class: 'w', text: T('Rejects booked in {0}. This is not the plant figure, so the 5% target does not apply.', shops) })
           : r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
@@ -8672,7 +8703,7 @@
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Die' }), el('th', { class: 'num', text: 'Wheels cast' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { class: 'num', text: 'Rate' }), el('th', { text: 'Exposure' }))),
         el('tbody', {}, r.dies.map(d => el('tr', {}, el('th', { scope: 'row', text: d.die }), el('td', { class: 'num', text: fmtN(d.wheelsCast) }), el('td', { class: 'num', text: fmtN(d.castingOriginRejects) }), el('td', { class: 'num', text: fmtPct(d.rate) }),
-          el('td', {}, el('span', { class: 'chip ' + (d.wheelsCast == null ? 'missing' : d.provisional ? 'saved' : 'ok'), text: d.wheelsCast == null ? 'Count missing' : !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
+          el('td', {}, el('span', { class: 'chip ' + (d.wheelsCast == null ? 'missing' : d.provisional ? 'saved' : 'ok'), text: d.wheelsCast == null ? (r.castingInScope === false ? 'Casting is not in your shops' : 'Count missing') : !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
   // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
@@ -8735,7 +8766,8 @@
     // B7 (Astra M4): final dates with no figure on either side and no failed check: "no figures to compare", neither agree nor not
     const none = !sm.allAgree && !controls.length && !(n.agree + n.differs + n.registerOnly + n.sheetOnly);
     const oc = (agree, empty, differ) => sm.allAgree ? agree : none ? empty : differ;
-    const openPoints = sm.allAgree && !sm.legacy && !sm.clean;   // R128: the figures agree, the workbook is not clear: said in the same line
+    const openPoints = sm.allAgree && !sm.legacy && !!sm.outcome && !sm.clean;   // R129: a run stored before R128 says nothing about its workbook
+      // R128: the figures agree, the workbook is not clear: said in the same line
     const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: selected
           ? T(covered === 1 ? oc('1 selected date reconciled ({1}): the register and the sheets agree.', '1 selected date reconciled ({1}): no figures to compare.', '1 selected date reconciled ({1}): they do not agree.')
@@ -8835,8 +8867,9 @@
         }
         const lists = new Map(all.tables.flatMap(t => (t.breakdown || []).map(b => [t.name + '\n' + b.name, b.rows])));
         for (const t of report.tables) for (const b of t.breakdown || []) if (b.omittedRows) { b.rows = lists.get(t.name + '\n' + b.name); delete b.omittedRows; }
+        say.textContent = '';   // R129: what it asked for is done
         return true;
-      } catch (e) { reading = null; if (!e.stale) say.textContent = e.message; return false; }
+      } catch (e) { reading = null; if (!e.stale) { say.textContent = e.message; toast(e.message); } return false; }
     })();
     const ist = utc => {
       const parsed = timeOf(String(utc).replace(' ', 'T'));
@@ -8882,10 +8915,10 @@
       panel.append(el('h3', { text: 'Machine Shop' }));
     }
     if (total) panel.append(el('div', { class: 'mgStats' }, report.tables[0].columns.slice(1).map((c,i) =>
-      el('div', {}, el('span', { text: c }), el('strong', {}, raw(formatted(c,total[i+1])))))));
+      el('div', {}, el('span', { text: c }), el('strong', {}, raw(c === 'Coverage' ? tr(formatted(c,total[i+1])) : formatted(c,total[i+1])))))));
     else panel.append(el('p', { class: 'note', text: 'No approved production or MR figures in this selection.' }));
     panel.append(el('p', { text: report.confirmedRules === true ? 'New machining counts include setting. Setting is deducted once.' : 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
-      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print, printShort || null);
+      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print, ...(printShort ? [printShort] : []));
     // These controls navigate an approved snapshot. Do not recompute rates from a filtered subset.
     const views = [
       ['Plant Head', 'Executive summary', 'Stage-wise calculation', 'Plant Head review', 'Period trends', 'Month-end adjustments', 'DPR reconciliation'],
@@ -8902,7 +8935,7 @@
         const bar=el('meter',{min:0,max:scale,value:row[3],'aria-label':row[0]});
         plot.append(el('div',{},raw(row[0].slice(-2)),bar,el('strong',{},raw(row[3]))));
       }
-      panel.append(el('h3',{text:'Daily MR quantities'}),plot);
+      panel.append(el('h3',{class:'mgTrendHead',text:'Daily MR quantities'}),plot);
     }
     const sections = new Map();
     const controls = el('div', {class:'mgNav'});
@@ -9021,7 +9054,7 @@
         // R127: thousands of booking rows are drawn only when asked for, and always for the complete print
         if (extra && size > 300 && t.name !== 'MR detail') {
           const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(size)) }), place = el('div', { 'data-list': fmtN(size) }, open);
-          open.onclick = () => { if (t.omittedRows) { open.disabled = true; complete().then(ok => ok ? place.replaceWith(tableOf(t, extra)) : open.disabled = false); } else place.replaceWith(tableOf(t, extra)); };
+          open.onclick = () => { if (t.omittedRows) { open.disabled = true; complete().then(ok => ok ? place.replaceWith(tableOf(t, extra)) : open.disabled = false); } else { say.textContent = ''; place.replaceWith(tableOf(t, extra)); } };
           detail.append(place); later.push(open);
         } else if (!size) { detail.append(el('p', { text: 'No matching entries.' })); }
         else detail.append(tableOf(t, extra));
@@ -9038,7 +9071,7 @@
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal','Idle machine'].includes(value) || ['Balance','Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
+            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal','Idle machine','Unassigned'].includes(value) || ['Balance','Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
               label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
             if (cell.classList.contains('mgId')) cell.replaceChildren(...value.split(' ').flatMap((part, n) => [n ? ' ' : '', el('span', {}, raw(part))]));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';

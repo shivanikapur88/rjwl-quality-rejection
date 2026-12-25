@@ -1,4 +1,4 @@
-# R128 release candidate | Installation and recovery
+# R129 release candidate | Installation and recovery
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -12,7 +12,7 @@
 
 Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. The package holds only the scripts meant for a plant database. The runbook also names a development-only script for placeholder machines, which is never run at the plant and is not supplied.
 
-R125, R126, R127 and R128 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
+R125 to R129 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–29 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 29 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
@@ -34,7 +34,7 @@ For application rollback before new writes, restore the preserved compatible API
 
 ## R116 allocation storage
 
-Read docs/register/R128_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
+Read docs/register/R129_REVIEW.md and docs/register/R128_REVIEW.md. Leave EnableAllocationPublishing off and AllocationJournal unset in the release. A journal requires a persistent, private directory outside all code, static file and sync roots. Use a single writer on local storage. Never use a symlink or a network share. Stop the API before backing up or restoring. Back up the original baseline, JSON head and its entire .days directory together. Never delete or edit individual revisions.
 
 Before the first start with a journal, sign in on each tablet that holds unsent entries and wait until all of them are sent. The journal has no assignments for a time before its first revision, so a casting entry written earlier is refused when it arrives later.
 
@@ -91,23 +91,25 @@ A login that may not read a definition does not see that the procedure exists, s
 
 An R123 or older API runs on the R124 database. It does not check the listing or the index. The additional right does not affect it.
 
-## R128 upgrade
+## R129 upgrade
 
-The same steps apply from R127 and from R126. No script changes and no table is touched. One shipped setting changes: `appsettings.json` no longer logs every database command. Settings of your own site stay as they are.
+The same steps apply from R128, R127 and R126. No script changes and no table is touched. From R127 or R126 one shipped setting changes: `appsettings.json` no longer logs every database command. Settings of your own site stay as they are.
 
-1. Wait until the tablets have sent their entries, or note which tablet still holds some. They stay on the tablet and are sent to R128.
+1. Wait until the tablets have sent their entries, or note which tablet still holds some. They stay on the tablet and are sent to R129.
 2. Back up the three databases. Record the present release and keep its folder.
 3. Stop the API. Install the release in a new folder. Do not copy over the old one.
 4. Start the API with the settings it already has. Check `/api/health/ready`, sign-in, the dashboard and the tablet version.
 5. Open the register on every tablet once while it is connected.
 
-**From R127:** the figures of approved entries do not change by the upgrade. Read R128_REVIEW.md for the workbooks that R127 accepted and R128 refuses.
+**From R128:** the figures of approved entries do not change by the upgrade. Changes and cancellations that still wait are judged by the new rules in R129_REVIEW.md when they are approved: an older one may be refused and has to be returned.
+
+**From R127:** as from R128. The figures of approved entries do not change by the upgrade. Read R128_REVIEW.md for the workbooks that R127 accepted and R128 refuses.
 
 **From R126:** do the above. Read "R127 upgrade from R126" below as well: the stage-wise basis of the DPR came with R127, and a register month that the analysis already shows keeps the earlier basis until it is published again.
 
-**Interrupted.** R128 runs no script, so a stop in the middle leaves the databases as they were. Compare the release folder with SHA256SUMS.txt. If a file is missing or differs, empty the folder and install again. If the API stopped while somebody was saving, the entry is either stored completely or not at all, and the tablet sends it again under its own number.
+**Interrupted.** R129 runs no script, so a stop in the middle leaves the databases as they were. Compare the release folder with SHA256SUMS.txt. If a file is missing or differs, empty the folder and install again. If the API stopped while somebody was saving, the entry is either stored completely or not at all, and the tablet sends it again under its own number.
 
-**Rollback to R127 or R126.** Stop the API, start the older release from its own folder, repeat the checks and open the register on every tablet once. Do not restore a database to go back one release: entries made with R128 are read by R127 and R126. After going back to R126, publish again each month that R127 or R128 published.
+**Rollback to R128, R127 or R126.** Stop the API, start the older release from its own folder, repeat the checks and open the register on every tablet once. Do not restore a database to go back one release: entries made with R129 are read by R128, R127 and R126. After going back to R126, publish again each month that R127, R128 or R129 published.
 
 `tools/register/e2e/install_rehearsal.sh` in the source repository carries out this upgrade, both rollbacks and the interrupted cases on disposable databases.
 

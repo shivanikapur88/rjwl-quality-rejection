@@ -393,4 +393,16 @@ public class RegisterR127Tests
         foreach (var (column, name) in new[] { ("D", "Warm-up shots"), ("E", "Bore B/H"), ("K", "Hub Crack"), ("L", "Spoke Crack"), ("M", "Spk Non-Filling"), ("AE", "Others"), ("AG", "C.I. RING UNCLEAN"), ("BB", "DENT"), ("BN", "Other defects") }) Assert.Equal(name, g.Text(5, At(column)));
         Assert.Equal((1d, 2d, 5d, 8d), (g[6, At("D")], g[6, At("E")], g[6, At("M")], Convert.ToDouble(g[6, At("AF")]))); Assert.Equal((4d, 4d, 8d, 16d), (g[6, At("BB")], g[6, At("BN")], Convert.ToDouble(g[6, At("BO")]), Convert.ToDouble(g[6, At("BP")])));
     }
+
+    [Fact]   // R129: a defect with an export name stood in its own column in the DPR export and under "Other defects" on the cavity sheet
+    public void The_cavity_sheet_places_a_defect_under_its_export_name()
+    {
+        DefectOption O(int id, string stage, string category, string name, string? alias = null) => new(id, stage, category, null, name, id, "", "", false, null, ExportAlias: alias);
+        DefectOption[] list = [O(1, "GDC", "Casting", "Bore B/H"), O(2, "PO", "Casting", "SYN bore hole", "Bore B/H"), O(3, "FI", "CRAM", "SYN pin", "PIN DEEP"), O(4, "PT", "CRAM", "SYN dent", "DENT"), O(5, "FI", "CRAM", "SYN dent", "PIN DEEP")];
+        (PostedFact, string)[] rows = [Cast(100), Named(Loss(Stages.Gdc, RejectCategory.Casting, 5), "Bore B/H"), Named(Loss(Stages.PostOps, RejectCategory.Casting, 2), "SYN bore hole"), Named(Loss(Stages.Final, RejectCategory.CRAM, 3), "SYN pin"),
+            Named(Loss(Stages.Final, RejectCategory.CRAM, 4), "SYN dent")];
+        var g = Xlsx.Read(new MemoryStream(ReportOf(Models, rows, list).Workbook())).Sheet(DieWiseReport.SheetName); double At(string column) => Convert.ToDouble(g[6, Xlsx.ColIndex(column)] ?? 0d);
+        Assert.Equal(("Bore B/H", "PIN DEEP", "Other defects"), (g.Text(5, Xlsx.ColIndex("E")), g.Text(5, Xlsx.ColIndex("AP")), g.Text(5, Xlsx.ColIndex("BN"))));
+        Assert.Equal((7d, 7d, 3d, 4d, 7d, 14d), (At("E"), At("AF"), At("AP"), At("BN"), At("BO"), At("BP")));   // two export names for one name: it is counted with the others
+    }
 }

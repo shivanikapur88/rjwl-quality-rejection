@@ -335,9 +335,10 @@ public sealed class RegisterSheetsService
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
             var pending=report.Tables.Single(t=>t.Name=="Open review")
                 .Detail("All stages by station","Station","Submitted","Verified","Returned","Adjustments pending");
+            var settled = RegisterService.Settled(slice);
             foreach (var group in slice.GroupBy(x=>x.StationCode).OrderBy(g=>g.Key))
             {
-                var openItems=group.Where(s=>s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).ToList();
+                var openItems=group.Where(s=>s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned && !settled.Contains(s.SubmissionId)).ToList();
                 if(openItems.Count>0) pending.Rows.Add([group.Key,openItems.Count(s=>s.Status==SubmissionStatus.Submitted),
                     openItems.Count(s=>s.Status==SubmissionStatus.Verified),openItems.Count(s=>s.Status==SubmissionStatus.Returned),
                     openItems.Count(s=>s.AmendsSubmissionId!=null)]);
@@ -388,9 +389,9 @@ public sealed class RegisterSheetsService
         // what is still waiting in the range: each kind named with its count (the sheets are not complete until it is decided)
         var waiting = new List<string>();
         // (the store's count groups by status and leaves the status filter to the caller)
-        async Task Waiting(string status, bool? amendments, string one, string many)
+        async Task Waiting(string status, bool? amendments, string one, string many, int less = 0)
         {
-            var n = (await _store.CountByShiftAsync(new RegisterQuery(shops, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
+            var n = (await _store.CountByShiftAsync(new RegisterQuery(shops, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count) - less;
             if (n > 0) waiting.Add($"{n} {(n == 1 ? one : many)}");
         }
         if (_options.TwoLevel)
@@ -400,7 +401,10 @@ public sealed class RegisterSheetsService
             await Waiting(SubmissionStatus.Submitted, true, "adjustment awaiting approval", "adjustments awaiting approval");
         }
         else await Waiting(SubmissionStatus.Submitted, null, "booking awaiting approval", "bookings awaiting approval");
-        await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
+        // R129: a request that was sent back and leaves nothing to do is not waiting (RegisterService.Settled)
+        var back = await _store.ListAsync(new RegisterQuery(shops, from, to, null, SubmissionStatus.Returned, null, 0, Amendments: true));
+        var settled = back.Count == 0 ? 0 : RegisterService.Settled(await _store.ListAsync(new RegisterQuery(shops, from, to, null, null, null, 0, Amendments: true))).Count;
+        await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers", settled);
         if (_options.Maker != null)
             catalogue = catalogue.Concat(Stages.Detection.SelectMany(stage => _options.Maker.Options(_options, stage))).ToList();
         var views = RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic);

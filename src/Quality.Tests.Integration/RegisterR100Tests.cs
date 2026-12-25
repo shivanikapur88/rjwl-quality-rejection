@@ -88,6 +88,9 @@ public sealed partial class RegisterTests
         async Task<System.Text.Json.JsonElement> Rate(DateOnly to) =>
             Rates((await Get(f.Mgmt,$"/api/register/reports/period?from={d:yyyy-MM-dd}&to={to:yyyy-MM-dd}")).Body)["MR"];
         var daily=await Rate(d);
+        // other tests add machines to this shop, so the number is the register's own: the handover counts the same machines another way
+        var gaps=(await Get(f.Mgmt,$"/api/register/shifts/handover?shopId={f.Cnc}&productionDate={d:yyyy-MM-dd}&shiftCode=A")).Body.GetProperty("missingCounts").GetInt32(); Assert.True(gaps>1);
+        Assert.Contains((await Get(f.Mgmt,$"/api/register/reports/period?from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}")).Body.GetProperty("excluded").EnumerateArray().Select(x => x.GetString()!), x => x.Contains($" CNC: {gaps} missing counts. "));
         Assert.Equal(1,daily.GetProperty("rejects").GetInt32());
         Assert.False(daily.TryGetProperty("rate",out var pct) && pct.ValueKind==System.Text.Json.JsonValueKind.Number);
         f.Clock.Now=f.Clock.Now.AddDays(1);

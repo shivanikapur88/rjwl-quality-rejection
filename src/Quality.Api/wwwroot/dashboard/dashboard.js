@@ -90,6 +90,7 @@
   let calSeq = 0, viewSeq = 0;
 
   function showCalendar() {
+    if (shifts.length) text(el('prodShifts'), shifts.map(s => s.shiftCode).join('/'));   // R129: the plant's own codes, as in the template
     el('from').max = el('to').max = cal.productionDate;
     text(el('status'), `Today's production date: ${longDay(cal.productionDate)}, current shift ${cal.currentShift} (${cal.timeZone}).`
       + (lastLoadAt ? ` Numbers as of ${new Date(lastLoadAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''));

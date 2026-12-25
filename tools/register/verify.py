@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R124 to R128. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
+"""R124 to R129. One runner for the register's checks. Synthetic data and disposable databases only; never point it at the plant.
 
   verify.py fast                      build, unit tests, tablet bundle, wording and Hindi ids        (development, about 2 minutes)
   verify.py focus NAME [NAME ...]     the unit and SQL tests whose class or method contains a NAME   (while correcting something)
@@ -198,6 +198,17 @@ def build(*projects):
         r = sh(['dotnet', 'build', '-v', 'q', '-nologo', f'src/{p}'])
         if r.returncode: say(clean(r.stdout[-3000:])); sys.exit(f'{p} does not build')
     sh(['dotnet', 'build-server', 'shutdown'])
+
+
+def stale(*folders):
+    """R129: our program files in a build folder that are older than their own source files, or are not there. A result of such a build says nothing about this commit."""
+    found = []
+    for folder in folders:
+        files = sorted(folder.glob('Quality.*.dll')); found += [] if files else [f'{folder.relative_to(ROOT).as_posix()}: nothing built']
+        for dll in files:
+            own = [f.stat().st_mtime for f in (ROOT / 'src' / dll.stem).rglob('*') if f.suffix in ('.cs', '.csproj') and not {'bin', 'obj'} & set(f.relative_to(ROOT / 'src' / dll.stem).parts)]
+            if own and max(own) > dll.stat().st_mtime: found.append(f'{dll.relative_to(ROOT).as_posix()}: older than its source')
+    return found
 
 
 def listed(dll): return [m for m in sh(['dotnet', str(dll), '-list', 'methods']).stdout.split() if m.startswith('Quality.Tests.')]
@@ -438,9 +449,9 @@ def fresh_program():
     with tempfile.TemporaryDirectory() as tmp:
         _, said = publish(Path(tmp), Path(tmp) / 'api'); return (None, said) if said else (shipped(Path(tmp) / 'api'), '')
 
-RELEASE = 'R128'
+RELEASE = 'R129'
 GUIDES = ('BUILD_AND_DEPLOY.md', 'WINDOWS_IIS_GUIDE.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')
@@ -569,6 +580,9 @@ def main():
         if found := needs(a.what, a.names): sys.exit(not_set_up(a, a.what, found))
         if not a.no_build and a.what in ('fast', 'focus', 'calc', 'unit', 'sql', 'perf', 'walk', 'connected', 'kit'):
             build(*(['Quality.Tests.Unit'] if a.what not in ('sql', 'walk', 'connected') else []), *(['Quality.Tests.Integration'] if a.what in ('focus', 'sql', 'perf') else []), *(['Quality.Api'] if a.what in ('walk', 'connected') else []), *(['Quality.Tests.ClockHost'] if a.what == 'walk' else []))
+        if a.no_build and a.what in ('fast', 'focus', 'calc', 'unit', 'sql', 'perf', 'walk', 'connected', 'kit'):
+            used = [ROOT / f'src/{n}/bin/Debug/net10.0' for n in ('Quality.Api', 'Quality.Tests.ClockHost')[:2 if a.what == 'walk' else 1]] if a.what in ('walk', 'connected') else [d.parent for d, on in ((UNIT, a.what not in ('sql', 'perf')), (SQL, a.what in ('focus', 'sql', 'perf'))) if on]
+            if old := stale(*used): sys.exit('\n'.join(old) + '\n--no-build: this build does not belong to the files here. Nothing has run. Run it again without --no-build.')
         ok = {'fast': lambda: unit(a) & browser(a, ('wording', 'hindi ids', 'bundle')), 'unit': lambda: unit(a), 'calc': lambda: unit(a, CALC, 'calc'), 'sql': lambda: sql(a), 'browser': lambda: browser(a),
               'focus': lambda: focus(a), 'walk': lambda: walk(a), 'connected': lambda: connected(a), 'rehearsal': lambda: rehearsal(a), 'kit': lambda: kit(a), 'perf': lambda: perf(a), 'package': lambda: package(a), 'release': lambda: release(a)}[a.what]()
     kept = a.out / f"{a.what}{'-' + a.label if a.label else ''}.json"

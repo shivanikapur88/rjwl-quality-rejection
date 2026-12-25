@@ -187,8 +187,13 @@ public sealed partial class RegisterTests
             Is(HttpStatusCode.OK, null, first, kind + ": cancellation"); Is(HttpStatusCode.Conflict, "approval_reversed_since", second, kind + ": older change");
             Is(HttpStatusCode.Conflict, "approval_reversed_since", await Decide(f.Pqm, older, 1, Decisions.Approve), kind + ": older change later");
             Assert.Equal(0, await InForceAsync(root)); Assert.Equal("Submitted", (await StoredAsync(f, older)).Status);
+            // R129: correcting it does not make it a new change (the correction's own time brought the booking back), neither while it waits nor after it was sent back
+            f.Clock.Now = f.Clock.Now.AddMinutes(1);
+            Is(HttpStatusCode.Conflict, "correction_reversed_since", await Post(f.SupA, $"/api/register/submissions/{older}/versions", new CorrectRequest(1, p(4), "typo")), kind + ": corrected while it waits");
             // it can still be sent back, and a change made now restores the booking on purpose
             Is(HttpStatusCode.OK, null, await Decide(f.Pqm, older, 1, Decisions.Return, "cancelled meanwhile"), kind + ": returned");
+            Is(HttpStatusCode.Conflict, "correction_reversed_since", await Post(f.SupA, $"/api/register/submissions/{older}/versions", new CorrectRequest(1, p(4), "typo")), kind + ": corrected after the return");
+            Assert.Equal(0, await InForceAsync(root));
             f.Clock.Now = f.Clock.Now.AddMinutes(1);
             var back = await Change(f.SupA, station, d, kind, p(3), root); Is(HttpStatusCode.OK, null, await Decide(f.Pqm, back, 1, Decisions.Approve), kind + ": restored on purpose");
             Assert.Equal(1, await InForceAsync(root));

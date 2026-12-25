@@ -81,6 +81,11 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
     /// <summary>The plant's own columns, each in its place, also where the register's list lacks one or has them in another order. A recorded name the
     /// plant has no column for is counted in the last one, which then reads "Other defects"; its own name is in the report's table. A list that
     /// shares no name with the plant's keeps its own order.</summary>
+    /// <remarks>R129: a defect with an export name stands under that name, as in the DPR export. When the same name has two export names in one block,
+    /// it stands under its own.</remarks>
+    internal static IReadOnlyDictionary<string, string> ExportNames(IEnumerable<DefectOption> options, string category) => options.Where(o => o.Category == category)
+        .GroupBy(o => DprReconcile.Norm(o.Name)).Where(g => g.Select(o => o.Heading.Trim()).Distinct(StringComparer.Ordinal).Count() == 1 && DprReconcile.Norm(g.First().Heading) != g.Key)
+        .ToDictionary(g => g.Key, g => g.First().Heading.Trim());
     internal static List<string> Placed(IReadOnlyList<string> plant, IEnumerable<string> catalogue, IEnumerable<string> recorded)
     {
         var used = recorded.ToList(); var own = catalogue.Select(x => x.Trim()).ToList(); var known = plant.Select(DprReconcile.Norm).ToHashSet();
@@ -102,10 +107,13 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
     }
     public const string Other = "Other defects";
 
-    public Xlsx.SheetBuilder Sheet(string title, IReadOnlyList<ModelInfo> models, IEnumerable<string> castingDefects, IEnumerable<string> afterDefects)
+    public Xlsx.SheetBuilder Sheet(string title, IReadOnlyList<ModelInfo> models, IEnumerable<string> castingDefects, IEnumerable<string> afterDefects,
+        (IReadOnlyDictionary<string, string> Casting, IReadOnlyDictionary<string, string> After)? exported = null)
     {
-        var casting = Placed([WarmUp, .. DprProfile.CastingHeads], [WarmUp, .. castingDefects], Lines.SelectMany(x => x.Casting.Keys));
-        var after = Placed(AfterHeads, afterDefects, Lines.SelectMany(x => x.After.Keys));
+        string Named(bool casting, string name) => (casting ? exported?.Casting : exported?.After)?.GetValueOrDefault(DprReconcile.Norm(name)) ?? name;
+        IReadOnlyDictionary<string, long> Heads(bool casting, IReadOnlyDictionary<string, long> block) => block.GroupBy(x => Named(casting, x.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(x => x.Value), StringComparer.Ordinal);
+        var casting = Placed([WarmUp, .. DprProfile.CastingHeads], [WarmUp, .. castingDefects.Select(n => Named(true, n))], Lines.SelectMany(x => Heads(true, x.Casting).Keys));
+        var after = Placed(AfterHeads, afterDefects.Select(n => Named(false, n)), Lines.SelectMany(x => Heads(false, x.After).Keys));
         var widths = Enumerable.Repeat(9, RateAt + 1).ToArray();
         (widths[0], widths[1], widths[2], widths[CastingTotalAt], widths[AfterTotalAt], widths[OverallAt], widths[RateAt]) = (30, 14, 14, 13, 13, 13, 13);
         // a column without a heading stays in its place, narrow and in view: nothing is hidden, and the sums of the plant's layout hold
@@ -127,7 +135,7 @@ public sealed record DieWiseReport(IReadOnlyList<DieWiseReport.Line> Lines)
         var listed = Lines.Where(x => x.Mapped).Select(x => (x.ModelId!.Value, x.DieId!.Value)).ToHashSet();
         var empty = models.Where(m => m.IsActive).SelectMany(m => m.Dies.Where(d => d.IsActive && !listed.Contains((m.Id, d.Id))).Select(d => new Line(m.Id, d.Id, m.ModelName, d.CavityNo, true, null,
             new Dictionary<string, long>(), new Dictionary<string, long>(), 0, "No entries")));
-        var rows = Lines.Concat(empty).OrderBy(x => x.Model, StringComparer.Ordinal).ThenBy(x => x.ModelId).ThenBy(x => int.TryParse(x.Cavity, out var n) ? n : int.MaxValue).ThenBy(x => x.Cavity, StringComparer.Ordinal).ThenBy(x => x.DieId).ToArray();
+        var rows = Lines.Concat(empty).Select(x => x with { Casting = Heads(true, x.Casting), After = Heads(false, x.After) }).OrderBy(x => x.Model, StringComparer.Ordinal).ThenBy(x => x.ModelId).ThenBy(x => int.TryParse(x.Cavity, out var n) ? n : int.MaxValue).ThenBy(x => x.Cavity, StringComparer.Ordinal).ThenBy(x => x.DieId).ToArray();
         void Totals(int r, long castingTotal, long afterTotal, long? made, bool rated)
         {
             var n = (r + 1).ToString(CultureInfo.InvariantCulture);
@@ -169,13 +177,15 @@ public sealed partial record ManagementReport
 {
     public const string DieWise = "Die-wise rejection";
     /// <summary>The same figures in the plant's column layout, for the workbook. The tables carry everything the screen shows.</summary>
-    [JsonIgnore] internal (DieWiseReport Report, IReadOnlyList<ModelInfo> Models, string[] Casting, string[] After)? CavitySheet { get; private set; }
+    [JsonIgnore] internal (DieWiseReport Report, IReadOnlyList<ModelInfo> Models, string[] Casting, string[] After,
+        (IReadOnlyDictionary<string, string> Casting, IReadOnlyDictionary<string, string> After) Aliases)? CavitySheet { get; private set; }
 
     private void AddDieWise(PlantContext x, IReadOnlyList<ModelInfo> models, IReadOnlyList<DefectOption>? catalogue)
     {
         var report = DieWiseReport.Build(x.Facts, x.Stage, models, x.CastingConflict); var q = PlantRates.Of(x.Facts, x.Stage);
         string[] Names(params string[] categories) => (catalogue ?? []).Where(o => categories.Contains(o.Category)).OrderBy(o => o.SortOrder).ThenBy(o => o.Id).Select(o => o.Name).Distinct(StringComparer.Ordinal).ToArray();
-        CavitySheet = (report, models, Names(RejectCategory.Casting), Names(RejectCategory.CRAM));
+        CavitySheet = (report, models, Names(RejectCategory.Casting), Names(RejectCategory.CRAM),
+            (DieWiseReport.ExportNames(catalogue ?? [], RejectCategory.Casting), DieWiseReport.ExportNames(catalogue ?? [], RejectCategory.CRAM)));
         var table = new ManagementTable(DieWise, ["Model", "Cavity", "Casting production", "Total casting rejection", "Of which Post Operations", "Total after-machining rejection",
             "Overall cavity rejection", "Overall cavity rejection %", "Coverage"], []);
         Tables.Add(table);

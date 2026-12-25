@@ -187,12 +187,14 @@ public static class RegisterRates
 /// </summary>
 public static class UncountedRejects
 {
-    public static (IReadOnlyList<PostedFact> Kept, IReadOnlyList<string> Excluded) Exclude(IReadOnlyList<PostedFact> facts, ISet<(int ShopId, int MachineId, DateOnly Date, string Shift)> missing)
+    public static (IReadOnlyList<PostedFact> Kept, IReadOnlyList<string> Excluded) Exclude(IReadOnlyList<PostedFact> facts, ISet<(int ShopId, int MachineId, DateOnly Date, string Shift)> missing,
+        Func<int, int, (string Shop, string? Machine)>? name = null)
     {
         bool Out(PostedFact f) => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId is int m && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting or RejectCategory.MR
             && missing.Contains((f.ShopId, m, f.ProductionDate, f.ShiftCode));
-        var excluded = facts.Where(Out).GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId!.Value)).OrderBy(g => g.Key)
-            .Select(g => $"{g.Key.ProductionDate:d MMM} {g.Key.ShiftCode} machine {g.Key.Item3}: {g.Sum(f => f.Payload.Quantity ?? 0)} rejects without a production count, left out").ToList();
+        var excluded = facts.Where(Out).GroupBy(f => (f.ProductionDate, f.ShiftCode, f.ShopId, f.Payload.MachineId!.Value)).OrderBy(g => g.Key)
+            .Select(g => (Key: g.Key, Name: name?.Invoke(g.Key.ShopId, g.Key.Value) ?? ("shop " + g.Key.ShopId, null), Qty: g.Sum(f => f.Payload.Quantity ?? 0)))
+            .Select(g => $"{g.Key.ProductionDate:d MMM} {g.Key.ShiftCode} {g.Name.Item1} machine {g.Name.Item2 ?? "(unknown code)"}: {g.Qty} rejects without a production count, left out").ToList();
         return (facts.Where(f => !Out(f)).ToList(), excluded);
     }
 }

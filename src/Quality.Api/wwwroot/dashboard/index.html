@@ -139,7 +139,7 @@
         <section id="prodCard" class="card wide" hidden>
           <h2>Production counts (for the rejection rate)</h2>
           <p class="muted small">Upload parts <b>produced</b> per machine, production day and shift as a CSV file with the columns
-            <code>shop,machine,date,shift,produced</code> (date as YYYY-MM-DD, shift A/B/C). Existing values for the same machine, day and shift are replaced.
+            <code>shop,machine,date,shift,produced</code> (date as YYYY-MM-DD, shift <span id="prodShifts">as in the plant calendar</span>). Existing values for the same machine, day and shift are replaced.
             The whole file is checked first; nothing is saved if any row is wrong.
             <b>Write 0 only for a machine-shift you have confirmed did not run</b>: its rejected parts then count in the period rate.
             Leave a machine-shift out when its count is not known yet; it then stays outside the rate and shows as missing.</p>
