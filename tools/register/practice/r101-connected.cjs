@@ -1,8 +1,13 @@
-// Only for a fresh synthetic fixture on loopback with the confirmed profile.
+// Only for a fresh synthetic fixture on loopback with the confirmed profile and a daily allocation (confirmed.sh).
+//   node r101-connected.cjs BASE DAILY.json
+// R128: the casting cell is chosen first; the machine, model and cavity lists must then be exactly what the allocation permits.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const {PW}=require('../e2e/seed.js');
+const {PW,call,login:token}=require('../e2e/seed.js');
 const base=process.argv[2];
+const plan=JSON.parse(require('node:fs').readFileSync(process.argv[3])).assignments;
+const set=(rows,key)=>[...new Set(rows.map(r=>String(r[key])))].sort();
+const values=async (p,selector)=>(await p.locator(selector).evaluateAll(l=>l.map(x=>x.value).filter(Boolean))).sort();
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
@@ -27,7 +32,10 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
     await send();
    }
    await p.locator('.shiftWork').waitFor();
+   const day=calendar.productionDate, cells=set(plan.filter(a=>a.day===day),'cell');
    if(station==='GDC-CAST') {
+    assert.deepEqual(cells,[...c.castingCells].sort(),'the fixture allocates every cell');
+    assert(cells.length>=2 && cells.every(x=>cells.every(y=>x===y || !set(plan.filter(a=>a.cell===x),'machineId').some(m=>set(plan.filter(a=>a.cell===y),'machineId').includes(m)))),'each cell has machines of its own');
     // R102. Each draft is on an isolated browser profile, under the same
     // attendance. A reload must restore the exact cell and remarks.
     for(const action of ['Rework','Reject','Production count']){
@@ -49,13 +57,35 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
      await click('Resume draft');
      assert.equal(await q.inputValue('[name=castingCell]'),code);
      assert.equal(await q.inputValue('[name=remarks]'),'SYN-'+action);
-     console.log('PASS reload restored cell and remarks',action);
+     console.log('PASS: reload restored cell and remarks',action);
      await ctx.close();
     }
    }
    await p.getByRole('button',{name:'Rework',exact:true}).first().click();
-   await p.locator('[name=machineId]').first().check();
-   if(station==='GDC-CAST')await p.selectOption('[name=castingCell]',c.castingCells[0]);
+   let cell=null, machine;
+   if(station==='GDC-CAST'){
+    // nothing can be chosen before the cell; each cell then offers its own machines, and going back leaves no machine of the other
+    assert.deepEqual(await values(p,'[name=machineId]'),[],'a machine was offered before the casting cell');
+    assert.deepEqual(await values(p,'[name=castingCell] option'),cells);
+    for(cell of [...cells].reverse()){
+     const machines=set(plan.filter(a=>a.cell===cell),'machineId');
+     await p.selectOption('[name=castingCell]',cell);
+     await p.waitForFunction(want=>[...document.querySelectorAll('[name=machineId]')].map(x=>x.value).sort().join()===want,machines.join());
+     assert.equal(await p.locator('[name=machineId]:checked').count(),0,'a machine of the other cell stayed chosen');
+     machine=machines[0];
+     await p.check('[name=machineId][value="'+machine+'"]');
+     const mine=plan.filter(a=>a.cell===cell && String(a.machineId)===machine);
+     assert.deepEqual(await values(p,'[name=modelId] option'),set(mine,'modelId'),cell+': models');
+     for(const model of set(mine,'modelId')){
+      await p.selectOption('[name=modelId]',model);
+      assert.deepEqual(await values(p,'[name=dieId]'),set(mine.filter(a=>String(a.modelId)===model),'dieId'),cell+': cavities');
+     }
+    }
+    console.log('PASS: each casting cell offers exactly its allocated machines, models and cavities');
+   } else {
+    await p.locator('[name=machineId]').first().check();
+    machine=await p.locator('[name=machineId]:checked').inputValue();
+   }
    await p.fill('[name=castingDate]',calendar.productionDate);
    await p.check('[name=castingShift][value='+calendar.currentShift+']');
    await p.locator('[name=reworkOperation]').first().check();
@@ -73,12 +103,25 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
    assert.equal(payload.castingDate,calendar.productionDate);
    assert.equal(payload.castingShift,calendar.currentShift);
    assert.ok(payload.dieId && payload.machineId && payload.modelId);
-   if(station==='GDC-CAST')assert.equal(payload.castingCell,c.castingCells[0]);
+   if(station==='GDC-CAST')assert.equal(payload.castingCell,cell);
    else assert.equal(payload.bookingPoint,'3A');
+   assert.equal(String(payload.machineId),machine);
    await p.locator('.shiftWork').waitFor();
    await p.getByText(/Pending For Verification/i).first().waitFor();
+   // the stored entry, read again: what was chosen, waiting for the Section Incharge, nothing decided
+   const id=(await r.json()).submission.submissionId, maker=await token(login), stored=await call(maker,'GET','/api/register/submissions/'+id);
+   assert.equal(stored.status,200);
+   const e=stored.body.submission, kept=e.versions.at(-1).payload;
+   assert.deepEqual([e.status,e.kind,e.currentVersion,e.versions.length,(e.decisions||[]).length],['Submitted','Rework',1,1,0]);
+   for(const key of ['machineId','modelId','dieId','castingCell','castingDate','castingShift','reworkOperation','defect','operations'])assert.equal(kept[key]??null,payload[key]??null,'stored '+key);
+   if(station==='GDC-CAST'){
+    // the server refuses the same entry with the other cell's machine: the list on the screen is not the only guard
+    const other=plan.find(a=>a.cell!==cell), body=r.request().postDataJSON();
+    const wrong=await call(maker,'POST','/api/register/submissions',{...body,submissionId:require('node:crypto').randomUUID(),payload:{...payload,machineId:other.machineId}});
+    assert.equal(wrong.status,400,JSON.stringify(wrong.body));
+   }
    assert.deepEqual(errors,[]);
-   console.log('PASS',station,'confirmed profile rework POST 201, pending review');
+   console.log('PASS: '+station+' rework saved in the confirmed profile; the stored entry is as entered and awaits verification');
    await p.close();
   }
  }finally{await browser.close()}
