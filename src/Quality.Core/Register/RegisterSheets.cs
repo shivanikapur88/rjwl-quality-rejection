@@ -66,6 +66,9 @@ public sealed class RegisterReadHook
     /// <summary>R126 (Astra R125 M1): runs in a decision (an approval of a change, a PASS or FAIL) after its checks, under its locks, just
     /// before it is written (a test lets another person act here).</summary>
     public Func<Task>? BeforeDecisionWrite { get; set; }
+    /// <summary>R128 (Astra R127 H1): runs in a submission whose number was not stored when it was looked up, before its own rules and
+    /// locks: a second request with the same number can be stored first here, so a test decides which of the two wins.</summary>
+    public Func<Task>? SubmitNotStored { get; set; }
     /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
     /// here, between two pages of one read.</summary>
     public Func<int, int, Task>? RowsBetweenPages { get; set; }
@@ -162,6 +165,9 @@ public sealed class RegisterSheetsService
     /// Manager and the administrator run them; Management may also list and open them. A shop Quality Manager does neither.</summary>
     private static bool MayReadAll(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager or RegisterRoles.Management;
     private static bool MayReconcile(CurrentUser u) => RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;   // B5 (Astra M1): the plant QM only
+    public const string OwnShopsOnly = "These sheets cover only the shops you are assigned to, not the whole plant.";
+    /// <summary>R128: whether this person may run a reconciliation, asked before a workbook of up to 42 MB is read.</summary>
+    public static (string Code, string Message)? ReconcileRefusal(CurrentUser u) => MayReconcile(u) ? null : ("not_reconciler", NotReconciler);
     private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is run by the plant Quality Manager only (Management and the administrator may read the runs).";
 
     public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month, string? layoutVersion = null)
@@ -367,14 +373,17 @@ public sealed class RegisterSheetsService
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The catalogue (booking points' defect lists) could not be read: unavailable.", _options.Synthetic)); }
         try { models = await _store.GetModelsAsync(); }
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The model and die master could not be read: unavailable.", _options.Synthetic)); }
-        try { facts = (await _register.PeriodFactsAsync(null, from, to)).Booked; }
+        // R128: a Section Incharge reads the shops they are assigned to, here as in every other report; the HOD, Management and the
+        // administrator read them all
+        var shops = MayReadAll(u) ? null : await _register.ReadableShopsAsync(u) ?? [];
+        try { facts = (await _register.PeriodFactsAsync(shops, from, to)).Booked; }
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The approved bookings could not be read: unavailable.", _options.Synthetic)); }
         // what is still waiting in the range: each kind named with its count (the sheets are not complete until it is decided)
         var waiting = new List<string>();
         // (the store's count groups by status and leaves the status filter to the caller)
         async Task Waiting(string status, bool? amendments, string one, string many)
         {
-            var n = (await _store.CountByShiftAsync(new RegisterQuery(null, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
+            var n = (await _store.CountByShiftAsync(new RegisterQuery(shops, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
             if (n > 0) waiting.Add($"{n} {(n == 1 ? one : many)}");
         }
         if (_options.TwoLevel)
@@ -387,7 +396,8 @@ public sealed class RegisterSheetsService
         await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
         if (_options.Maker != null)
             catalogue = catalogue.Concat(Stages.Detection.SelectMany(stage => _options.Maker.Options(_options, stage))).ToList();
-        return ServiceResult<SheetViews>.Ok(RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic));
+        var views = RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic);
+        return ServiceResult<SheetViews>.Ok(shops is null ? views : views with { Notes = [OwnShopsOnly, .. views.Notes] });
     }
 
     public async Task<ServiceResult<IReadOnlyList<ReconciliationListItem>>> ListReconciliationsAsync(CurrentUser u, string? month)
@@ -503,7 +513,7 @@ public sealed class RegisterSheetsService
         {
             await _store.InTransactionAsync(async () =>
             {
-                foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes);
+                foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes, u.Id, at);
                 foreach (var p in mapPlan) await _store.SetStationMachinesAsync(p.Station, p.Ids, u.Id, at, from);
                 return true;
             });

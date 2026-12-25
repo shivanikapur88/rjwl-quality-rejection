@@ -53,5 +53,10 @@ public static class AuditActions
     /// <summary>A half-applied approval was found and completed while someone else acted on the request (UserId = that caller).</summary>
     public const string CorrectionApprovalCompleted = "CORRECTION_APPROVAL_COMPLETED";
     public const string ProductionCountsImported = "PRODUCTION_COUNTS_IMPORTED";
+    // R128: the register's own administration (who may book where; the model and die master)
+    public const string MakerStationsSet = "MAKER_STATIONS_SET";
+    public const string DieActivated = "DIE_ACTIVATED";
+    public const string DieDeactivated = "DIE_DEACTIVATED";
+    public const string DiesAdded = "DIES_ADDED";
     public const string AnalysisDatasetPublished = "ANALYSIS_DATASET_PUBLISHED";   // analysis release (db/18)
 }

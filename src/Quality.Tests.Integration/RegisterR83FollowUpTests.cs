@@ -46,6 +46,7 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.BadRequest, c1.Status);
         Assert.Contains(PunchRules.CavityUnreadable, Title(c1));
         // nor may a rebook
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: 14:30 in the plant, B has begun
         var rb = await Rebook(opM, toRebook, 1, "MC-LINE", D, "B", unread);
         Assert.Equal(HttpStatusCode.BadRequest, rb.Status);
         Assert.Contains(PunchRules.CavityUnreadable, Title(rb));

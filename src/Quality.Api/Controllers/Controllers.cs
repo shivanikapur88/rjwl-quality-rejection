@@ -329,7 +329,11 @@ public sealed class AuthController : ApiControllerBase
             throw;
         }
         if (result.IsSuccess) { _throttle.RecordSuccess(client, login, known); await _throttle.RememberAsync(client, login, CancellationToken.None); }
-        else if (result.Error!.Kind != ErrorKind.Unauthorized) _throttle.Refund(client, login, known);   // never reached the password check
+        // R128: a refused sign-in leaves a line in the server's log: when and from where. Never what was typed: people type passwords
+        // into the name box, and an account's existence must not be readable from it.
+        else if (result.Error!.Kind == ErrorKind.Unauthorized)
+            HttpContext.RequestServices.GetRequiredService<ILogger<AuthController>>().LogWarning("A sign-in from {Address} was refused.", HttpContext.Connection.RemoteIpAddress);
+        else _throttle.Refund(client, login, known);   // never reached the password check
         return Map(result);
     }
 }
@@ -674,8 +678,8 @@ public sealed class RegisterController : ApiControllerBase
     public sealed record DieActiveBody(bool IsActive);
 
     [HttpPut("admin/dies/{id:int}/active"), Authorize(Roles = RoleNames.Administrator)]
-    public async Task<IActionResult> SetDieActive(int id, [FromBody] DieActiveBody b) =>
-        await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
+    public async Task<IActionResult> SetDieActive(int id, [FromBody] DieActiveBody b, [FromServices] TimeProvider time) =>
+        await _store.SetDieActiveAsync(id, b.IsActive, Me.Id, time.GetUtcNow().UtcDateTime) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
 
     [HttpPost("shift/start")]
     public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App, b.ExpectedAttendanceId, b.Renew));
@@ -863,7 +867,7 @@ public sealed class RegisterController : ApiControllerBase
 
     /// <summary>Reconciles the plant's DPR workbook with the register (day by day, model by model, defect by defect, rework);
     /// the run is kept. The workbook itself is not stored: only its name, its SHA-256 and the compared figures.</summary>
-    [HttpPost("reconcile"), RequestSizeLimit(42_000_000), RequestFormLimits(MultipartBodyLengthLimit = 42_000_000)]
+    [HttpPost("reconcile"), ReconcilerOnly, RequestSizeLimit(42_000_000), RequestFormLimits(MultipartBodyLengthLimit = 42_000_000)]
     public async Task<IActionResult> Reconcile(IFormFile? file, [FromForm] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
     {
         if (file is null || file.Length == 0) return ProblemFor(400, "file_required", "Choose the plant's DPR workbook (.xlsx or .xlsm).");
@@ -943,24 +947,35 @@ public sealed class RegisterController : ApiControllerBase
 
     /// <summary>Administrator: the stations an operator may punch at (the operator must also be assigned to the station's shop).</summary>
     [HttpPut("admin/users/{userId:int}/stations"), Authorize(Roles = RoleNames.Administrator)]
-    public async Task<IActionResult> SetStations(int userId, [FromBody] List<string> stationCodes)
+    public async Task<IActionResult> SetStations(int userId, [FromBody] List<string> stationCodes, [FromServices] TimeProvider time)
     {
         var known = (await _store.GetStationsAsync()).Select(s => s.Code).ToHashSet();
-        if (stationCodes.Any(c => !known.Contains(c))) return ProblemFor(400, "station_not_found", "Unknown station.");
-        await _store.SetUserStationsAsync(userId, stationCodes);
+        if (stationCodes.Any(c => c is null || !known.Contains(c))) return ProblemFor(400, "station_not_found", "Unknown station.");
+        await _store.SetUserStationsAsync(userId, stationCodes, Me.Id, time.GetUtcNow().UtcDateTime);
         return NoContent();
     }
 }
 
 /// <summary>B7 (Astra H7): every register endpoint is refused (403, with the reason's code) while the register is switched off on
 /// this server, or for anyone outside the trial's participant list. The service checks again on submit.</summary>
-public sealed class RegisterGateAttribute : Microsoft.AspNetCore.Mvc.Filters.ActionFilterAttribute
+/// R128: asked before the request's body is read, not after.
+public sealed class RegisterGateAttribute : Attribute, Microsoft.AspNetCore.Mvc.Filters.IAuthorizationFilter
 {
-    public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext ctx)
+    public void OnAuthorization(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext ctx)
     {
         var options = ctx.HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>();
         if (ctx.HttpContext.User.Identity?.IsAuthenticated != true) return;
         if (options.Refusal(ctx.HttpContext.User.ToCurrentUser()) is { } off)
             ctx.Result = new ObjectResult(new ProblemDetails { Status = 403, Title = off.Message, Extensions = { ["code"] = off.Code } }) { StatusCode = 403 };
+    }
+}
+
+/// <summary>R128: a person who may not reconcile is refused before their workbook (up to 42 MB) is read.</summary>
+public sealed class ReconcilerOnlyAttribute : Attribute, Microsoft.AspNetCore.Mvc.Filters.IAuthorizationFilter
+{
+    public void OnAuthorization(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext ctx)
+    {
+        if (ctx.Result is null && ctx.HttpContext.User.Identity?.IsAuthenticated == true && Quality.Core.Register.RegisterSheetsService.ReconcileRefusal(ctx.HttpContext.User.ToCurrentUser()) is { } no)
+            ctx.Result = new ObjectResult(new ProblemDetails { Status = 403, Title = no.Message, Extensions = { ["code"] = no.Code } }) { StatusCode = 403 };
     }
 }

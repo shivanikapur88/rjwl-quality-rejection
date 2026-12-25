@@ -26,6 +26,11 @@ public static class RegisterValidation
         var e = new List<string>();
         if (p.HoldTag is { } tag && (tag.Length > 80 || tag.Any(char.IsControl))) e.Add("Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.");
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
+        // R128: no text without a limit (the form's own limits). A longer text already stored may stay when another field is corrected.
+        Need(!(p.Remarks?.Length > 500) || p.Remarks == before?.Remarks, "Keep the remarks to 500 characters.");
+        Need(new[] { p.Category, p.DetectionStage, p.SourceStage, p.Defect, p.CastingCell, p.ProductionStage, p.WheelId, p.CastingShift, p.LeakResult, p.ReworkStage, p.ReworkOperation, p.FromLocation,
+            p.ToLocation, p.Direction, p.WipLocation, p.WipBoundary, p.DeviceCapturedAt, p.DetectionSource, p.DetectionShift, p.DetectedLocal, p.BookingPoint, p.WorkLocation }
+            .All(t => t is null || t.Length <= 200) || before is not null, "One of the texts is too long.");
         static bool Pos(int? n, int max = 99999) => n is > 0 && n <= max;
         switch (kind)
         {

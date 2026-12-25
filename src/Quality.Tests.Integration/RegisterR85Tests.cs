@@ -82,7 +82,9 @@ public sealed partial class RegisterTests
     Assert.Equal(HttpStatusCode.OK,(await rev).Status);
     second.Set();
     var late=await pending;
-    Assert.True(late.Code=="approval_rules",$"Child passed rules before reversal committed = {childUpdate.Task.IsCompleted}, then committed after reversal with {late.Status} {late.Code}");
+    // R128 (D1): the refusal now says what happened (the booking was cancelled since), and it waited for the reversal before it was judged
+    Assert.False(childUpdate.Task.IsCompleted);
+    Assert.True(late.Code=="approval_reversed_since",$"Child passed rules before reversal committed = {childUpdate.Task.IsCompleted}, then committed after reversal with {late.Status} {late.Code}");
   }finally{release.Set();second.Set();hook?.Dispose();}
  }
 }

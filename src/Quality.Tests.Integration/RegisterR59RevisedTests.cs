@@ -353,6 +353,7 @@ public sealed partial class RegisterTests
             { ["Register:ShiftMap:A"] = "S1", ["Register:ShiftCutover"] = "2034-04-01" });
         foreach (var sh in new[] { "A", "B" })
         {
+            if (sh == "B") fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: 14:30 in the plant, B has begun
             Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, sh, fl.M1)).Status);
             for (var k = 0; k < (sh == "A" ? 2 : 3); k++)
                 await Punch(fl.OpM, "MC-LINE", D, sh, RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1));
