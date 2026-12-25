@@ -2,7 +2,7 @@
 # R128 (W11): the connected checks of the confirmed profile, on fresh synthetic databases of their own (random name) and a free port.
 # Called at the end of run.sh, and alone by "verify.py connected". NEVER point it at a plant server.
 #   SQLCMD=... QR_SQL=... tools/register/e2e/confirmed.sh OUT      (SQLCMD and QR_SQL as for run.sh)
-# 1 no daily allocation: hold.cjs, then with the confirmed rules r100-connected.cjs and r104-connected.cjs;
+# 1 no daily allocation: hold.cjs, then with the confirmed rules r100-connected.cjs, r104-connected.cjs and r128-identity.cjs;
 # 2 with a daily allocation: r101-connected.cjs (casting cell first, the permitted machines, the stored entry, restored drafts).
 set -euo pipefail
 OUT="${1:?output directory}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}" "${SQLCMD:?}"
@@ -41,6 +41,7 @@ export Register__ConfirmedRules=true Register__CastingCells=SYN-1,SYN-2 Register
 start no-allocation
 run r100-connected
 run r104-connected
+run r128-identity
 export Register__MakerFlowPath="$OUT/flow-daily.json"
 start daily-allocation
 run r101-connected "$OUT/flow-daily.json"

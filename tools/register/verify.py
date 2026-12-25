@@ -304,7 +304,7 @@ def rehearsal(a):
     s.add('installation', sum(k == 'PASS' for k, _ in steps), sum(k == 'FAIL' for k, _ in steps) + len(lost), 0, time.time() - t, [x for k, x in steps if k == 'FAIL'] + [f'point {n} of the rehearsal said nothing' for n in lost])
     s.add('the whole run', int(code == 0), int(code != 0), 0, 0, [] if code == 0 else [f'install_rehearsal.sh stopped with {code}: ' + log.strip()[-300:]]); return s.close()
 
-CONNECTED = ('hold', 'r100-connected', 'r104-connected', 'r101-connected')   # each must say that it passed (confirmed.sh)
+CONNECTED = ('hold', 'r100-connected', 'r104-connected', 'r128-identity', 'r101-connected')   # each must say that it passed (confirmed.sh)
 def confirmed(s, log):
     steps = re.findall(r'^(PASS|FAIL):? (.+)$', log, re.M); lost = [n for n in CONNECTED if ('PASS', n) not in steps]
     s.add('confirmed profile, casting cell first', sum(k == 'PASS' for k, _ in steps), sum(k == 'FAIL' for k, _ in steps) + len(lost), 0, 0, [x for k, x in steps if k == 'FAIL'] + [f'{n}: did not pass' for n in lost])
