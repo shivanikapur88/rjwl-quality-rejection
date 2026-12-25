@@ -2492,6 +2492,7 @@ const I18N = (() => {
     'Only the administrator maintains the model master.': 'मॉडल मास्टर सिर्फ़ एडमिनिस्ट्रेटर रखते हैं।',
     'Only the person who punched this entry corrects it.': 'यह एंट्री वही सुधारें जिन्होंने इसे पंच किया।',
     'Reports are for Quality Managers and Management.': 'रिपोर्ट क्वालिटी मैनेजर और मैनेजमेंट के लिए हैं।',
+    'A row of the list is empty.': 'सूची की एक पंक्ति खाली है।',
     'Send between 1 and 5000 model/cavity rows.': '1 से 5000 मॉडल/कैविटी पंक्तियाँ भेजें।',
     'Station not found.': 'स्टेशन नहीं मिला।',
     'The alternate must be an active supervisor or Quality Manager.': 'बदले में आने वाले व्यक्ति सक्रिय सुपरवाइज़र या क्वालिटी मैनेजर होने चाहिए।',
