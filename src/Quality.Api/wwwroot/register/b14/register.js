@@ -6668,7 +6668,7 @@
       return out;
     }
     const got = receiptOf(r, rec);
-    const n = fmtN(rec.items.length);
+    const n = fmtN(rec.items.length), one = rec.items.length === 1;
     // R61 (Astra R60 H1): only a receipt for this very group settles it; any other answer leaves it pending
     if (!got) say(tr('The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.'), 'pending');
     else {
@@ -6678,8 +6678,8 @@
       // R65 (Astra R64 M2): a group the server found from the decision notes (historical) is said with that basis
       say(got.g.historical ? gpRecordedSaid(got.g, rec.decision)
         : got.state === 'outOfScope' ? 'This group was recorded. You can no longer see its entries.'
-        : r.replayed ? n === 1 ? 'Confirmed: this 1 booking had been recorded.' : T('Confirmed: this group of {0} bookings had been recorded.', n)
-          : rec.decision === 'Verify' ? n === 1 ? '1 booking verified as a correct entry.' : T('{0} bookings verified as correct entries.', n) : n === 1 ? '1 booking approved and signed.' : T('{0} bookings approved and signed.', n), 'recorded');
+        : r.replayed ? one ? 'Confirmed: this 1 booking had been recorded.' : T('Confirmed: this group of {0} bookings had been recorded.', n)
+          : rec.decision === 'Verify' ? one ? '1 booking verified as a correct entry.' : T('{0} bookings verified as correct entries.', n) : one ? '1 booking approved and signed.' : T('{0} bookings approved and signed.', n), 'recorded');
     }
     redraw();
     return out;
@@ -6777,7 +6777,7 @@
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
     const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
       body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, defectLabel(g)) }),
-        el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
+        el('p', { class: 'meta', text: items.length === 1 ? T('1 booking, {0}, at the version shown.', what) : T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' }),
         // R74: the frozen members, each by its booking and the version that will be signed; nothing that arrives later is added
         el('p', { class: 'meta', text: items.length === 1 ? tr('Exactly this 1 booking is decided; a booking that arrives after this is not included:') : T('Exactly these {0} bookings are decided; a booking that arrives after this is not included:', fmtN(items.length)) }),

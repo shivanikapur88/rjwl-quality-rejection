@@ -118,6 +118,7 @@ HI-21a0e7f2ddc7d073,"0 records that this machine did not run this shift (a confi
 HI-5f001e7c1736d3e3,"1 adjustment awaiting the HOD's approval","1 समायोजन HOD की स्वीकृति के लिए बाकी",,,
 HI-31e2d0e9697f0190,"1 booking approved and signed.","1 बुकिंग मंज़ूर और साइन हुई।",,,
 HI-16dfabba2e459c2a,"1 booking verified as a correct entry.","1 बुकिंग सही एंट्री के रूप में सत्यापित हुई।",,,
+HI-40645d290b87b14a,"1 booking, {0}, at the version shown.","1 बुकिंग, {0}, दिखाए गए वर्ज़न पर।",,,
 HI-8c517af1a3b22cbc,"1 selected date reconciled ({1}): the register and the sheets agree.","1 चुनी गई तारीख का मिलान हुआ ({1}): रजिस्टर और शीट मेल खाते हैं।",,,
 HI-7e5da155bb8e923e,"1 selected date reconciled ({1}): they do not agree.","1 चुनी गई तारीख का मिलान हुआ ({1}): रजिस्टर और शीट मेल नहीं खाते।",,,
 HI-0c386474e2fc5ace,"1. Rates, with the working","1. दरें, हिसाब के साथ",,,

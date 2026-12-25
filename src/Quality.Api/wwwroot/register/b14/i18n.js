@@ -1551,6 +1551,7 @@ const I18N = (() => {
     "1 booking verified as a correct entry.": "1 बुकिंग सही एंट्री के रूप में सत्यापित हुई।",
     "1 booking approved and signed.": "1 बुकिंग मंज़ूर और साइन हुई।",
     "{0} bookings verified as correct entries.": "{0} बुकिंग सही एंट्री के रूप में सत्यापित हुईं।",
+    "1 booking, {0}, at the version shown.": "1 बुकिंग, {0}, दिखाए गए वर्ज़न पर।",
     "{0} bookings, {1}, each at the version shown.": "{0} बुकिंग, {1}, हर एक दिखाए गए वर्ज़न पर।",
     "An entry is listed twice in the group.": "समूह में एक एंट्री दो बार है।",
     "Group decisions are for verifiers and approvers.": "समूह फ़ैसले सत्यापन और मंज़ूरी देने वालों के लिए हैं।",
