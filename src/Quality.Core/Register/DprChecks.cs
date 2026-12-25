@@ -171,21 +171,23 @@ internal sealed class DprFormulas(Xlsx.Book book, Action<string, string, string,
             }
             if (Structure(g.Name, at.Row, at.Col, where, x)) Verified++;
         }
+        if (_cut) open(DprControl.Unverified, DprSheets.Trends + "!A1", "the workbook has more formulas behind its figures than are worked out again; the others were not checked", null, null);
         foreach (var ((_, why), (first, count)) in _unverified) open(DprControl.Unverified, first, $"{(why.StartsWith("the ", StringComparison.Ordinal) ? why : "the formula was not checked: " + why)}{(count > 1 ? $" ({count} cells of this sheet, the first is named)" : "")}", null, null);
     }
 
     private void Follow(XlsxCalc.Ref a)
     {
-        var name = book.SheetNames.FirstOrDefault(x => x.Equals(a.Sheet, StringComparison.OrdinalIgnoreCase)); if (name is null || _seen.Count > 400_000) return;
+        var name = book.SheetNames.FirstOrDefault(x => x.Equals(a.Sheet, StringComparison.OrdinalIgnoreCase)); if (name is null) return; if (_seen.Count > 400_000) { _cut = true; return; }
         Xlsx.Grid g; try { g = book.Sheet(name); } catch (Exception e) when (e is InvalidDataException or System.Xml.XmlException) { return; }
         if (g.Formulas.Count == 0) return;
         if (a.One) { if (g.Formulas.ContainsKey((a.Top, a.Left)) && _seen.Add((name, a.Top, a.Left))) _next.Enqueue((name, a.Top, a.Left, false)); return; }
-        if (!_ranges.Add((name, a.Top, a.Left, a.Bottom, a.Right)) || _ranges.Count > 20_000) return;
+        if (!_ranges.Add((name, a.Top, a.Left, a.Bottom, a.Right))) return;
+        if ((_look -= Math.Min(g.Formulas.Count, (long)(a.Bottom - a.Top + 1) * (a.Right - a.Left + 1))) < 0) { _cut = true; return; }   // a workbook made to keep the server busy
         if ((long)(a.Bottom - a.Top + 1) * (a.Right - a.Left + 1) > g.Formulas.Count)
         { foreach (var k in g.Formulas.Keys.Where(k => k.Row >= a.Top && k.Row <= a.Bottom && k.Col >= a.Left && k.Col <= a.Right)) if (_seen.Add((name, k.Row, k.Col))) _next.Enqueue((name, k.Row, k.Col, false)); }
         else for (var r = a.Top; r <= a.Bottom; r++) for (var c = a.Left; c <= a.Right; c++) if (g.Formulas.ContainsKey((r, c)) && _seen.Add((name, r, c))) _next.Enqueue((name, r, c, false));
     }
-    private readonly HashSet<(string, int, int, int, int)> _ranges = [];
+    private readonly HashSet<(string, int, int, int, int)> _ranges = []; private long _look = 20_000_000; private bool _cut;
 
     /// <summary>The value is right; is it made from the right cells? Two different figures can be equal on one day.</summary>
     private bool Structure(string sheet, int row, int col, string where, XlsxCalc.Result x)
