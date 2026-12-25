@@ -17,6 +17,12 @@ mkdir -p "$OUT"
 python3 "$ROOT/tools/register/verify.py" setup walk || exit 3
 wait_database
 SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRREG ON > "$OUT/databases.log"
+# R128: nobody books into a shift that has not begun. The walkthrough books in A, B and C of today, so on this test database the three
+# share the time from midnight until now (plant time). The application's rule and the plant's hours are not changed.
+NOW=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+[ "$NOW" -ge 15 ] || { echo "run.sh: start it after 00:15 plant time: the test shifts begin at midnight"; exit 3; }
+at() { printf '%02d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
+eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.ShiftDefinitions SET StartTime = CASE ShiftCode WHEN 'A' THEN '00:00' WHEN 'B' THEN '$(at $((NOW / 3)))' ELSE '$(at $((NOW * 2 / 3)))' END WHERE ShiftCode IN ('A','B','C')\"" > /dev/null
 export ConnectionStrings__Master="$QR_SQL;Database=QRREG_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRREG_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRREG_Cnc"
 export ConnectionStrings__PreEntries="$QR_SQL;Database=QRREG_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRREG_Master"
 export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
@@ -56,9 +62,13 @@ kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
 # days above stay booked under A, B and C: they are the old-data regression checks.
 eval "$SQLCMD" -b -d QRREG_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "$OUT/db21_qrreg.log"
 export Register__ApprovalLevels=2
-(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r59.log" 2>&1) & API=$!
+# R128: R59 books on the day after the walkthrough's two days, and that day has to have begun: the same API behind a test clock, 30 hours on
+# (with the production day starting at 06:00 that is tomorrow's production day at every hour of the run)
+export QR_TEST_CLOCK_MINUTES=1800
+(cd "$ROOT/src/Quality.Tests.ClockHost" && exec dotnet bin/Debug/net10.0/Quality.Tests.ClockHost.dll 5091 "$QR_TEST_CLOCK_MINUTES" > "$OUT/api_r59.log" 2>&1) & API=$!
 wait_api http://127.0.0.1:5091 "$API" "$OUT/api_r59.log"
 node "$ROOT/tools/register/e2e/r59_screens.js" http://127.0.0.1:5091 "$OUT" "$AXE"
+unset QR_TEST_CLOCK_MINUTES
 # R77 (Astra R76 rehearsal table): the page-52 confirmation and the failed-migration cases with two approval levels, the review
 # rows read one booking per page and the scope read seven rows per page.
 # R78 (Astra R77 L2): on databases of its own (QRR77_Master/_Gdc/_Cnc, created empty and seeded by seed.js as above), so the R59

@@ -58,7 +58,7 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
   const cal = ok(await call(pqm, 'GET', '/api/reports/calendar'), 'calendar');
   // the day after the current production day (R59's day: a shift starts only on the day before, the day or the day after), on a
   // model of its own, so the rows read here hold this rehearsal's bookings alone
-  const day = addDays(cal.productionDate, 1);
+  const day = cal.productionDate;   // R128: a day that has begun; the database is its own
   if (ok(await call(pqm, 'GET', '/api/register/models'), 'models').some(m => m.modelName === R77M))
     throw new Error(`${R77M} already exists: the rehearsal runs on a fresh test database only; stopping before any write`);
 

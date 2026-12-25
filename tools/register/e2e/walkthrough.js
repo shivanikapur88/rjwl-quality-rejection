@@ -545,7 +545,7 @@ async function main() {
     await qp.locator('#app form button[type=submit]').click(); await qp.waitForSelector('nav.tabs'); await settle(qp);
     await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
     const amendCard = card(qp, /Amends a posted entry/);
-    check('self-approval: the author of the amendment is not offered Ratify & approve', (await amendCard.count()) === 1 && (await amendCard.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /another Quality Manager decides/.test(await amendCard.innerText()));
+    check('self-approval: the author of the amendment is not offered Ratify & approve', (await amendCard.count()) === 1 && (await amendCard.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /Amendments and reversals are approved by the plant QM\./.test(await amendCard.innerText()));
     await shot(qp, '11_qm_amendment_no_self_approval', 'desktop', 'Quality Manager: an amendment of a posted entry (reason required); its author cannot approve it — the plant QM does.');
     const qb = await actor(browser, 'qm.b', 'landscape'); actors.push(qb);
     await signIn(qb.page, 'qm.b'); await qmFilter(qb.page, 'review', { shop: GDC, date: D1, shift: 'A' });

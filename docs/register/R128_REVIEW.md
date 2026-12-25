@@ -81,7 +81,7 @@ The screens were corrected as well: buttons cut off at 800 pixels, small touch a
 
 ## The separate review of the server, workbooks and release
 
-Somebody who had not written the code tried to prove it wrong. No wrong plant rate and no wrong receipt was found. Seven points were, and all are corrected with tests (`RegisterR128ReviewTests`, `verify_test.py`).
+An automated reviewer that had not written the code tried to prove it wrong. No wrong plant rate and no wrong receipt was found. Seven points were, and all are corrected with tests (`RegisterR128ReviewTests`, `verify_test.py`).
 
 | No. | Found | New in R128 | In R128 now |
 |---|---|---|---|
@@ -95,7 +95,7 @@ Somebody who had not written the code tried to prove it wrong. No wrong plant ra
 
 ## The separate review of the tablet and the screens
 
-A second person who had not written the code pressed every button as maker, Section Incharge, HOD and Management, on a real server, in English and Hindi. No entry was lost, none was wrongly called saved and none was booked twice by a maker. Eight points were found.
+A second automated reviewer that had not written the code worked through the screens as maker, Section Incharge, HOD and Management, on a real server, in English and Hindi. No entry was lost, none was wrongly called saved and none was booked twice by a maker. Eight points were found.
 
 | No. | Found | New in R128 | In R128 now |
 |---|---|---|---|
@@ -103,7 +103,7 @@ A second person who had not written the code pressed every button as maker, Sect
 | 2 Low | With no room left on the tablet, a request was called "kept" when it was not | Yes | Nothing is sent, and the screen says so |
 | 3 Low | Two tabs with the form open could each send a reversal of one booking | No | A request that is still waiting stops the second tab. After the first is recorded, a second one is still accepted, as in R127. It changes no figure: the test approved both, and the rate stayed the same |
 | 4 Low | Five Hindi sentences named a button by other words than the button has | Four of them | The button's words. `i18n_check.js` now compares them |
-| 5 Low | An HOD was told that another Section Incharge decides on the HOD's own amendment | No | "Another HOD" |
+| 5 Low | An HOD was told that another Section Incharge decides on the HOD's own amendment | No | "Another HOD". A Section Incharge who wrote one is told that the HOD approves it |
 | 6 Low | The handover question said that a waiting entry "is refused" once the shift is closed | No | "May be refused": an entry saved before the handover is taken |
 | 7 Low | Some report words stayed English on Hindi screens | No | Translated. "Machine shop CRAM" stays: it is the name of a sheet in the DPR |
 | 8 Low | The line about a wrong clock could make long remarks longer than the register takes | Yes | Said before Save, with the text still in the form |
@@ -111,6 +111,8 @@ A second person who had not written the code pressed every button as maker, Sect
 Tests: `refused_change_can_go`, `clock_refused_can_be_saved` and `words` in `tools/register/e2e/r128_tablet.js`.
 
 Two smaller points came from the work on the practice page: one booking was counted as "1 bookings" in three messages, and the dates in the earlier DPR layout showed as ### because the export set no column width. Both are corrected.
+
+The complete walkthrough found one more: with one approval level (the earlier test profile, not the plant's), the first screen after signing in used the two-level role names. Corrected.
 
 One point is left as it is: the short message "Shift started" covers a line of the maker's screen for five seconds.
 
@@ -135,6 +137,14 @@ The eighteen cases of R127 stay, with snapshot reading on and off. `r128-identit
     python tools/register/verify.py release PACKAGE
 
 A run that could not start ends with code 3 and is never counted as a pass. Tests that only measure are reported as skipped, with the reason.
+
+## Older tests that changed
+
+No limit was raised and no test was removed. What changed, and why:
+
+* **The time of day.** An entry for a shift that has not begun is refused now. About 25 server tests set their clock so that the shift they book in has begun. `run.sh` gives the walkthrough's test database three shifts that have all begun by the time it starts, and runs `r59_screens.js` one production day later behind the test clock. Without this, the new rule would let the walkthrough pass only late in the evening.
+* **One refusal code** is more precise: `approval_reversed_since` instead of `approval_rules`.
+* **The wording.** Some scripts look for the new texts: Section Incharge and HOD, "1 booking", and who approves an amendment.
 
 ## Install
 

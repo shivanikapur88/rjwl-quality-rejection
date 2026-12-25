@@ -677,7 +677,7 @@
       return;
     }
     if (!here()) return;
-    S.ctx = res.context; S.cal = res.calendar; S.offline = null;
+    S.ctx = res.context; I18N.oneLevel(!twoLevel()); S.cal = res.calendar; S.offline = null;
     dashboardLink();
     $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
     $('signout').hidden = false;
@@ -8356,7 +8356,7 @@
     const me = S.session.userId;
     const mine = s.createdBy === me || s.versions.some(x => x?.submittedBy === me);
     if (tab === 'review' && isReviewer()) {
-      if (mine) li.append(el('p', { class: 'note', text: s.amendsSubmissionId ? 'You made or changed this entry, so another plant QM decides on it.' : 'You made or changed this entry, so another Quality Manager decides on it.' }));
+      if (mine) li.append(el('p', { class: 'note', text: s.amendsSubmissionId ? isPlantQm() ? 'You made or changed this entry, so another plant QM decides on it.' : 'Amendments and reversals are approved by the plant QM.' : 'You made or changed this entry, so another Quality Manager decides on it.' }));
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
       else {
         const known = submissionKnown(s, p);
