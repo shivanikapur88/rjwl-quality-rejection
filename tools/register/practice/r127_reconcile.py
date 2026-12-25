@@ -45,7 +45,7 @@ now, day = in_force(), '2036-09-29'; days = sorted({r['day'] for r in now}); bef
 # ---- LibreOffice works every formula out again
 work = src / 'recalculated'; shutil.rmtree(work, ignore_errors=True); work.mkdir()
 names = ['Monthly-Management-Report', 'Daily-Management-Report', 'DPR-new-layout', 'DPR-earlier-layout']
-subprocess.run(['soffice', '--headless', '--norestore', f'-env:UserInstallation=file://{work}/profile', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(work), *[str(src / f'{n}.xlsx') for n in names]], check=True, capture_output=True, timeout=170)
+from office import recalculate; recalculate([src / f'{n}.xlsx' for n in names], work)
 books = {n: openpyxl.load_workbook(work / f'{n}.xlsx', data_only=True) for n in names}
 
 def tables(report): return {x['name']: x for t in report['tables'] for x in [t, *t['breakdown']]}

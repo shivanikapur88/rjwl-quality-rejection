@@ -133,5 +133,6 @@ fi
 
 done
 # R128 (W11): the confirmed profile (production, HOLD, casting cell and daily allocation) on fresh databases of its own
+echo "GROUP confirmed profile"
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
 bash "$ROOT/tools/register/e2e/confirmed.sh" "$BASE_OUT/confirmed"

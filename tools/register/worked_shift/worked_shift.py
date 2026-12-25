@@ -20,8 +20,6 @@ RegisterWorkedShiftTests (REGISTER_WORKED_SHIFT_DIR). It prints only synthetic f
 """
 import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -246,13 +244,10 @@ def build(fx, path):
 
 
 def recalc(path):
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if not soffice:
-        sys.exit("--check needs LibreOffice (soffice) to recalculate the formulas.")
     out = tempfile.mkdtemp(prefix="worked_shift_")
-    profile = tempfile.mkdtemp(prefix="lo_profile_")
-    subprocess.run([soffice, f"-env:UserInstallation=file://{profile}", "--headless", "--calc", "--convert-to", "xlsx", "--outdir", out, path],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "practice"))
+    from office import recalculate   # R128: names the reason when LibreOffice does not finish
+    recalculate([path], out)
     return os.path.join(out, os.path.basename(path))
 
 
