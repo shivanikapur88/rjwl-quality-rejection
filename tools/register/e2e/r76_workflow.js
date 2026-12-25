@@ -305,9 +305,9 @@ async function m3_selected_beyond_loaded_pages(browser, base) {
         assert.equal(await page.locator('#selConfirm').isDisabled(), false, 'Confirm stays enabled');
         await shot(page, 'm3_beyond_loaded_pages');
         await page.locator('#selConfirm').click();
-        await page.locator('#dlg').getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+        await page.locator('#dlg').getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
         // R77 (Astra R76 H2): the actual wheel total of the frozen member (R76 said "1 bookings, 0 wheels": booking 52 was not on screen)
-        await page.locator('#dlg').getByText('1 bookings, 1 wheel, each at the version shown.', { exact: true }).waitFor({ timeout: 3000 })
+        await page.locator('#dlg').getByText('1 booking, 1 wheel, at the version shown.', { exact: true }).waitFor({ timeout: 3000 })
           .catch(async () => assert.fail('the wheel total of booking 52: ' + await said(page.locator('#dlg'))));
         await page.locator('#dlgOk').click();
         await until(page, async () => (await page.locator('#selResult').count()) === 1, 'confirmed');

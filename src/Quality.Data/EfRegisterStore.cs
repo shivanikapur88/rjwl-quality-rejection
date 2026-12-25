@@ -250,7 +250,7 @@ public sealed class EfRegisterStore : IRegisterStore
             (dies.TryGetValue(m.Id, out var ds) ? ds : []).OrderBy(d => Num(d.CavityNo)).ThenBy(d => d.CavityNo).Select(d => new DieInfo(d.Id, d.ModelId, d.CavityNo, d.IsActive)).ToList())).ToList();
     }
 
-    public async Task<(int Models, int Dies)> AddDiesAsync(IReadOnlyList<DieMasterRow> rows)
+    public async Task<(int Models, int Dies)> AddDiesAsync(IReadOnlyList<DieMasterRow> rows, int actor, DateTime at)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var models = await _db.Set<RegisterModelRow>().ToListAsync();
@@ -266,21 +266,40 @@ public sealed class EfRegisterStore : IRegisterStore
             var mid = byName[r.Model].Id;
             if (existing.Add((mid, r.Cavity))) { _db.Add(new RegisterDieRow { ModelId = mid, CavityNo = r.Cavity }); addedDies++; }
         }
+        if (addedModels + addedDies > 0) Recorded(Quality.Core.Common.AuditActions.DiesAdded, "RegisterDie", null, actor, at, null, new { models = addedModels, dies = addedDies });
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
         _db.ChangeTracker.Clear();
         return (addedModels, addedDies);
     }
 
-    public async Task<bool> SetDieActiveAsync(int dieId, bool active) =>
-        await _db.Set<RegisterDieRow>().Where(d => d.Id == dieId).ExecuteUpdateAsync(u => u.SetProperty(d => d.IsActive, active)) == 1;
+    /// <summary>R128: a change of who may book where, or of the model and die master, is kept with who made it and when, in the same
+    /// transaction as the change.</summary>
+    private void Recorded(string action, string type, string? id, int actor, DateTime at, object? before, object? after) =>
+        _db.AuditLog.Add(new Quality.Core.Entities.AuditLogEntry { UserId = actor, Action = action, EntityType = type, EntityId = id, Timestamp = at,
+            OldValue = before is null ? null : System.Text.Json.JsonSerializer.Serialize(before), NewValue = after is null ? null : System.Text.Json.JsonSerializer.Serialize(after) });
+
+    public async Task<bool> SetDieActiveAsync(int dieId, bool active, int actor, DateTime at)
+    {
+        await using var tx = await BeginAsync();
+        var changed = await _db.Set<RegisterDieRow>().Where(d => d.Id == dieId && d.IsActive != active).ExecuteUpdateAsync(u => u.SetProperty(d => d.IsActive, active)) == 1;
+        if (!changed) return await _db.Set<RegisterDieRow>().AnyAsync(d => d.Id == dieId);
+        Recorded(active ? Quality.Core.Common.AuditActions.DieActivated : Quality.Core.Common.AuditActions.DieDeactivated, "RegisterDie", dieId.ToString(System.Globalization.CultureInfo.InvariantCulture), actor, at, new { active = !active }, new { active });
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+        return true;
+    }
 
     public async Task<IReadOnlyList<string>> GetUserStationsAsync(int userId) =>
         await _db.Set<UserStationRow>().AsNoTracking().Where(x => x.UserId == userId).Select(x => x.StationCode).ToListAsync();
 
-    public async Task SetUserStationsAsync(int userId, IReadOnlyCollection<string> codes)
+    public async Task SetUserStationsAsync(int userId, IReadOnlyCollection<string> codes, int actor, DateTime at)
     {
         await using var tx = await BeginAsync();
+        var before = await _db.Set<UserStationRow>().AsNoTracking().Where(x => x.UserId == userId).Select(x => x.StationCode).OrderBy(x => x).ToListAsync();
+        var after = codes.Distinct().Order(StringComparer.Ordinal).ToList();
+        if (!before.ToHashSet().SetEquals(after))
+            Recorded(Quality.Core.Common.AuditActions.MakerStationsSet, "User", userId.ToString(System.Globalization.CultureInfo.InvariantCulture), actor, at, before, after);
         await _db.Set<UserStationRow>().Where(x => x.UserId == userId).ExecuteDeleteAsync();
         _db.Set<UserStationRow>().AddRange(codes.Distinct().Select(c => new UserStationRow { UserId = userId, StationCode = c }));
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
@@ -619,6 +638,20 @@ public sealed class EfRegisterStore : IRegisterStore
         if (rc < 0) throw new RegisterShiftBusyException();
     }
 
+    public async Task HoldEntriesAsync(IReadOnlyCollection<Guid> ids)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("HoldEntriesAsync runs inside the caller's transaction.");
+        // one request, one entry after the other in one fixed order (a set in one statement would be locked in an order the server chooses)
+        await _db.Database.ExecuteSqlRawAsync("""
+            DECLARE @all nvarchar(max) = {0}, @k int = 0, @s nvarchar(20);
+            WHILE @k * 36 < LEN(@all)
+            BEGIN
+                SELECT @s = Status FROM qa.RegisterSubmissions WITH (UPDLOCK, ROWLOCK) WHERE SubmissionId = CAST(SUBSTRING(@all, @k * 36 + 1, 36) AS uniqueidentifier);
+                SET @k += 1;
+            END
+            """, string.Concat(ids.Distinct().Order().Select(i => i.ToString("D"))));
+    }
+
     public async Task<DecisionGroup?> GetDecisionGroupAsync(Guid groupId) =>
         await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().Where(x => x.GroupId == groupId)
             .Select(x => new DecisionGroup(x.GroupId, x.Decision, x.DecidedBy, DateTime.SpecifyKind(x.DecidedAt, DateTimeKind.Utc), x.Note, x.MemberCount, x.Members)).FirstOrDefaultAsync();
@@ -629,7 +662,7 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("TryAddDecisionGroupAsync runs inside the group's transaction.");
         // the group number's lock first: a second copy of the same group waits here, then finds the row
-        await HoldKeyAsync($"qr-register-group:{g.GroupId:D}");
+        await HoldKeyAsync(RegisterService.GroupKey(g.GroupId));
         if (await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
         // R62 (Astra R61 H1): a number closed by a refusal or a settle (or reserved by db/24) is never recorded
         if (await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
@@ -638,9 +671,9 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
-    public Task<DecisionGroup?> CloseGroupIdAsync(Guid groupId) => InTransactionAsync(async () =>
+    // R128: the number's lock alone; two people closing two different numbers never wait for each other
+    public Task<DecisionGroup?> CloseGroupIdAsync(Guid groupId) => InChainAsync(RegisterService.GroupKey(groupId), async () =>
     {
-        await HoldKeyAsync($"qr-register-group:{groupId:D}");
         if (await GetDecisionGroupAsync(groupId) is { } g) return g;
         if (!await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == groupId))
         {

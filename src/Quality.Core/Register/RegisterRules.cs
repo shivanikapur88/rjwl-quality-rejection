@@ -26,6 +26,11 @@ public static class RegisterValidation
         var e = new List<string>();
         if (p.HoldTag is { } tag && (tag.Length > 80 || tag.Any(char.IsControl))) e.Add("Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.");
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
+        // R128: no text without a limit (the form's own limits). A longer text already stored may stay when another field is corrected.
+        Need(!(p.Remarks?.Length > 500) || p.Remarks == before?.Remarks, "Keep the remarks to 500 characters.");
+        Need(new[] { p.Category, p.DetectionStage, p.SourceStage, p.Defect, p.CastingCell, p.ProductionStage, p.WheelId, p.CastingShift, p.LeakResult, p.ReworkStage, p.ReworkOperation, p.FromLocation,
+            p.ToLocation, p.Direction, p.WipLocation, p.WipBoundary, p.DeviceCapturedAt, p.DetectionSource, p.DetectionShift, p.DetectedLocal, p.BookingPoint, p.WorkLocation }
+            .All(t => t is null || t.Length <= 200) || before is not null, "One of the texts is too long.");
         static bool Pos(int? n, int max = 99999) => n is > 0 && n <= max;
         switch (kind)
         {
@@ -223,6 +228,8 @@ public sealed record MachineShiftRow(int MachineId, string State, long? Produced
     public long Setting { get; init; }
     public long Mr { get; init; }
     public long Cram { get; init; }
+    /// <summary>R128 D15: with no approved count, a count that was entered: "awaiting" verification or approval, or "returned".</summary>
+    public string? CountWaits { get; init; }
 }
 
 public static class MachineShiftRules
@@ -487,7 +494,8 @@ public static class RegisterCatalogue
 public static class DieRules
 {
     public const int ProvisionalExposure = 2000;   // provisional threshold, pending plant sign-off
-    public sealed record DieRow(string Die, long WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
+    /// <param name="WheelsCast">R128 (D7): null when the die has no count, or one without a number. Never shown as 0.</param>
+    public sealed record DieRow(string Die, long? WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
     /// <summary>Die figures from posted register facts: wheels cast (casting production on the die), and the die's
     /// casting-origin rejects: warm-up and casting defects at GDC plus CRAM found later. MR and setting are not the die's.</summary>
     public static IReadOnlyList<DieRow> FromFacts(IReadOnlyList<PostedFact> facts, IReadOnlySet<int> castingShops, Func<int, string> dieName)
@@ -495,14 +503,15 @@ public static class DieRules
         var withDie = facts.Where(f => f.Payload.DieId is int).ToList();
         return Compare(withDie.GroupBy(f => f.Payload.DieId!.Value).Select(g => (
             dieName(g.Key),
-            g.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId)).Sum(f => (long)(f.Payload.Produced ?? 0)),
+            Cast(g.Where(f => f.Kind == RegisterKinds.Production && f.Payload.ProductionStage == null && castingShops.Contains(f.ShopId)).ToArray()),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting).Sum(f => f.Payload.Quantity ?? 0),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category == RejectCategory.CRAM).Sum(f => f.Payload.Quantity ?? 0),
             0)));
+        static long? Cast(PostedFact[] counts) => counts.Length == 0 || counts.Any(f => f.Payload.Produced is null) ? null : counts.Sum(f => (long)f.Payload.Produced!.Value);
     }
 
-    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, long Cast, int Cr, int Cram, int Mr)> dies) =>
-        dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast, 2, MidpointRounding.AwayFromZero) : null, d.Cast < ProvisionalExposure))
+    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, long? Cast, int Cr, int Cram, int Mr)> dies) =>
+        dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast.Value, 2, MidpointRounding.AwayFromZero) : null, !(d.Cast >= ProvisionalExposure)))
             .OrderByDescending(r => r.Provisional ? -1 : r.Rate ?? -1).ToList();
 }
 

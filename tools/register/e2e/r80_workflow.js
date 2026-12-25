@@ -78,7 +78,7 @@ async function q1_bounds_in_confirmation(browser, base) {
       if (ok) {
         assert.equal(off, false, name + ': a booking within the server\'s bounds is confirmable');
         await page.locator('#selConfirm').click();
-        await page.locator('#dlg').getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+        await page.locator('#dlg').getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
         await page.locator('#dlgCancel').click();
       } else {
         assert.match(text, MISSING, name + ': said as not shown in full');

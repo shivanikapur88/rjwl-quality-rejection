@@ -288,6 +288,7 @@ public sealed partial class RegisterTests
             // claimed for a shift B entry, or a save from before this stint, is judged at receipt and needs today's allocation.
             var early = DateTimeOffset.Parse("2036-09-17T03:30:00Z");   // 09:00 IST, before the stint started at 09:10
             Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(early), stint: stint, queuedAt: early)).Code);
+            f.Clock.Now = DateTimeOffset.Parse("2036-09-17T09:00:00Z");   // R128: 14:30 IST, shift B has begun
             var stintB = (await Start(op, "GDC-CAST", d, "B", f.G1)).Body.GetProperty("id").GetGuid();
             Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "B", RegisterKinds.Rejection, At(saved) with { DetectionShift = "B" },
                 stint: stintB, queuedAt: saved)).Code);

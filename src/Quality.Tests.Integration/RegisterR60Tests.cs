@@ -115,6 +115,7 @@ public sealed partial class RegisterTests
     {
         var D = new DateOnly(2034, 5, 6);
         await using var fl = await FloorAsync(D, "R60D", levels: 2, plantPunch: true);
+        fl.Clock.Now = fl.Clock.Now.AddHours(16);   // R128: shift C has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "C", fl.M1)).Status);
         RegisterPayload P(string defect) => Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, defect, model: fl.Model, die: fl.Die1);
         var posted = await Punch(fl.OpM, "MC-LINE", D, "C", RegisterKinds.Rejection, P("CHATTERING"));
@@ -195,6 +196,7 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await Correct(1, Rej(fl.M1, RejectCategory.Setting, "MC", "MC", 4, model: fl.Model))).Status);
 
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, setting, 2, Decisions.Return, ReturnReasons.WrongDefect)).Status);
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         var rebook = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{setting}/rebook",
             new RebookRequest(Guid.NewGuid(), 2, "MC-LINE", D, "B", Rej(fl.M1, RejectCategory.MR, "MC", "MC", 4, "CHATTERING", model: fl.Model), "shift")));
         Assert.Equal(HttpStatusCode.BadRequest, rebook.Status);
@@ -206,6 +208,7 @@ public sealed partial class RegisterTests
     {
         var D = new DateOnly(2034, 5, 9);
         await using var fl = await FloorAsync(D, "R60G", levels: 2, plantPunch: true);
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: 14:30 in the plant, both shifts have begun
         var op2 = await F.CreateUserAsync("QualityInspector", "CNC");
         Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync($"/api/register/admin/users/{op2.Id}/stations", new[] { "LEAK" })).StatusCode);
         var op2c = ClientFor(fl.App, await F.LoginAsync(op2.Username, op2.Password));

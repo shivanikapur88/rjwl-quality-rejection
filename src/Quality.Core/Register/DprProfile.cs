@@ -13,6 +13,10 @@ public sealed record DprProfile(string Version, int FirstRow)
 {
     public static readonly DprProfile Earlier = new("earlier", DprLayout.TrendsFirstRow), StageWise = new("stage-wise-1", 45);
     public bool IsStageWise => this == StageWise;
+    /// <summary>R128 (WS5): the layout's name on the workbook and on the screen.</summary>
+    public string Title => IsStageWise ? "New plant layout (stage-wise)" : "Earlier plant layout";
+    /// <summary>The published morning dashboard reads the earlier layout only (decision 35). It refuses this one: column AE of "GDC Stage" is not the rejected quantity there.</summary>
+    public bool DashboardReads => !IsStageWise;
     public const string Marker = "Layout version: ", PostOps = "Post Operation", WarmUps = "Warm-Up shot details", CramAll = "CRAM+PT+FI", CramDays = "CRAM by day", NetHead = "Machining production (excluding setting)";
 
     // columns of the new layout (0-based) that the earlier one does not have, or has with another meaning
@@ -33,12 +37,18 @@ public sealed record DprProfile(string Version, int FirstRow)
 
     private const string Qty = @"(?:\s*\(?\s*(?:qty|quantity|nos\.?|pcs\.?)\s*\)?)?\.?", Pct = @"\s*(?:\(\s*%\s*\)|%|percent|percentage)\s*(?:age)?", Rej = @"rej(?:\.|ection|ections|ects)?";
     private static Regex Rx(string p) => new("^(?:" + p + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    /// <summary>The counted columns of the new layout: their own heading and name.</summary>
-    public static readonly IReadOnlyDictionary<int, (Regex Head, string Name)> Counted = new Dictionary<int, (Regex, string)>
+    /// <summary>R128 (M2): a heading that a column may have: a pattern, or the contract of the production headings.</summary>
+    public sealed class Heading(Func<string, bool> known)
     {
-        [DprLayout.TGdc] = (Rx(@"(?:gdc|casting)(?:\s+shop)?\s+(?:production|prod\.?)" + Qty), "casting production"),
+        public bool IsMatch(string heading) => known(heading);
+        public static implicit operator Heading(Regex r) => new(r.IsMatch);
+    }
+    /// <summary>The counted columns of the new layout: their own heading and name.</summary>
+    public static readonly IReadOnlyDictionary<int, (Heading Head, string Name)> Counted = new Dictionary<int, (Heading, string)>
+    {
+        [DprLayout.TGdc] = (new(ProductionHeading.IsCasting), "casting production"),
         [DprLayout.TCr] = (Rx(@"(?:consolidated\s+|total\s+)?(?:cr|casting\s+" + Rej + ")" + Qty), "consolidated CR"),
-        [DprLayout.TMc] = (Rx(@"(?:actual\s+)?(?:m/?c|machining|machine\s+shop)\s+(?:production|prod\.?)(?:\s*\(?\s*(?:net\s+of|excl(?:\.|uding)?|without)\s+setting(?:\s+wheels?)?\s*\)?)?" + Qty), "machining production excluding setting"),
+        [DprLayout.TMc] = (new(ProductionHeading.IsNetMachining), "machining production excluding setting"),
         [DprLayout.TMr] = (Rx(@"(?:actual\s+)?(?:mr|machining\s+" + Rej + ")" + Qty), "actual MR"),
         [DprLayout.TCram] = (Rx(@"(?:consolidated\s+|overall\s+|total\s+)?cram(?:\s+" + Rej + ")?" + Qty), "consolidated CRAM"),
         [DprLayout.TWarm] = (Rx(@"warm[-\s]?up(?:\s+(?:shots?|" + Rej + "))?" + Qty), "warm-up rejection"),
@@ -53,10 +63,6 @@ public sealed record DprProfile(string Version, int FirstRow)
         [PlantRate] = Rx(@"(?:overall|total)(?:\s+plant)?(?:\s+" + Rej + ")?" + Pct + @"|(?:overall|total)\s+plant\s+" + Rej), [PlantTarget] = Rx(@"(?:overall\s+|total\s+)?target(?:" + Pct + ")?"),
         [DprLayout.TDispatch] = Rx(@"(?:total\s+)?(?:dispatch|despatch|desp\.?)" + Qty),
     };
-
-    // column D of the stage sheets
-    private static readonly Regex ProductionHead = new(@"\bprod|\breceived\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), OfMachining = new(@"machin|\bm/?c\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-        OfCasting = new(@"\bcast|\bgdc\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), WithoutSetting = new(@"\bexcl|\bwithout\b|\bw/o\b|\bnet\b|\bless\b|\bminus\b|\bex\b|[-\u2010-\u2015\u2212]\s*setting|\bafter\s+setting|\bnot\s+incl|\bactual\b(?!.*\bincl)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // the plant's own sheet has a title over each group of columns (row 44) and short headings under it ("Prod." twice): the title says which one it is
     private static readonly Regex GdcGroup = Rx(@"gdc|casting(?:\s+shop)?|gdc\s*&\s*post\s+operations?"), LaterGroup = Rx(@"(?:m/?c|machine|machining)(?:\s+shop)?\s*&\s*pt\s*&\s*(?:final|fi)(?:\s+inspection)?"), Prod = Rx(@"prod(?:\.|uction)?" + Qty);
@@ -146,42 +152,58 @@ public sealed record DprProfile(string Version, int FirstRow)
                 continue;
             }
             if (name == DprSheets.Gdc && !Counted[DprLayout.TWarm].Head.IsMatch(g.Text(2, DprLayout.GdcWarm))) throw Refuse(DprLayout.GdcWarm, $"{Shown(g.Text(2, DprLayout.GdcWarm))} is not a heading for warm-up, which the new layout has in this column.");
-            var made = g.Text(2, 3) is { Length: > 0 } own ? own : g.Text(1, 3);   // the plant's later sheets have it one row higher
-            if (!ProductionHead.IsMatch(made) || (casting ? OfMachining : OfCasting).IsMatch(made)) throw Refuse(3, $"{Shown(made)} is not a heading for {(casting ? "casting" : "machining")} production, which the new layout has in this column.");
-            if (name == DprSheets.Mr && WithoutSetting.IsMatch(made)) throw Refuse(3, $"{Shown(made)}: this sheet has production including the setting wheels, which are taken off once by their own column.");
+            var made = ProductionHeading.Stage(g);   // the plant's later sheets have it one row higher
+            if (ProductionHeading.Fault(name, made, Shown(made)) is string fault) throw Refuse(3, fault);
             if (casting && fresh.Count < NewCasting.Count) throw Refuse(qty, $"the casting columns are those of the earlier layout ({string.Join(" and ", NewCasting.Where(n => fresh.All(h => DprReconcile.Norm(h.Text) != DprReconcile.Norm(n))))} missing), but \"{DprSheets.Trends}\" has the new one.");
             foreach (var twice in heads.Where(h => h.Col < qty && h.Text != "").GroupBy(h => DprReconcile.Norm(h.Text)).Where(x => x.Count() > 1))
                 throw Refuse(twice.Last().Col, $"the heading {Shown(twice.Last().Text)} is there twice (also {Xlsx.ColName(twice.First().Col)}3), so its count is not certain.");
         }
     }
 
-    /// <summary>The calculated columns of one day are checked against the plant's confirmed calculation: a rate on another basis, a subtotal added
-    /// twice or a zero that stands for a missing count is named, never copied.</summary>
-    public static void CheckDay(Xlsx.Grid g, int r, DprDay d, long? total, Action<int, string, string?, string?> fails, Action<string> note)
+    /// <summary>The calculated columns of one day are checked against the plant's confirmed calculation: a rate on another basis or shown a hundred times
+    /// too high, a subtotal added twice or a zero that stands for a missing count is named, never copied.</summary>
+    /// <param name="blankMatters">a day row: a rate that is missing beside a count is a point to look at</param>
+    internal static void CheckDay(Xlsx.Grid g, int r, DprDay d, long? total, bool blankMatters, Action<int, string, string, string?, string?> fails, Action<int, string, string, string?, string?> open, Action<string> note)
     {
         long? sum = d.CrRecorded is null && d.Mr is null && d.CramRecorded is null ? null : (d.CrRecorded ?? 0L) + (d.Mr ?? 0) + (d.CramRecorded ?? 0);
-        if (total is long t && sum is long s && t != s) fails(PlantTotal, "the total plant rejection is not CR + MR + CRAM", N(t), N(s));
+        if (total is long t && sum is long s && t != s) fails(PlantTotal, DprControl.Fails, "the total plant rejection is not CR + MR + CRAM", N(t), N(s));
         foreach (var (c, name, lost, made) in new[] { (CrRate, "CR %", (long?)d.CrRecorded, d.GdcProduction), (MrRate, "MR %", d.Mr, d.MachiningProduction),
                      (CramRate, "CRAM %", d.CramRecorded, d.MachiningProduction), (PlantRate, "overall %", sum, d.GdcProduction) })
         {
-            var cell = Xlsx.ColName(c) + (r + 1);
-            if (g[r, c] is XlsxBad) { note($"{DprSheets.Trends}!{cell}: {name} shows an Excel error. It was not used."); continue; }
-            if (g[r, c] is not double v) continue;
-            if (made is not > 0) { if (lost > 0 || v != 0) note($"{DprSheets.Trends}!{cell}: {name} shows {v.ToString(CultureInfo.InvariantCulture)} but there is no production to divide by. It was not used."); continue; }
-            bool Same(double rate) => Math.Abs(v - rate) < 0.000051 || Math.Abs(v - 100 * rate) < 0.0051;   // a fraction, or a number of percent
-            var right = (double)(lost ?? 0) / made.Value;
-            if (Same(right)) continue;
-            var gross = c is MrRate or CramRate && d.SettingUsage is > 0 and var used && Same((double)(lost ?? 0) / (made.Value + used));
-            fails(c, gross ? $"{name} is divided by production including setting" : $"{name} does not follow from the counts of the day", v.ToString("0.######", CultureInfo.InvariantCulture), right.ToString("0.######", CultureInfo.InvariantCulture));
+            var head = Head(g, c).Text;
+            if (g[r, c] is not null && head != "" && !Other[c].IsMatch(head)) { fails(c, DprControl.Fails, $"{Shown(head)} is not a heading for {name}, which the new layout has in this column", null, null); continue; }
+            var setting = c is MrRate or CramRate && d.SettingUsage is > 0 ? d.SettingUsage : null;
+            DprRate.Check(g, r, c, name, head.Contains('%') || head.Contains("percent", StringComparison.OrdinalIgnoreCase), lost ?? 0, [made], true, blankMatters && lost is not null,
+                (k, what, had, right) => fails(c, k, what, had, right), (k, what, had, right) => open(c, k, what, had, right), note, setting is null ? null : "divided by production including setting", made + setting);
         }
     }
+    /// <summary>R128 (M3): the cells that a calculated figure of "Rej. Trends" is made from.</summary>
+    internal static (string Name, int[] Allowed, int Needed)? MadeFrom(int c) => c switch
+    {
+        CrRate => ("CR %", [DprLayout.TGdc, DprLayout.TCr], DprLayout.TGdc), MrRate => ("MR %", [DprLayout.TMc, DprLayout.TMr], DprLayout.TMc), CramRate => ("CRAM %", [DprLayout.TMc, DprLayout.TCram], DprLayout.TMc),
+        PlantRate => ("the overall %", [DprLayout.TGdc, DprLayout.TCr, DprLayout.TMr, DprLayout.TCram, PlantTotal], DprLayout.TGdc), PlantTotal => ("the total plant rejection", [DprLayout.TCr, DprLayout.TMr, DprLayout.TCram], -1), _ => null,
+    };
     private static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>R128 (WS5): what the figures of the exported workbook stand for, on the sheet itself: rows 3 to 8 of "Rej. Trends", the version first.</summary>
+    internal IReadOnlyList<string> About(DprMonth m) =>
+    [
+        Marker + Version, $"Layout: {Title}." + (DashboardReads ? "" : " Not for the morning dashboard, which reads the earlier layout only."),
+        $"Period: {m.First.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)} to {m.Last.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}. {m.Days.Count} of {m.Last.Day} days have figures; an empty cell means nothing recorded, never 0.",
+        IsStageWise ? "CR = warm-up + casting defects + Post Operations. Setting is not in CR; the setting wheels have a column of their own."
+            : "CR = warm-up + casting defects (with those found at Post Operations) + the column \"Machine setting\". The register writes 0 there: no setting wheel is in CR.",
+        IsStageWise ? $"Machining production on this sheet is net, without the setting wheels. On \"{DprSheets.Mr}\" it is gross, with the setting wheels, and their column takes them off once."
+            : $"Machining production is net, without the setting wheels, here and on \"{DprSheets.Mr}\".",
+        IsStageWise ? "Percentages: CR and overall rejection over casting production, MR and CRAM over machining production without setting. Each is a quantity over a quantity; percentages are never added."
+            : "This layout is exported without percentages. Taken from it, CR is over casting production, MR and CRAM over machining production without setting.",
+    ];
 
     /// <summary>"Rej. Trends" in the new layout. Rates are formulas on true fractions; a rate without production stays blank.</summary>
     internal static Xlsx.SheetBuilder Trends(DprMonth m, string source, List<string> problems, List<string> notes)
     {
         var s = new Xlsx.SheetBuilder(DprSheets.Trends) { HeadRow = StageWise.FirstRow - 1 };
-        s.Set(0, 0, "Rejection trends: exported from the shop-floor register").Set(1, 0, source).Set(2, 0, Marker + StageWise.Version);
+        s.Set(0, 0, "Rejection trends: exported from the shop-floor register").Set(1, 0, source);
+        var about = StageWise.About(m); for (var i = 0; i < about.Count; i++) s.Set(2 + i, 0, about[i]);
         string[] heads = ["Date", "Casting production", "Consolidated CR", "CR %", "CR target", "Heat treatment qty", "Machining production (excluding setting)", "Actual MR", "MR %", "MR target",
             "Consolidated CRAM", "CRAM %", "CRAM target", "Overall plant rejection %", "Overall target", "Dispatch qty", "", "Warm-up rejection", "Setting wheels", "Total plant rejection qty"];
         for (var c = 0; c < heads.Length; c++) if (heads[c] != "") s.Set(StageWise.FirstRow - 1, c, heads[c]);

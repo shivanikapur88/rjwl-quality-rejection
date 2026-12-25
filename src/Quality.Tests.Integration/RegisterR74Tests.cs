@@ -96,6 +96,7 @@ public sealed partial class RegisterTests
             new CorrectRequest(1, Weld("G3B4", "3B", 2, fl.Model, Stages.Machining), "welding"))), WeldRules.Code, 2);
         // a rebook that brings two welds is refused; nothing is booked under the new id
         var rebookId = Guid.NewGuid();
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         WeldRefused(await Rebook(fl.OpM, firstId, 1, "MC-LINE", D, "B", Weld("G3B4", "3B", 2, fl.Model, Stages.Machining), rebookId, "rebook"), WeldRules.Code, 2);
         Assert.Equal(HttpStatusCode.NotFound, (await Get(fl.OpM, $"/api/register/submissions/{rebookId}")).Status);
         // the corrections with one weld go through

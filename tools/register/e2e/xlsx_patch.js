@@ -46,4 +46,4 @@ function patchXlsx(buf, sheet, cells) {
   part.data = Buffer.from(xml, 'utf8');
   return writeZip(entries);
 }
-module.exports = { patchXlsx };
+module.exports = { patchXlsx, readZip };

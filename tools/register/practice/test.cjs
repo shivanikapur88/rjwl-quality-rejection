@@ -29,7 +29,7 @@ const {chromium}=require('playwright');
        console.log(bad?'CHECK':'OK',name,width,JSON.stringify(checks));
      }
    }
-   await page.screenshot({path:dir+'/screens/'+name+'.jpg',fullPage:true,quality:89});
+   await require('./picture.cjs')(page,dir+'/screens/'+name+'.jpg',/^2[12]-/.test(name)?'#reportDemo':null);
  };
  await page.click('#reportDemo > summary');
  const mg=page.locator('#reportDemo .mgPanel');

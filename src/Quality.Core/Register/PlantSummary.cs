@@ -56,7 +56,10 @@ public sealed partial record ManagementReport
             null when basis == ProductionRules.Basis.Gross => "Check deductions",
             null => "Missing production", 0 => "Zero production", _ => "Recorded"
         };
-        Input("Casting", "Casting production", q.Casting, "Wheels cast", Made(q.Casting, q.CastingBasis));
+        // R128 (W7): a total is not "Recorded" while the summary says that some of its counts are missing or in conflict
+        static string Counted(string made, string? stage) => made != "Recorded" || stage == null ? made :
+            string.Join(" · ", new[] { "Missing production", "Conflicting counts", "Mixed basis", MissingDay }.Where(g => stage.Contains(g, StringComparison.Ordinal))) is { Length: > 0 } gaps ? gaps : made;
+        Input("Casting", "Casting production", q.Casting, "Wheels cast", Counted(Made(q.Casting, q.CastingBasis), S(Stages.Gdc)));
         Input("Casting", "Warm-up", q.WarmUp, "Counted once, in GDC rejection");
         Input("Casting", "Casting defects", q.CastingDefects, "Found at GDC");
         Rated("Casting", PlantRates.GdcRejection);
@@ -64,7 +67,7 @@ public sealed partial record ManagementReport
         Rated("Casting", PlantRates.ConsolidatedCr);
         Input("Machining", "Gross production", q.Gross, "Machined, including setting", q.MachiningBasis == ProductionRules.Basis.Historical ? "Historical net" : null);
         Input("Machining", "Setting", q.Setting, "Deducted once");
-        Input("Machining", "Actual production", q.Machining, q.MachiningBasis == ProductionRules.Basis.Historical ? "Recorded without setting" : "Gross − setting", Made(q.Machining, q.MachiningBasis));
+        Input("Machining", "Actual production", q.Machining, q.MachiningBasis == ProductionRules.Basis.Historical ? "Recorded without setting" : "Gross − setting", Counted(Made(q.Machining, q.MachiningBasis), S(Stages.Machining)));
         Input("Machining", "MR including setting", q.MrWithSetting, "All machining rejection except CRAM");
         Rated("Machining", PlantRates.ActualMr);
         foreach (var key in cram.Append(PlantRates.OverallCram)) Rated("CRAM", key);
@@ -167,13 +170,13 @@ public sealed partial record ManagementReport
         foreach (var (a, b) in before.Rates().Zip(revised.Rates()))
             compare.Rows.Add([a.Measure, a.Rejects, b.Rejects - a.Rejects, b.Rejects, a.Production, b.Production, a.Percent, b.Percent, Points(a.Percent, b.Percent)]);
 
-        var list = bridge.Detail("Effect of each approval on the official rate", "Approved UTC", "Day / shift", "Stage", "Category", "Action", "Before", "After", "Change",
+        var list = bridge.Detail("Effect of each approval on the official rate", "Approved IST", "Day / shift", "Stage", "Category", "Action", "Before", "After", "Change",
             "Affected rate", "Rate before %", "Rate after %", "Plant rate before %", "Plant rate after %", "Reason", "Authorised by", "Booking");
         var byId = records.ToDictionary(s => s.SubmissionId);
         var state = baseline.ToDictionary(f => f.SubmissionId);
         var tally = new PlantRates.Tally();
         foreach (var f in baseline) tally.Add(f, x.Stage(f));
-        bool incomplete = false;
+        bool incomplete = false; var was = tally.Result();
         static long? Value(PostedFact? f) => f == null ? null : f.Kind == RegisterKinds.Production ? f.Payload.Produced : f.Payload.Quantity;
         foreach (var a in records.Where(s => s.Status == SubmissionStatus.Approved && s.ApprovedAt > at && s.Kind is RegisterKinds.Production or RegisterKinds.Rejection)
             .OrderBy(s => s.ApprovedAt).ThenBy(s => s.ApprovalSeq))
@@ -183,19 +186,19 @@ public sealed partial record ManagementReport
             if (root.AmendsSubmissionId != null || !a.IsReversal && a.ApprovedPayload == null) { incomplete = true; continue; }
             state.TryGetValue(root.SubmissionId, out var old);
             var next = a.IsReversal ? null : new PostedFact(root.SubmissionId, root.Kind, root.ShopId, root.ProductionDate, root.ShiftCode, a.ApprovedPayload!, a.ApprovedAt!.Value);
-            var was = tally.Result();
             if (old != null) tally.Add(old, x.Stage(old), -1);
             if (next != null) { tally.Add(next, x.Stage(next)); state[root.SubmissionId] = next; } else state.Remove(root.SubmissionId);
             var now = tally.Result();
             var shown = (next ?? old)?.Payload ?? root.ApprovedPayload ?? new RegisterPayload();
+            var earlier = was; was = now;   // R128: the state before an approval is the state after the one before it
             if (shown.ProductionStage != null) continue;
             var stage = root.Kind == RegisterKinds.Production ? next != null || old != null ? x.Stage((next ?? old)!) : null : shown.DetectionStage;
             var key = root.Kind == RegisterKinds.Production ? stage == Stages.Gdc ? PlantRates.ConsolidatedCr : PlantRates.ActualMr :
                 shown.Category is RejectCategory.WarmUp or RejectCategory.Casting ? PlantRates.ConsolidatedCr : shown.Category == RejectCategory.CRAM ? PlantRates.OverallCram : PlantRates.ActualMr;
-            list.Rows.Add([a.ApprovedAt!.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), $"{root.ProductionDate:yyyy-MM-dd} / {root.ShiftCode}", stage,
+            list.Rows.Add([PlantTime(a.ApprovedAt!.Value), $"{root.ProductionDate:yyyy-MM-dd} / {root.ShiftCode}", stage,
                 root.Kind == RegisterKinds.Production ? "Production" : shown.Category, a.IsReversal ? "Reversal" : a.AmendsSubmissionId != null ? "Amendment" : "Late approval",
-                Value(old), Value(next), (Value(next) ?? 0) - (Value(old) ?? 0), was.Of(key).Measure, was.Of(key).Percent, now.Of(key).Percent,
-                was.Of(PlantRates.PlantRejection).Percent, now.Of(PlantRates.PlantRejection).Percent, a.Reason, a.ApprovedBy, a.SubmissionId.ToString("D")]);
+                Value(old), Value(next), (Value(next) ?? 0) - (Value(old) ?? 0), now.Of(key).Measure, earlier.Of(key).Percent, now.Of(key).Percent,
+                earlier.Of(PlantRates.PlantRejection).Percent, now.Of(PlantRates.PlantRejection).Percent, a.Reason, a.ApprovedBy, root.SubmissionId.ToString("D")]);   // R128 (W7): the original booking; the decision is in the list above
         }
         bridge.Detail("Official adjustment check", "Check", "State").Rows.Add(["Reported figures and listed approvals give the revised figures", !incomplete && tally.Result() == revised ? "Matched" : "Review required"]);
     }

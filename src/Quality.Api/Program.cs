@@ -256,11 +256,16 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     foreach (var ip in knownProxies) o.KnownProxies.Add(IPAddress.Parse(ip));
 });
-builder.Services.AddControllers().ConfigureApiBehaviorOptions(o =>
+builder.Services.AddControllers(o => o.Filters.Add<RequestBounds>()).ConfigureApiBehaviorOptions(o =>
     // Model-binding errors (missing body, wrong type) get the same problem shape with a stable "code" as every other error.
     o.InvalidModelStateResponseFactory = ctx =>
     {
-        var problem = new Microsoft.AspNetCore.Mvc.ValidationProblemDetails(ctx.ModelState)
+        // R128: which field was wrong is said; the reader's own text ("could not be converted to Quality.Core…") is not
+        static string Said(Microsoft.AspNetCore.Mvc.ModelBinding.ModelError x, bool body) =>
+            System.Text.RegularExpressions.Regex.Match(x.ErrorMessage, "missing required propert[^:]*: (['\\w, ]+)") is { Success: true } m ? $"Missing: {m.Groups[1].Value.Replace("'", "")}."
+            : x.Exception is null && !body && x.ErrorMessage.Length > 0 && !x.ErrorMessage.Contains("could not be converted", StringComparison.Ordinal) ? x.ErrorMessage : "This value is not valid.";
+        var errors = ctx.ModelState.Where(e => e.Value is { Errors.Count: > 0 }).ToDictionary(e => e.Key, e => e.Value!.Errors.Select(x => Said(x, e.Key.StartsWith('$'))).Distinct().ToArray());
+        var problem = new Microsoft.AspNetCore.Mvc.ValidationProblemDetails(errors)
         { Status = 400, Title = "The request was not valid.", Detail = "Check the fields and try again." };
         problem.Extensions["code"] = "validation";
         return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(problem) { ContentTypes = { "application/problem+json" } };
@@ -322,6 +327,20 @@ app.Use(async (ctx, next) =>
             ctx.Request.Path = "/register/stale.js";
     }
     await next();
+});
+// R128: an answer of the API is one person's own: it is never kept by a browser or a proxy, and is read as the type it says it is.
+// (The tablet keeps what it needs offline in its own storage, not in the browser's cache.)
+app.Use((ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api"))
+        ctx.Response.OnStarting(() =>
+        {
+            var h = ctx.Response.Headers;
+            if (string.IsNullOrEmpty(h.CacheControl)) h.CacheControl = "no-store";
+            h.XContentTypeOptions = "nosniff";
+            return Task.CompletedTask;
+        });
+    return next();
 });
 app.UseDefaultFiles();
 app.UseStaticFiles();

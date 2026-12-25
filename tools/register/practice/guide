@@ -1,9 +1,11 @@
-R127    |    SHOP-FLOOR REVIEW
+R128    |    SHOP-FLOOR REVIEW
 Synthetic practice only    •    No installation required
 
-    Sample machines and defect options. No daily assignments.
-    Handover is simulated. Practice totals reset on reload.
-    The PDFs and downloaded workbooks are fixed examples.
+    Every machine, model, name and figure is invented.
+    You can act as the maker, the Section Incharge and two HODs.
+    Nothing is sent. Changing the role keeps the entries. Reset,
+    or loading the page again, starts afresh.
+    The PDFs and workbooks are fixed examples.
 
 1   Extract the folder. Open 01-TRY-IN-BROWSER.html in Chrome or Edge.
     Use the operator form below the instructions. If local HTML is blocked
@@ -12,11 +14,14 @@ Synthetic practice only    •    No installation required
     wheel. Record gross production of 50, including the setting wheel.
     Open Practice Entries and Machining Calculations. Check 1 / 49 = 2.04%.
     A setting entry and an MR entry each represent one wheel.
-3   Try a HOLD for a different wheel. Keep it separate. In QM Preview,
-    use the HOLD register to simulate confirmation by the Section Incharge.
-    As maker, use the same tag, model and confirmed cavity when booking.
-    Check the time. A HOLD uses confirmation time. Release without a
-    rejection is prohibited. Practice has no real approval or final close.
+3   Try a HOLD for a different wheel. Keep it separate. Use "Practice as"
+    above the tablet screen and change to Section Incharge. Confirm the
+    cavity, then change back to Maker and book the wheel against its tag.
+    As Section Incharge verify the booking, or return it with a reason.
+    As HOD approve it. The HOLD then closes by itself. The Morning and
+    Period figures change only after the approval, never before it.
+    As HOD amend or reverse an approved booking. A second HOD must sign
+    that. The roles are for practice only and are not a login.
 4   Try casting production. Choose cell, machine, model and cavity.
     Change station. PO uses casting production. PT and FI use machining
     production after setting. Cavity percentages use casting production for the same
@@ -26,7 +31,7 @@ Synthetic practice only    •    No installation required
     phenomenon, model and cavity. Review the saved entry. Use screens
     29–33 to compare the stages. Operations never add to reject totals.
 5   Open Management Report at the top. It uses a separate fixed example.
-    Review the Excel, PDF and 33 screens. In Worked-shift.xlsx edit only
+    Review the Excel, PDF and 33 screens. All show the same shift. In Worked-shift.xlsx edit only
     existing input rows. The example has 200 gross, 10 including 4 setting,
     196 actual, 6 MR, 190 after MR and a rate of 3.06%.
 6   Try Hindi, narrow-screen use, Back, Keep draft, Resume, Cancel, Save,
@@ -34,18 +39,12 @@ Synthetic practice only    •    No installation required
     and reset after review. Do not use live information or real masters.
 
 Please confirm
-• PT and FI use actual production of 196. Verify the display.
-• Should downstream cavity comparisons match the casting date and shift
-  or production in the selected report period? Please share the formula.
-• How should a reject on an idle day affect the next production day
-  without counting it twice in the month? Does zero complete reporting?
-• Does the HOLD deadline mean 24 hours or the following production day?
-  Reuse follows closure. Approval closes matching HOLDs. How should
-  a confirmed wheel missed before shift end or expiry be handled?
-• Which cell-to-machine combinations apply? Please confirm the historical
-  shift schedule, defect lists, rework operations, and translated labels.
-• Which roles may see each report? The baseline is production-day start.
-  Please share the revised blank DPR headings through the approved channel.
+• Which machine list applies at Post Operations, PT and FI?
+• Which model and cavity pairs still waiting may be opened?
+• Which cell-to-machine combinations apply, and from which date?
+• Are the Hindi names of shops, defects and operations right?
+• Which roles may see each report?
+  Please share one corrected month of the DPR through the approved channel.
 
 Practice uses a fixed shift clock for detection. Start and receipt labels
 may display your browser time. A dash in My Shift Progress can mean

@@ -24,7 +24,7 @@ const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
 const results = [], shots = [], axeRuns = [];
 const check = (name, good, detail = '') => { results.push({ name, ok: !!good, detail: String(detail || '') }); console.log(`${good ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); return !!good; };
 const HOLD_NOTE = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
-const NO_MACHINES = 'No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager.';
+const NO_MACHINES = 'No machines are in service at this station for this shift. Check the station and shift or ask the Section Incharge.';
 const HOLD_REFUSED = 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
 
 const PEOPLE = [
@@ -236,7 +236,10 @@ async function sent(page) {
     const found = saved.detectedLocal;
     check('Legacy casting saves tablet provenance', saved.detectionSource==='tablet' && Number.isFinite(Date.parse(saved.deviceCapturedAt)));
     const after = await text(gp);
-    check('R87: detection time is present after server receipt', after.includes(found.replace('T',' ')));
+    // R128: the day as everywhere on the screens (25 Dec 2026 and the time), written out here on its own
+    const [fy, fm, fd] = found.slice(0, 10).split('-').map(Number);
+    const foundSaid = `${fd} ${'Jan Feb Mar Apr May Jun Jul Aug Sept? Oct Nov Dec'.split(' ')[fm - 1]} ${fy} ${found.slice(11, 16)}`;
+    check('R87: detection time is present after server receipt', new RegExp(`Found at \\w{3},? ${foundSaid} · plant time`).test(after), foundSaid);
     check('R85: the maker subtotal names the chosen MR defect and its quantity',
       (await gp.locator('section[aria-labelledby=msTitle]').innerText()).includes(mrDefect + ' × 1'));
     check('shift screen: the MR reject is listed with its casting date and "Pending For Verification"', /Cast on/.test(after) && /Pending For Verification/.test(after), after.match(/Reject[^\n]*\n[^\n]*\n[^\n]*/)?.[0]);

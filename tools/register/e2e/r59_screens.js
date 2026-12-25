@@ -33,8 +33,14 @@ const PEOPLE = [
   { employeeCode: 'SYN59Q', username: 'qm59.pf', displayName: 'Synthetic Verifier PT/FI', role: 'Supervisor', shops: ['PRE', 'FINAL'] },
 ];
 
+// R128: the tablet's clock agrees with the test clock of the API (run.sh)
+const CLOCK = Number(process.env.QR_TEST_CLOCK_MINUTES || 0) * 60000;
 async function actor(browser, view) {
   const ctx = await browser.newContext({ viewport: VIEW[view], locale: 'en-IN', timezoneId: 'Asia/Kolkata', serviceWorkers: 'block' });
+  if (CLOCK) await ctx.addInitScript(by => {
+    const Real = Date;
+    window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + by); } static now() { return Real.now() + by; } };
+  }, CLOCK);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) errors.push(m.text()); });
@@ -103,10 +109,10 @@ async function axeAt(page, name, view) {
   const pqmTok = await login('pqm');
   const cal = ok(await call(pqmTok, 'GET', '/api/reports/calendar'), 'calendar');
   if (!isDay(cal.productionDate)) throw new Error(`R59 read a malformed production date from the calendar (${JSON.stringify(cal.productionDate)}); stopping before any write`);
-  // R68: R59 books on a production day of its own. The walkthrough books on the current production day and the day before, and a
-  // shift starts only on the day before, the day or the day after (StartShiftAsync), so R59 takes the day after. Its sheets,
+  // R68: R59 books on a production day of its own. The walkthrough books on its production day and the day before. R128: an entry needs a
+  // shift that has begun, so run.sh starts this API one production day later (ClockHost), and R59 books on that day. Its sheets,
   // rework report and bridge then hold the R59 bookings alone, whatever shift the walkthrough happened to run in.
-  const day = addDays(cal.productionDate, 1), castDay = addDays(day, -2);
+  const day = cal.productionDate, castDay = addDays(day, -2);
   check(`R59 books on its own production day ${day}, apart from both walkthrough days (${walkthroughDays.join(', ')}, as the walkthrough recorded them)`,
     !walkthroughDays.includes(day), JSON.stringify(wd));
   if (walkthroughDays.includes(day)) throw new Error(`R59 day ${day} is a walkthrough day (${walkthroughDays.join(', ')}): stopping before any write`);

@@ -1,0 +1,2 @@
+  const HI = {
+    'Preview handover': 'हैंडओवर का पूर्वावलोकन',

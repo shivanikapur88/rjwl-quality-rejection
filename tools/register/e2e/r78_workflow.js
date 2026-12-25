@@ -109,7 +109,7 @@ async function m2_member_contradiction(browser, base) {
       if (ok) {
         assert.equal(off, false, 'a booking that agrees is confirmable');
         await page.locator('#selConfirm').click();
-        await page.locator('#dlg').getByText('1 bookings, 1 wheel, each at the version shown.', { exact: true }).waitFor({ timeout: 3000 });
+        await page.locator('#dlg').getByText('1 booking, 1 wheel, at the version shown.', { exact: true }).waitFor({ timeout: 3000 });
         await page.locator('#dlgCancel').click();
       } else {
         assert.equal(off, true, name + ': Confirm off');

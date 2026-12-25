@@ -30,6 +30,7 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, id, 1, Decisions.Return, ReturnReasons.WrongDateShift)).Status);
             return id;
         }
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         async Task<(Res Outer, Res Inner)> Race(Guid id, Guid newId, string? outerNote, string? innerNote)
         {
             Res? inner = null; var done = false;

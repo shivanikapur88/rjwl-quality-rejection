@@ -97,7 +97,7 @@ Unanswered saves stay with the server they were made on. The server address cann
   * To remove it: Start menu → right-click **Quality Rejections** → Uninstall (or Edge `edge://apps`, Chrome `chrome://apps`).
   * The **Install app** button appears only over HTTPS (or on the server itself) and only in browsers that support installing. It is hidden once installed.
 
-* **Analysis screens (pilot, workbook dataset):** the tabs under the dashboard header. See [ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md) for every formula.
+* **Analysis screens (pilot, workbook dataset):** the tabs under the dashboard header. See `docs/ANALYSIS_DATASETS.md` in the source repository for every formula.
   * **Overview → Casting loss breakdown:** warm-up + casting defects (GDC Stage) + machine setting = CR for the Overview's dates, with warm-up per day against 60 shots and as a share of that day's casting. Click a day for its breakdown and a link to its reconciliation. The live app's GDC row (with setting from the machining shops) is shown under it with **Open GDC**.
   * **Analysis → Model & Defect:** switch **Most rejects** / **Highest rejection rate**. The rate is shown with its numerator and denominator; "per machining piece (not a PT inspection rate)" means the PT-tested quantity is not recorded. Select a row or model to see that model's defects; the dates and stage stay. *Found at* is where the defect was found, not its cause.
   * **Analysis → Air Leakage:** choose the model and the casting period (cohort). The headline is *known failures per 100 wheels cast, tests through <date>*: failures from wheels cast in that period only. Failures found in the test period include wheels cast earlier (shown apart). Casting dates near the last test are **provisional**; later ones **await tests**. Test days show a run with no failures (✓), not run (–) and no record (?) differently. **Unknown machine** means no machine was recorded for the die that day; **attribution withheld** means the tracker's sheets disagree for that die.
@@ -110,7 +110,7 @@ Unanswered saves stay with the server they were made on. The server address cann
 
 ## Administrator
 
-* **Analysis data (Overview, bottom):** publish the month's analysis dataset as one JSON file ([ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md)). **Check file** lists rows per table and every problem; **Publish dataset** makes it visible only if the whole file is valid. If another administrator published meanwhile, or the period differs, you are asked to check again or confirm. Plant workbooks and row-level plant data stay out of the repository.
+* **Analysis data (Overview, bottom):** publish the month's analysis dataset as one JSON file (`docs/ANALYSIS_DATASETS.md` in the source repository). **Check file** lists rows per table and every problem; **Publish dataset** makes it visible only if the whole file is valid. If another administrator published meanwhile, or the period differs, you are asked to check again or confirm. Plant workbooks and row-level plant data stay out of the repository.
 
 Home shows an **Administration** card with **Rejection phenomena**, **Machines** and **Users**.
 

@@ -6,10 +6,12 @@ namespace Quality.Mobile.Core.ViewModels;
 
 public static class UserRoles
 {
-	public static readonly IReadOnlyList<RoleOption> All = new RoleOption[3]
+	public static readonly IReadOnlyList<RoleOption> All = new RoleOption[5]
 	{
 		new RoleOption("QualityInspector", "Quality Inspector"),
 		new RoleOption("Supervisor", "Supervisor"),
+		new RoleOption("PlantQualityManager", "HOD (Plant Quality Manager)"),   // R128 L20: the register's two roles, as db/19 names them
+		new RoleOption("Management", "Management"),
 		new RoleOption("Administrator", "Administrator")
 	};
 

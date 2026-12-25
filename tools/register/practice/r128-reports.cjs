@@ -1,0 +1,92 @@
+// R128: the Morning, Period and Management screens and two dashboard cards, with synthetic answers. Every asset comes from this checkout.
+//   node r128-reports.cjs REPORT.json      REPORT.json: the monthly management report of the synthetic examples
+// D2 a part of the plant is never held against the plant's 5% target · D7 a missing casting count is not zero · D8 counted rejects are not "left out"
+// L15, L16 the dashboard names its basis · L18 the short print holds no booking numbers · L19 a cut table says so · W10 C long lists on demand
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), { chromium } = require('playwright');
+const root = path.resolve(__dirname, '../../../src/Quality.Api/wwwroot'), origin = 'http://127.0.0.1:5196', day = '2036-09-29';
+const full = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); full.stamp = 'a';
+const LONG = 'Bookings behind cavity rejection', kept = t => t.rows.length <= 300 || t.name === 'MR detail';
+const rowsOf = name => full.tables.flatMap(t => [t, ...t.breakdown]).find(t => t.name === name).rows.length;
+assert(rowsOf(LONG) > 300);
+const onDemand = r => ({ ...r, tables: r.tables.map(t => ({ ...t, breakdown: t.breakdown.map(b => kept(b) ? b : { ...b, rows: [], omittedRows: b.rows.length }) })) });
+const rate = (name, rejects, production) => ({ name, rejects, production, rate: Math.round(rejects / production * 10000) / 100, basis: 'synthetic basis', exclusions: ['1 missing count: 2 rejects on a day without a count.'] });
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1200, height: 900 } }), errors = [], asked = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let role = 'PlantQualityManager', part = false, next = full, loss, calculation = 'stage-wise-1', hold = null;
+    const scope = () => ({ wholePlant: !part, shops: part ? ['Casting'] : [], rejectsCounted: true });
+    await page.addInitScript(() => { if (location.protocol === 'http:') sessionStorage.setItem('qr.dashboard.session', JSON.stringify({ userId: 47, token: 'synthetic', role: 'Supervisor', gen: '0' })); });
+    await page.route('**/*', async r => {
+      const u = new URL(r.request().url()), k = u.pathname, json = j => r.fulfill({ json: j });
+      if (u.origin !== origin) return r.abort();
+      if (/^\/(dashboard|register)\//.test(k)) return r.fulfill({ path: path.join(root, k.endsWith('/') ? k + 'index.html' : k) });
+      if (k.endsWith('/register/context')) return json({ calendar: { productionDate: day, currentShift: 'S1', shifts: [{ shiftCode: 'S1' }, { shiftCode: 'S2' }] },
+        context: { userId: 47, displayName: 'Synthetic reviewer', registerRole: role, synthetic: true, confirmedRules: true, stations: [], shops: [{ id: 1, code: 'GDC', name: 'Casting' }], alternates: [], people: [] } });
+      if (k.endsWith('/reports/management')) {
+        const lists = u.searchParams.get('lists'); asked.push(lists || 'complete'); if (!lists && hold) await hold;
+        return next ? json(lists === 'on-demand' ? onDemand(next) : next) : r.fulfill({ status: 503, json: { message: 'Synthetic service unavailable' } });
+      }
+      if (k.endsWith('/reports/morning')) return json({ date: day, source: 'Synthetic', provisional: false, rates: [rate('CR', 7, 200), rate('Overall', 9, 200)], openShifts: [], topDefects: [], leakage: [], reworkOperations: {}, awaitingApproval: 0, returned: 0, ...scope() });
+      if (k.endsWith('/reports/period')) return json({ from: day, to: day, source: 'Synthetic', view: 'Approved', wip: [], rates: [rate('CR', 7, 200), rate('Overall', 9, 200)], excluded: ['1 missing count: 2 rejects on a day without a count.'], ...scope(),
+        dies: [['SYN 1', 2500, 25, 1, false], ['SYN 2', null, 4, null, true], ['SYN 3', 0, 1, null, true], ['SYN 4', 90, 1, 1.11, true]].map(([die, wheelsCast, castingOriginRejects, rate, provisional]) => ({ die, wheelsCast, castingOriginRejects, rate, provisional })) });
+      if (k.endsWith('/reports/shift-map')) return json({ byReported: [], notes: [], balanced: true });
+      if (k.endsWith('/casting-loss')) return json(loss);
+      if (k.endsWith('/reconciliation')) return json({ header: { ...header, calculation }, date: day, shift: null, shiftNote: '', dayStatus: 'Normal', dayLabel: 'Synthetic', rows: [], period: { from: day, to: day, castingRejects: 6, machiningRejects: 2, cram: 1, gdcProduction: 200, overallRate: .045,
+        daysWithRegister: 1, noCastingDays: 0, noCastingRejects: 0, awaitingRegister: [], days: [], unresolvedCrDays: 0, missingCountRejects: 0, missingCountDays: [], missingRejectionDays: [], missingRejectionDaysGdc: 0 } });
+      if (k.startsWith('/api/register/')) return json(k.endsWith('/me') ? { registerRole: role } : []);
+      return r.fulfill({ status: 503, json: { message: 'Synthetic service unavailable' } });
+    });
+    const header = { from: day, to: day, periodFrom: day, periodTo: day, dataThrough: day, revision: '12345678', source: 'Synthetic', notes: [], missing: [] };
+    const open = async view => { await page.goto('about:blank'); await page.goto(`${origin}/register/#view=${view}`); };
+    const card = async title => { const c = page.locator('section.card').filter({ has: page.getByRole('heading', { name: title }) }); await c.first().waitFor({ timeout: 8000 }).catch(async e => { throw new Error(`${title}: ${(await page.locator('body').innerText()).slice(0, 700)} ${errors}`, { cause: e }); }); return c.first().innerText(); };
+
+    for (const [view, title] of [['morning', /Rates, with the working/i], ['period', /^Rates \(/]]) {
+      part = true; await open(view); let text = await card(title);
+      assert.match(text, /Overall, your shops only/i); assert.match(text, /Rejects booked in Casting\. This is not the plant figure, so the 5% target does not apply\./); assert.doesNotMatch(text, /the 5% target$|Within|Above/m); assert.match(text, /4\.50%/);
+      part = false; await open(view); text = await card(title);
+      assert.match(text, /Within the 5% target/); assert.doesNotMatch(text, /your shops only/i);
+      const all = await page.locator('#app').innerText(); assert.match(all, /Counts missing\. The rejects are in the rates\./i); assert.doesNotMatch(all, /Left out of the rates/i);
+    }
+    const dies = await page.locator('table').filter({ hasText: 'SYN 2' }).locator('tbody tr').evaluateAll(rows => rows.map(r => [...r.cells].map(c => c.textContent)));
+    assert.deepEqual(dies.map(d => [d[1], d[4]]), [['2,500', 'Enough exposure'], ['–', 'Count missing'], ['0', 'No wheels cast'], ['90', 'Provisional (under 2,000)']]);
+    console.log('PASS Morning and Period: a part of the plant has no plant verdict, counted rejects are not "left out", a missing casting count is not zero');
+
+    role = 'Management';
+    const panel = page.locator('.mgPanel').first(), section = panel.locator('[data-section="Die-wise rejection"]'), more = section.locator('button.mgRows').last();
+    const table = section.locator(`table[aria-label="${LONG}"] tbody tr`);
+    const manage = async () => { asked.length = 0; await open('management'); await panel.waitFor(); await section.locator('summary').click(); };
+    await manage(); assert.deepEqual(asked, ['on-demand']); assert.equal(await more.innerText(), `Show ${rowsOf(LONG)} rows`); assert.equal(await table.count(), 0);
+    await page.evaluate(() => { window.printed = []; window.print = () => { const c = document.querySelector('.mgPrint'); window.printed.push({ text: c.textContent, ids: /[0-9a-f]{8}-[0-9a-f]{4}-/.test(c.textContent), hint: !!c.querySelector('.scroll-hint'), rows: Object.fromEntries([...c.querySelectorAll('table')].map(t => [t.getAttribute('aria-label'), t.tBodies[0].rows.length])) }); }; });
+    await panel.getByRole('button', { name: 'Print summary' }).click();
+    const brief = await page.evaluate(() => window.printed.pop()); assert.equal(brief.ids, false); assert(brief.text.includes(`${rowsOf(LONG)} rows. See the Excel report.`)); assert(brief.text.includes(`${rowsOf('Rejects on days without a count')} rows. See the Excel report.`)); assert.deepEqual(asked, ['on-demand']);
+    let release; hold = new Promise(done => release = done);
+    await more.click(); const print = panel.getByRole('button', { name: 'Print or save PDF' }); await print.click(); await print.click(); release(); hold = null;   // the list and the print wait for one read, and a second press prints nothing more
+    await page.waitForFunction(() => window.printed.length > 0); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => window.printed.length), 1, 'printed once'); const complete = await page.evaluate(() => window.printed.pop());
+    assert.deepEqual(asked, ['on-demand', 'complete']); assert.equal(await table.count(), rowsOf(LONG));
+    for (const t of full.tables.flatMap(t => [t, ...t.breakdown])) if (t.rows.length) assert.equal(complete.rows[t.name], t.rows.length, t.name);
+    // a table that is cut at the edge says so, also in a section opened later; paper has no such line
+    await page.setViewportSize({ width: 420, height: 900 }); await panel.locator('[data-section="Stage-wise calculation"] summary').click();
+    await panel.locator('[data-section="Stage-wise calculation"] .scroll-hint').first().waitFor(); assert.equal(complete.hint, false);
+    await panel.getByRole('button', { name: 'Print summary' }).click(); assert.equal(await page.evaluate(() => window.printed.pop().hint), false); await page.setViewportSize({ width: 1200, height: 900 });
+    // a booking changed in between: the whole report is read again and says so; no list of another moment is shown
+    next = full; await manage(); next = { ...full, stamp: 'b' }; await more.click(); await panel.getByText('Bookings changed after this report was opened.').waitFor(); await section.locator('summary').click(); assert.equal(await table.count(), 0);
+    await more.click(); await table.first().waitFor(); assert.equal(await table.count(), rowsOf(LONG));
+    // the service is away: the reason stands on the screen, nothing is printed, and the list can be asked for again
+    next = full; await manage(); next = null; await page.evaluate(() => { window.printed = []; window.print = () => window.printed.push(1); }); await panel.getByRole('button', { name: 'Print or save PDF' }).click();
+    await panel.locator('.mgSay').filter({ hasText: /\S/ }).waitFor(); assert.equal(await page.evaluate(() => window.printed.length), 0); next = full; await more.click(); await table.first().waitFor();
+    console.log(`PASS Management: ${(JSON.stringify(onDemand(full)).length / 1024).toFixed(0)} kB opens the screen instead of ${(JSON.stringify(full).length / 1024).toFixed(0)}, lists and the complete print come from one more read, the short print has no booking numbers`);
+
+    role = 'PlantQualityManager';
+    await page.goto(`${origin}/dashboard/#view=recon&date=${day}`); const tile = page.locator('#anaView').getByText(/^(On days with recorded production|Overall), /); await tile.waitFor();
+    assert.match(await tile.innerText(), /^On days with recorded production/i);
+    calculation = undefined; await page.goto('about:blank'); await page.goto(`${origin}/dashboard/#view=recon&date=${day}`); await tile.waitFor(); assert.match(await tile.innerText(), /^Overall/i);
+    loss = { header: { ...header, calculation: 'stage-wise-1' }, days: [], cr: 0, crRegister: 0, warmUp: 0, castingDefects: 0, setting: 0, plantRejects: 0, plantProduction: 0, plantRate: null, plantCrRate: null, overallRate: null, overallRejectsInRate: 0, overallGdcInRate: 0, crRate: null, crInRate: 0, crGdcInRate: 0, daysOverWarmUpTarget: 0, warmUpTarget: 60, unresolvedAdjustment: 0, missingCountDays: [], missingRejectionDays: [], postOps: 0 };
+    await page.evaluate(date => document.dispatchEvent(new CustomEvent('qr:overview', { detail: { sel: { from: date, to: date }, report: null } })), day);
+    await page.waitForFunction(() => document.querySelector('#lossEq').textContent === 'No register days in this range');
+    const body = await page.locator('#lossBody').textContent(); assert.match(body, /The register has no day in this range/); assert.doesNotMatch(body, /Every day has a casting count|not complete|÷/);
+    assert.deepEqual(errors, []);
+    console.log('PASS dashboard: the reconciliation tile names its basis, a range without register days makes no claim');
+  } finally { await browser.close(); }
+})().catch(e => { console.error('FAIL', e); process.exitCode = 1; });

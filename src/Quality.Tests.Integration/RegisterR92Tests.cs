@@ -37,6 +37,7 @@ public sealed partial class RegisterTests
         var another = queued with { SubmissionId=original };
         Assert.Equal(HttpStatusCode.Created,(await f.OpM.PostAsJsonAsync("/api/register/submissions",another)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await DecideWhy(f.SupA,original,1,Decisions.Return,ReturnReasons.WrongDateShift,"Check")).Status);
+        f.Clock.Now = f.Clock.Now.AddHours(8);   // R128: shift B has begun
         var rebook = await Rebook(f.OpM,original,1,"MC-LINE",day,"B",p,next);
         Assert.True(rebook.Status == HttpStatusCode.Created || rebook.Status == HttpStatusCode.OK, rebook.ToString());
         Assert.Equal(HttpStatusCode.OK,(await Read(await f.OpM.PostAsJsonAsync($"/api/register/submissions/{next}/versions",

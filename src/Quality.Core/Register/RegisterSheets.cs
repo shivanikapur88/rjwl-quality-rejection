@@ -13,7 +13,7 @@ namespace Quality.Core.Register;
 public sealed record ReconciliationRun(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, string Source,
     int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict, string Lines, string Scope = RegisterSheetsService.PlantScope, bool MonthComplete = false, int Controls = 0);
 
-public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes, int RcmWelding, int LeftOut, int Attempts = 1);
+public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes, int RcmWelding, int LeftOut, int Attempts = 1, string Layout = "", bool DashboardReads = true);
 public sealed record ReconcileOutcome(long Id, string Month, string FileName, string FileSha256, DateTime RunAt, ReconSummary Summary, IReadOnlyList<DateOnly> RegisterDays, IReadOnlyList<string> RegisterNotes, string Scope);
 public sealed record ReconciliationListItem(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict,
     string Scope, bool MonthComplete, int Controls);
@@ -66,6 +66,9 @@ public sealed class RegisterReadHook
     /// <summary>R126 (Astra R125 M1): runs in a decision (an approval of a change, a PASS or FAIL) after its checks, under its locks, just
     /// before it is written (a test lets another person act here).</summary>
     public Func<Task>? BeforeDecisionWrite { get; set; }
+    /// <summary>R128 (Astra R127 H1): runs in a submission whose number was not stored when it was looked up, before its own rules and
+    /// locks: a second request with the same number can be stored first here, so a test decides which of the two wins.</summary>
+    public Func<Task>? SubmitNotStored { get; set; }
     /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
     /// here, between two pages of one read.</summary>
     public Func<int, int, Task>? RowsBetweenPages { get; set; }
@@ -162,6 +165,9 @@ public sealed class RegisterSheetsService
     /// Manager and the administrator run them; Management may also list and open them. A shop Quality Manager does neither.</summary>
     private static bool MayReadAll(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager or RegisterRoles.Management;
     private static bool MayReconcile(CurrentUser u) => RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;   // B5 (Astra M1): the plant QM only
+    public const string OwnShopsOnly = "These sheets cover only the shops you are assigned to, not the whole plant.";
+    /// <summary>R128: whether this person may run a reconciliation, asked before a workbook of up to 42 MB is read.</summary>
+    public static (string Code, string Message)? ReconcileRefusal(CurrentUser u) => MayReconcile(u) ? null : ("not_reconciler", NotReconciler);
     private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is run by the plant Quality Manager only (Management and the administrator may read the runs).";
 
     public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month, string? layoutVersion = null)
@@ -182,7 +188,7 @@ public sealed class RegisterSheetsService
                 $"The DPR workbook cannot hold everything in the register for {first:MMMM yyyy}, so it was not exported: {string.Join(" ", problems.Take(5))}{(problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "")}",
                 problems.Count.ToString(CultureInfo.InvariantCulture), string.Join("\n", problems.Take(50)));
         var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
-        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(profile.IsStageWise ? "_new_layout" : "")}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts));
+        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(profile.IsStageWise ? "_new_layout" : "")}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts, profile.Version, profile.DashboardReads));
     }
 
     /// <param name="month">B4 (Astra M2): the month the person chose; a workbook for another month is refused.</param>
@@ -215,7 +221,7 @@ public sealed class RegisterSheetsService
         var verdict = summary.Status + ". " + summary.Verdict;
         var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
             verdict.Length > 400 ? verdict[..397] + "..." : verdict,
-            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, Basis = register.Basis }, Json),
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, summary.Outcome, summary.OutcomeMeaning, summary.Clean, summary.Checks, summary.Layout, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
@@ -246,7 +252,7 @@ public sealed class RegisterSheetsService
 
     /// <param name="day">R127: one production day of the month (yyyy-MM-dd) for the daily report; empty for the whole month.</param>
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
-        Func<int, string?> customer, decimal? target = null, string? day = null)
+        Func<int, string?> customer, decimal? target = null, string? day = null, bool workbook = true)
     {
         if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
         if (!TryMonth(month, out var first) || first.Year == 9999)
@@ -260,7 +266,9 @@ public sealed class RegisterSheetsService
                 return Fail<ManagementReport>(ErrorKind.Validation, "day_invalid", "Choose a day of this month.");
             only = one;
         }
-        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
+        // R128 (W10 C): the shops, models, machines, stations and shift records are read once for the whole report
+        var allShops = await _master.GetAllShopsAsync();
+        var shops = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
         if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
         var scope = _options.StageTraceability ? null : shops;
@@ -269,7 +277,11 @@ public sealed class RegisterSheetsService
         bool Chosen(Submission s) => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift;
         var all = period.Where(s => shops.Contains(s.ShopId));
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
-        var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var allMachines = await _master.GetMachinesAsync(null, null, null); var models = await _store.GetModelsAsync();
+        var stageOf = _options.StageTraceability || _options.ConfirmedRules ? (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage) : [];
+        var closes = new Dictionary<(int, DateOnly, string), ShiftClose?>();
+        async Task<ShiftClose?> CloseOf(int shop, DateOnly on, string code) => closes.TryGetValue((shop, on, code), out var known) ? known : closes[(shop, on, code)] = await _store.GetShiftCloseAsync(shop, on, code);
+        var machines = allMachines.Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
         var now = _time.GetUtcNow().UtcDateTime;
         var baseline = await _register.ReportBaselineAsync(first, now);
         IReadOnlyList<Submission> prior = first.Year > 1
@@ -287,32 +299,31 @@ public sealed class RegisterSheetsService
                 .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         }
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), models, machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
         if (_options.StageTraceability)
         {
-            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
             report.AddStageRates(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
-                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
-                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+                x => stageOf.GetValueOrDefault(x.StationCode, "")), models,
+                allMachines.ToDictionary(m => m.Id, m => m.MachineCode), customer);
         }
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
         // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
         foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
-            var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
+            var status = (await CloseOf(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
         if (_options.ConfirmedRules)
         {
             // Second review M-C: late rejections are listed for every shop (a GDC one changes a closed shift's totals too),
             // while the unclosed-shift list above stays the Machine Shop's.
-            var names = (await _master.GetAllShopsAsync()).ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
+            var names = allShops.ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
             var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, only ?? first, only ?? end.AddDays(-1), null, null, null, 0));
             var late = report.Tables.Single(t => t.Name == "Open review")
                 .Detail("Received after shift close", "Day", "Shift", "Shop", "Station", "Received IST", "Status", "Booking");
             late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
-                _store.GetShiftCloseAsync, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
+                CloseOf, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
         var holds = await _store.ReportHoldsAsync(shops, only ?? first, only?.AddDays(1) ?? end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
@@ -321,7 +332,6 @@ public sealed class RegisterSheetsService
             holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
         if (_options.ConfirmedRules)
         {
-            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
             var pending=report.Tables.Single(t=>t.Name=="Open review")
                 .Detail("All stages by station","Station","Submitted","Verified","Returned","Adjustments pending");
@@ -333,10 +343,13 @@ public sealed class RegisterSheetsService
                     openItems.Count(s=>s.AmendsSubmissionId!=null)]);
             }
             report.ApplyConfirmed(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
-                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
-                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer,
-                PostedView.ResolveStages(slice, baseline), slice, baseline, await _store.GetDefectsAsync());
+                x => stageOf.GetValueOrDefault(x.StationCode, "")), models,
+                allMachines.ToDictionary(m => m.Id, m => m.MachineCode), customer,
+                PostedView.ResolveStages(slice, baseline), slice, baseline, workbook ? await _store.GetDefectsAsync() : null);   // the defect list orders the columns of the workbook's cavity sheet only
         }
+        if (report.People() is { Count: > 0 } ids)
+            report.NamePeople((await _master.GetUsersAsync(null, null, null)).Where(x => ids.Contains(x.Id)).ToDictionary(x => x.Id, x => (x.DisplayName ?? "", (string?)x.EmployeeCode)));
+        report.StampFrom(period.Where(Chosen));
         return ServiceResult<ManagementReport>.Ok(report);
     }
 
@@ -367,14 +380,17 @@ public sealed class RegisterSheetsService
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The catalogue (booking points' defect lists) could not be read: unavailable.", _options.Synthetic)); }
         try { models = await _store.GetModelsAsync(); }
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The model and die master could not be read: unavailable.", _options.Synthetic)); }
-        try { facts = (await _register.PeriodFactsAsync(null, from, to)).Booked; }
+        // R128: a Section Incharge reads the shops they are assigned to, here as in every other report; the HOD, Management and the
+        // administrator read them all
+        var shops = MayReadAll(u) ? null : await _register.ReadableShopsAsync(u) ?? [];
+        try { facts = (await _register.PeriodFactsAsync(shops, from, to)).Booked; }
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The approved bookings could not be read: unavailable.", _options.Synthetic)); }
         // what is still waiting in the range: each kind named with its count (the sheets are not complete until it is decided)
         var waiting = new List<string>();
         // (the store's count groups by status and leaves the status filter to the caller)
         async Task Waiting(string status, bool? amendments, string one, string many)
         {
-            var n = (await _store.CountByShiftAsync(new RegisterQuery(null, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
+            var n = (await _store.CountByShiftAsync(new RegisterQuery(shops, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
             if (n > 0) waiting.Add($"{n} {(n == 1 ? one : many)}");
         }
         if (_options.TwoLevel)
@@ -387,7 +403,8 @@ public sealed class RegisterSheetsService
         await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
         if (_options.Maker != null)
             catalogue = catalogue.Concat(Stages.Detection.SelectMany(stage => _options.Maker.Options(_options, stage))).ToList();
-        return ServiceResult<SheetViews>.Ok(RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic));
+        var views = RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic);
+        return ServiceResult<SheetViews>.Ok(shops is null ? views : views with { Notes = [OwnShopsOnly, .. views.Notes] });
     }
 
     public async Task<ServiceResult<IReadOnlyList<ReconciliationListItem>>> ListReconciliationsAsync(CurrentUser u, string? month)
@@ -503,7 +520,7 @@ public sealed class RegisterSheetsService
         {
             await _store.InTransactionAsync(async () =>
             {
-                foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes);
+                foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes, u.Id, at);
                 foreach (var p in mapPlan) await _store.SetStationMachinesAsync(p.Station, p.Ids, u.Id, at, from);
                 return true;
             });

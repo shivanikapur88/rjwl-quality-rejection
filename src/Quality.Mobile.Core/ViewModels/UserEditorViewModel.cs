@@ -149,7 +149,8 @@ public sealed class UserEditorViewModel : BaseViewModel
 		if ((object)_editing != null)
 		{
 			DisplayName = _editing.DisplayName;
-			SelectedRole = UserRoles.All.First((RoleOption r) => r.Value == _editing.Role);
+			// R128 L20: a role this version does not know is shown and sent back unchanged, never replaced
+			SelectedRole = UserRoles.All.FirstOrDefault((RoleOption r) => r.Value == _editing.Role) ?? new RoleOption(_editing.Role, _editing.Role);
 		}
 		await RunBusyAsync(async () =>
 		{

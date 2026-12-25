@@ -30,7 +30,7 @@ for i,f in [('blank',out/'Machine-master-blank.xlsx'),('example',out/'Worked-shi
  if catalogue_only: continue
  mime='application/pdf' if i=='shots' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
  h=h.replace(f'<a id="{i}">',f'<a id="{i}" download="{f.name}" href="data:{mime};base64,{b64encode(f.read_bytes()).decode()}">')
-a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture).replace('<',r'\u003c')).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
+a=(d/'practice_server.js').read_text()+(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture).replace('<',r'\u003c')).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
 scripts=[a]+[(r/'b14'/n).read_text() for n in ['i18n.js','outbox.js','register.js']]
 scripts.insert(3,(d/'practice_drafts.js').read_text())
 js=''
@@ -39,6 +39,15 @@ for script in scripts:
  script=script.replace("Astra's", "Previous").replace("Astra", "Review")
  script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Preview handover', onclick: () => ask({ title: 'Confirm handover and close', body: [el('p',{text:placeText(station.code,k.date,k.shift)}), el('p',{text:'Check your entries. Closing confirms your handover and ends your shift at this station.'}), el('p',{class:'note warn',text:'Preview only. Your practice shift stays open.'})], okText:'Done', noCancel:true })").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam87-practice-'+practiceId").replace("'qr.","'s87.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
  script=script.replace('function priorConfirmation(r, now) {', 'function priorConfirmation(r, now) { if (typeof r.practiceEarlier==="boolean") return r.practiceEarlier;')
+ # R128: the reviewers' screens. The maker's HOLD preview is the Section Incharge's own list there. The booking-point sheets and the monthly
+ # management report are the fixed examples at the top of the page, so their tabs are not offered.
+ if 'const tabItems =' in script:
+  for was,now in [("visitPreview() ? 'QM preview'","visitPreview() && !isReviewer() ? 'QM preview'"),
+    (""", ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets'], ['management','Management']] : [])]""","]"),
+    ("morning: addDays(S.cal.productionDate, -1)","morning: S.cal.productionDate")]:
+   if script.count(was)!=1: raise ValueError('The tablet screen changed: '+was)
+   script=script.replace(was,now)
+ script=script.replace("  const HI = {\n",(d/'hindi_practice.txt').read_text(),1)
  script=script.replace("const visitPreview = () => false;", "const visitPreview = () => true;")
  if not catalogue_only and 'function managementPanel(' in script:
   report=json.loads((out/'report.json').read_text())

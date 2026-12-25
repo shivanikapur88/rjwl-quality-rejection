@@ -32,6 +32,7 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, id, 1, Decisions.Return, ReturnReasons.WrongDateShift)).Status);
 
         // M6: a note over the column's 500 characters is refused before anything is written; 500 exactly is kept, once
+        fl.Clock.Now = fl.Clock.Now.AddDays(2);   // R128: every shift this test books again to has begun
         Assert.Equal("note_too_long", (await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "B", p, note: new string('n', 501))).Code);
         var note = new string('n', 500);
         // the first request (2nd, shift B) is stored, but its answer is lost

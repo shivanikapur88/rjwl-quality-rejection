@@ -1,6 +1,6 @@
 # Package inventory and source recovery
 
-Phase 1 of the implementation brief: what was supplied, what was missing, and how the missing parts were restored.
+Not a guide for recovering a server: that is [DATABASE_RUNBOOK.md](DATABASE_RUNBOOK.md) and the installation guide. This is the history of the source code, phase 1 of the implementation brief: what was supplied, what was missing, and how the missing parts were restored.
 
 ## 1. What was supplied
 
@@ -24,8 +24,8 @@ The solution file listed 9 projects; only 4 had source.
 | `Quality.Mobile` | `.csproj`, `App`, `AppShell`, `MauiProgram`, `Controls/StatusBar` only | complete at recovery (14 pages, styles, platform code, Android entry points, manifest); 18 pages now (round 2 added 4) |
 | `Quality.Mobile.Core` | **missing** (only the compiled DLL) | recovered source (section 3) |
 | `Quality.ServiceTests`, `Quality.Mobile.Tests`, `Quality.Verify`, `Quality.Mobile.XamlCheck` | **missing** | replaced by `Quality.Tests.Unit` (27 tests at recovery; see TEST_EVIDENCE for current counts) and `Quality.Tests.Integration` (37 tests at recovery on SQL Server) |
-| `Quality.UserSqlGen` | **missing** | not rebuilt: the first administrator comes from `Bootstrap:*` settings and all others are created in the app. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) if a scripted path is still wanted. |
-| `tools/import_excel.py`, `tools/run_checks.ps1` | **missing** (described in README) | `import_excel.py` rebuilt and proven against the supplied output (section 4); checks are in [TEST_EVIDENCE.md](TEST_EVIDENCE.md) |
+| `Quality.UserSqlGen` | **missing** | not rebuilt: the first administrator comes from `Bootstrap:*` settings and all others are created in the app. `docs/BUSINESS_DECISIONS.md` in the source repository has the question whether a scripted path is still wanted. |
+| `tools/import_excel.py`, `tools/run_checks.ps1` | **missing** (described in README) | `import_excel.py` rebuilt and proven against the supplied output (section 4); checks are in `docs/TEST_EVIDENCE.md` of the source repository |
 
 ## 2. Build output: evidence, not source
 
@@ -34,7 +34,7 @@ Following the brief, build output and logs are used as **evidence** only; no bin
 | Evidence | What it shows |
 |---|---|
 | `src/bin/Debug/net8.0/Quality.Api.dll` (23 Oct) and `obj/project.assets.json` | The API **was** compiled, with EF Core SqlServer 8.0.32 and JwtBearer 8.0.32. The documents saying "not compiled" were out of date. |
-| `src/Quality.Mobile/bin/Debug/net10.0-android/*` (7 Nov), `android_debug_keystore.flag`, `upload.flag`, `devices.cache` | A `net10.0-android` **debug** build was made and deployed to an x86_64 emulator on the developer's PC (`C:\Users\MK_VERMA\…`). No APK was included. |
+| `src/Quality.Mobile/bin/Debug/net10.0-android/*` (7 Nov), `android_debug_keystore.flag`, `upload.flag`, `devices.cache` | A `net10.0-android` **debug** build was made and deployed to an x86_64 emulator on a developer's PC (its user folder, `C:\Users\<user>\…`, is in the build files). No APK was included. |
 | `obj/Debug/net10.0-android/AndroidManifest.xml` | The generated manifest, including the comment and settings of the original `Platforms/Android/AndroidManifest.xml`. |
 
 ## 3. How the mobile source was recovered
@@ -61,4 +61,4 @@ The generated `db/04_seed_phenomena.sql` keeps the supplied INSERT statements un
 * The import audit row is written only when the run actually inserted something.
 
 ## 5. Documentation contradictions resolved
-See [SPECIFICATION.md §1](SPECIFICATION.md#1-reconciled-facts) for the reconciled positions on page count, framework, user management, PRE/FINAL placement, compile status and test counts.
+`docs/SPECIFICATION.md` in the source repository, section 1, has the reconciled positions on page count, framework, user management, PRE/FINAL placement, compile status and test counts.

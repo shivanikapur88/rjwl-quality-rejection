@@ -477,3 +477,13 @@ The plant has supplied its stage-wise rejection calculation. It answers decision
 | Earlier workbooks | Keep their own basis, with setting inside CR, and are labelled so |
 
 The cavity sheet and the new DPR columns follow the plant's description. Their final form, the period or casting-date basis, and the placing of Post Operations, PT and FI stay open: decisions 14, 27, 31, 32 and 35 in [R127_TRACEABILITY.md](R127_TRACEABILITY.md).
+
+## R128: no new decision
+
+R128 answers no open decision and adds none: 34 of the 35 in [R128_TRACEABILITY.md](R128_TRACEABILITY.md) stay open. Where a correction needed a rule, it follows one that was already given:
+
+* An entry belongs to a shift that has started. The server's clock decides, without tolerance.
+* An approved cancellation stays. An older change that waits for approval is refused instead of undoing it.
+* Figures of one shop are not judged by the plant's target.
+
+One question is new and has no number yet: may the HOD verify an entry? The register allows it, and that HOD can then not approve it. Nothing was changed.

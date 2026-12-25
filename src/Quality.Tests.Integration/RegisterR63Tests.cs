@@ -220,6 +220,7 @@ public sealed partial class RegisterTests
         var opP = await F.CreateUserAsync("QualityInspector", "PRE");
         Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync($"/api/register/admin/users/{opP.Id}/stations", new[] { "PT-INSP" })).StatusCode);
         var op = ClientFor(fl.App, await F.LoginAsync(opP.Username, opP.Password));
+        fl.Clock.Now = fl.Clock.Now.AddHours(16);   // R128: shift C has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(op, "PT-INSP", D, "C")).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "C", fl.M1)).Status);
         RegisterPayload Pt(string remark) => new() { Category = RejectCategory.CRAM, DetectionStage = Stages.PreTreatment, SourceStage = Stages.Gdc, Quantity = 1, Defect = "C.I. RING CRACK", Remarks = remark, ModelId = fl.Model, DieId = fl.Die1, CastingDate = D.AddDays(-2), CastingShift = "B" };

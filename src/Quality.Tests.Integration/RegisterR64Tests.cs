@@ -141,6 +141,7 @@ public sealed partial class RegisterTests
         Assert.Equal("production_already_recorded", (await Post(fl.OpG, $"/api/register/submissions/{other}/versions", new CorrectRequest(1, Prod(fl.G1, 10, fl.Model, fl.Die1), "die"))).Code);
         // rebook: a Die1 count punched on shift B, returned as the wrong shift, cannot be rebooked onto shift A
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var onB = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, onB, 1, Decisions.Return, ReturnReasons.WrongDateShift, "this was shift A")).Status);

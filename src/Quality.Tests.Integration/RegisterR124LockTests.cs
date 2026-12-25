@@ -70,17 +70,17 @@ public sealed partial class RegisterTests
 
     /// <summary>Booking and deciding a leak test when many wheels were tested before (one in 20 failed). Measured only with R124_LEAK (a file)
     /// and R124_SIZES (leak tests stored).</summary>
-    [Fact]
+    [Fact(Skip = Measuring.Off, SkipType = typeof(Measuring), SkipUnless = nameof(Measuring.R124_LEAK))]
     public async Task R124_measure_leak_tests()
     {
-        if (Environment.GetEnvironmentVariable("R124_LEAK") is not { Length: > 0 } path) return;
+        var path = Environment.GetEnvironmentVariable("R124_LEAK")!;
         await using var own = new SqlFixture(); await own.InitializeAsync();
         await new RegisterTests(own).LeakCostAsync(Environment.GetEnvironmentVariable("R124_SIZES")!.Split(',').Select(int.Parse).ToArray(), int.Parse(Environment.GetEnvironmentVariable("R124_REPEAT") ?? "5"), path);
     }
 
     private async Task LeakCostAsync(int[] sizes, int repeat, string path)
     {
-        var d = new DateOnly(2036, 9, 17); await using var f = await FloorAsync(d, "R124W", 2, true);
+        var d = new DateOnly(2036, 9, 17); await using var f = await FloorAsync(d, "R124X", 2, true);
         Assert.Equal(HttpStatusCode.OK, (await Start(f.OpM, "LEAK", d, "A", f.M1)).Status);
         RegisterPayload Leak(string w, string result) => new() { MachineId = f.M1, WheelId = w, CastingDate = d.AddDays(-1), LeakResult = result };
         var pass = await Punch(f.OpM, "LEAK", d, "A", RegisterKinds.LeakTest, Leak("SYN-K-P", "Pass")); var fail = await Punch(f.OpM, "LEAK", d, "A", RegisterKinds.LeakTest, Leak("SYN-K-F", "Fail"));

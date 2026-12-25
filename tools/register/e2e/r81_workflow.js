@@ -54,7 +54,7 @@ async function m1_casting_dates_in_confirmation(browser, base) {
       if (!ok && !off) { wrong.push(day); continue; }
       if (ok) {
         await page.locator('#selConfirm').click();
-        await page.locator('#dlg').getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
+        await page.locator('#dlg').getByText('Exactly this 1 booking is decided', { exact: false }).waitFor({ timeout: 3000 });
         await page.locator('#dlgCancel').click();
       } else {
         assert.match(text, MISSING, day + ': said as not shown in full');

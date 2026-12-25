@@ -60,6 +60,15 @@
  const clear=()=>{cell.value=model.value='';cell.onchange();model.onchange();};
  id('clearPair').onclick=clear;
  clear();
+ // R128 (W8, decision 24): the two crack headings of the new casting sheets are shown in their place, but no maker can choose them until the plant allows it.
+ new MutationObserver(()=>{
+   for(const input of document.querySelectorAll('#app input[name=defect]:not(:disabled)')){
+     if(!/^(hub|spoke) crack\b/i.test(input.value))continue;
+     input.checked=false;input.disabled=true;
+     const note=document.createElement('small');note.textContent=say('Waiting for the plant','प्लांट के निर्णय की प्रतीक्षा');
+     const label=input.closest('label');label.classList.add('awaitsPlant');(label.querySelector('span')||label).append(note);
+   }
+ }).observe(document.body,{childList:true,subtree:true});
  // Only machine controls in the entry form need the long-list search.
  new MutationObserver(()=>{
    const first=document.querySelector('#app form input[name=machineId]');

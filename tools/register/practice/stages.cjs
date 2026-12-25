@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
    p.on('pageerror',e=>console.log('ERROR',e.message));
    await p.goto(url);
    await p.context().setOffline(true);
-   const shot = name => p.screenshot({path:process.argv[2]+'/screens/'+name+'.jpg',fullPage:true,quality:90});
+   const shot = name => require('./picture.cjs')(p,process.argv[2]+'/screens/'+name+'.jpg');
    const check=(name,val)=>p.locator('[name='+name+']'+(val?'[value="'+val+'"]':'')).first().check();
    const button=name=>p.getByRole('button',{name,exact:true}).first().click();
    const send=()=>p.locator('#app form button[type=submit]').first().click();
@@ -60,8 +60,12 @@ const assert=require('node:assert/strict');
       if(result.status!==400)throw Error('Invalid correction accepted: '+Object.keys(patch)[0]);
      }
      const payload={...entry.versions[0].payload,detectionShift:'S2',detectedLocal:'2026-12-14T20:45',deviceCapturedAt:'2026-12-14T15:15:00.000Z'};
+     // R128: the page asks, as the API does, that the maker has started the shift he books in
+     const start=shiftCode=>fetch('/api/register/shift/start',{method:'POST',body:JSON.stringify({stationCode:entry.stationCode,productionDate:entry.productionDate,shiftCode})});
+     await start('S2');
      const reply=await fetch('/api/register/submissions',{method:'POST',body:JSON.stringify({
       productionDate:entry.productionDate,stationCode:entry.stationCode,shiftCode:'S2',kind:'Rejection',submissionId:crypto.randomUUID(),payload})});
+     await start('S1');
      if(!reply.ok)throw Error('S2 fixture refused');
     });
     await p.selectOption('#shiftView','S1+S2');

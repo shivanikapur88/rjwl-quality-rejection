@@ -82,6 +82,7 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 60, fl.Model, fl.Die1))).Status);
         Assert.Equal("machine_not_in_service", (await Start(fl.OpG, "GDC-CAST", next, "A", fl.G1)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", next, "A")).Status);
+        fl.Clock.Now = fl.Clock.Now.AddHours(5);   // R128: the next day's shift A has begun
         Assert.Equal("machine_retired", (await Submit(fl.OpG, "GDC-CAST", next, "A", RegisterKinds.Production, Prod(fl.G1, 60, fl.Model, fl.Die1))).Code);
         // scope: an operator sees only their stations; an unknown shift is refused; a reviewer of the shop reads it
         Assert.Equal("station_not_assigned", (await Get(fl.OpG, $"/api/register/stations/MC-LINE/machines?date={D:yyyy-MM-dd}&shift=A")).Code);
@@ -102,6 +103,7 @@ public sealed partial class RegisterTests
         var hook = fl.App.Services.GetRequiredService<RegisterReadHook>();
         Res? inner = null; var raced = false;
         // the first copy has passed its checks when the second copy (the tablet's retry) overtakes it and is stored
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         hook.RebookBeforeLock = async () => { if (raced) return; raced = true; inner = await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "B", p, newId, "  moved to B  "); };
         Res outer;
         try { outer = await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "B", p, newId, "moved to B"); }

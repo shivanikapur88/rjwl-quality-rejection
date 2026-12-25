@@ -479,6 +479,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(169 + 5 + 13 + 44, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects"));
         Assert.Equal(10, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects WHERE IsActive = 0"));
 
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var free = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "cold shot near hub", model: fl.Model, die: fl.Die1));
         Assert.Equal("invalid_entry", free.Code);
@@ -603,6 +604,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var next = D.AddDays(1);
         Assert.Equal("machine_not_in_service", (await Start(fl.OpG, "GDC-CAST", next, "A", fl.G1)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", next, "A")).Status);
+        fl.Clock.Now = fl.Clock.Now.AddHours(5);   // R128: the next day's shift A has begun
         Assert.Equal("machine_retired", (await Submit(fl.OpG, "GDC-CAST", next, "A", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
         var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={next:yyyy-MM-dd}&shiftCode=A");
         Assert.DoesNotContain(h.Body.GetProperty("machines").EnumerateArray(), x => x.GetProperty("machineId").GetInt32() == fl.G1);
@@ -681,6 +683,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         await using var fl = await FloorAsync(D, "HAND");
         var alt = await F.CreateUserAsync("Supervisor", "PRE");
         var altC = ClientFor(fl.App, await F.LoginAsync(alt.Username, alt.Password));
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         var pending = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent", model: fl.Model, die: fl.Die1));
         var returned = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 4, "Dent", model: fl.Model, die: fl.Die1));
@@ -985,6 +988,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("shift_not_started", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
         Assert.Equal(HttpStatusCode.OK, (await Post(fl.Pqm, "/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", reason = "the shift did run" })).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Status);
     }
 
@@ -1580,6 +1584,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
             if (!corrWon) Assert.Equal(HttpStatusCode.Created, (await S(Guid.NewGuid(), R(6), pred)).Status);
         }
         // H3: after the operator hands over, a punch of that stint is refused and not stored; started again, it is accepted
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         Assert.Equal(HttpStatusCode.Created, (await S(Guid.NewGuid(), R(1), shift: "B")).Status);
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "B")).Status);
@@ -1659,6 +1664,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         // M2: handed over at GDC-CAST in shift C, started again there, a punch saved in that second stint, then a move to GDC-HT
         // before it arrives: the punch names its stint and is stored; one naming the handed-over stint is refused; a stint of
         // another station is not this entry's
+        fl.Clock.Now = fl.Clock.Now.AddHours(16);   // R128: shift C has begun
         var s1 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "C", stint: s1)).Status);
         var s2 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
@@ -1741,6 +1747,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal((true, false), await StintRow(s2));
 
         // M1: a correction linked to an original and an attempt, then made to look like B10 data (roles not recorded)
+        fl.Clock.Now = fl.Clock.Now.AddHours(16);   // R128: shift C has begun
         var sc = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
         var r = await Retired(); var c1 = await Retired(); var c2 = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(9, "SYN-B12-M1"), c2, replaces: r, attempt: c1, stint: sc)).Status);
@@ -1779,6 +1786,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(await SqlFixture.Scalar<DateTime>(F.MasterCs, "SELECT StartedAt FROM qa.ShiftAttendance WHERE Id = @id", ("@id", s1)),
             await SqlFixture.Scalar<DateTime>(F.MasterCs, "SELECT StartedAt FROM qa.ShiftAttendance WHERE Id = @id", ("@id", s2)));
         fl.Clock.Now = fl.Clock.Now.AddMinutes(1);
+        fl.Clock.Now = fl.Clock.Now.AddHours(8);   // R128: shift B has begun
         var sb = await StartNow("GDC-CAST", "B", fl.G1);
         Assert.Equal((true, false), await StintRow(s2));
         var c = await Close(fl.OpG, fl.Gdc, D, "A", closeId: Guid.NewGuid(), stint: s1);

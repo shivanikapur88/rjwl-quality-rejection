@@ -229,7 +229,7 @@
   /** R53 (Astra H1): the context and the calendar of the same answer are applied together, whenever the app reads them. */
   function applyContext(res) {
     if (!res || !res.context) return false;
-    S.ctx = res.context;
+    S.ctx = res.context; I18N.oneLevel(!twoLevel());   // R128 L22
     if (res.calendar) S.cal = res.calendar;
     return true;
   }
@@ -437,7 +437,7 @@
     if (bound && (S.visit !== visit || S.session !== sess0 || !fresh(S.session))) return gone();
     if (over()) return late();
     let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-    return { status: r.status, body };
+    return { status: r.status, body, date: Date.parse(r.headers.get('date') || '') };   // R128 D13: the server's clock
   }
   /** B3 (Astra M6): refusals whose sentence holds values are shown from the code and its values, so they read in Hindi too. */
   const REFUSALS = {
@@ -496,8 +496,15 @@
   const PLACE_ARGS = new Set(['rebook_differs', 'already_rebooked']);
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);
   const REGISTER_SWITCH = new Set(['register_off', 'register_trial_unlisted', 'not_participant']);
+  // R128 (workstream 1): 409 submission_id_reused: the register compared the whole action (kind, place, day, shift, values, reason, what it
+  // amends or replaces) with the one it holds under this number, and they differ. What was sent is not recorded, and no look-up here,
+  // which compares less, may say otherwise
+  const ID_REUSED = 'submission_id_reused';
+  const REUSED_SAID = 'NOT saved: the register already holds another request under this number, so this one was not recorded. Do not send it again as a new entry before the Quality Manager has compared the two.';
+  const NOT_SAVED_REUSED = 'NOT saved in the register: it already holds another entry under this number. This entry is kept on this tablet as you entered it. Do not enter it again. Show this entry number to the Quality Manager, who compares the two.';
   function problem(r) {
     const b = r.body && typeof r.body === 'object' ? r.body : null;
+    if (b && b.code === ID_REUSED) return tr(REUSED_SAID);
     // R62 (Astra R61 H1): a group refusal carries its group number ("group:<id>") among its values; it is never shown in a sentence
     const args = b && Array.isArray(b.args) ? b.args.filter(a => !/^group:/.test(String(a))) : null;
     if (b && b.code === 'outcome_booking_changed' && args && args.length >= 4) return T(REFUSALS[b.code], boundBooking(args[0], args[1]), boundBooking(args[2], args[3]));
@@ -670,7 +677,7 @@
       return;
     }
     if (!here()) return;
-    S.ctx = res.context; S.cal = res.calendar; S.offline = null;
+    S.ctx = res.context; I18N.oneLevel(!twoLevel()); S.cal = res.calendar; S.offline = null;
     dashboardLink();
     $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
     $('signout').hidden = false;
@@ -808,6 +815,27 @@
   const kindLabel = k => tr(({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k);   // R82 (Fable check 1): the chosen label is translated
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
+  // R128 L22: what a correction changed, in the words of the form: never a field name of the program or the number of a die
+  const FIELD_NAMES = { machineId: 'Machine', modelId: 'Model', dieId: 'Cavity', quantity: 'Quantity', category: 'Category', detectionStage: 'Found at', sourceStage: 'Made at', defect: 'Defect', produced: 'Production count',
+    castingCell: 'Casting cell', castingDate: 'Casting date', castingShift: 'Casting shift', detectedLocal: 'Detected at', detectionShift: 'Detection shift', detectionSource: 'Detection source', deviceCapturedAt: 'Tablet capture time',
+    remarks: 'Remarks', wheelId: 'Wheel number', leakResult: 'Result', reworkStage: 'Rework stage', reworkOperation: 'Operation', operations: 'Operations', workLocation: 'Done at', bookingPoint: 'Booking point', fromLocation: 'From', toLocation: 'To',
+    direction: 'Direction', wipLocation: 'Location', wipBoundary: 'Count time', countedQuantity: 'Counted quantity', holdTag: 'HOLD tag', cavityUnreadable: 'Cavity number could not be read', noRejectsConfirmed: 'Confirmed no rejects',
+    grossMachining: 'Gross count', productionStage: 'Production stage', catalogueVersion: 'Catalogue version' };
+  function changeValue(field, v) {
+    if (v === null || v === undefined || v === '') return '–';
+    if (/^(true|false)$/i.test(v)) return tr(/^t/i.test(v) ? 'Yes' : 'No');
+    if (field === 'machineId') return machineName(Number(v));
+    if (field === 'modelId') return (modelOf(Number(v)) || {}).modelName || T('model {0}', v);
+    if (field === 'dieId') return dieName(Number(v));
+    if (field === 'category') return catLabel(v);
+    if (/^(detectionStage|sourceStage|workLocation|fromLocation|toLocation|wipLocation|productionStage)$/.test(field)) return stageLabel(v);
+    if (field === 'castingDate') return fmtDate(v);
+    if (field === 'detectedLocal') return localSaid(v);
+    if (field === 'deviceCapturedAt') return fmtTimeSec(v);
+    return /^\d+$/.test(v) ? fmtN(Number(v)) : /^(leakResult|direction|wipBoundary|detectionSource)$/.test(field) ? tr(v) : v;
+  }
+  const changesText = list => list.map(c => `${tr(FIELD_NAMES[c.field] || c.field)}: ${changeValue(c.field, c.before)} → ${changeValue(c.field, c.after)}`).join('; ');
+
   function describe(kind, p, pending) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, heading: UNREADABLE_BOOKING, lines: [] };
     const lines = [];
@@ -865,7 +893,7 @@
     }
     if (p.castingCell) lines.push(T('Casting cell · {0}',p.castingCell));
     if (p.holdTag) lines.push(T('HOLD tag · {0}',p.holdTag));
-    if (p.detectedLocal) lines.push(T('Found at {0} · plant time', String(p.detectedLocal).replace('T',' ')));
+    if (p.detectedLocal) lines.push(T('Found at {0} · plant time', localSaid(p.detectedLocal)));
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
     // `heading`: the title with its identifying values marked (for an h1–h3); `title`: the same words as plain text
     return { title: plainText(title), heading: title, lines };
@@ -1111,6 +1139,15 @@
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
     try { return await api(path, Object.assign({}, opts, { token: sess.token, signal: ctl.signal })); } finally { clearTimeout(timer); }
   }
+  const SWITCHED_OFF = 'The register is switched off, or you are not on its list, just now. This entry is kept on this tablet and is sent again automatically; do not enter it again.';
+  // R128 D13: a detection time the server refuses because the tablet's clock is wrong. What is measured is the difference between the two
+  // clocks at that answer (the server's own Date header); the entry's time is never changed here
+  const CLOCK_LIMIT = 120000, CLOCK_BEHIND = 300000;   // the server takes a time up to 5 minutes old, and none that is still to come
+  const CLOCK_WAIT = 'The tablet clock is a little ahead of the server. This entry is kept and is sent again in a minute or two; do not enter it again.';
+  const clockRefused = (it, r) => r.status === 400 && r.body && ['detection_time', 'detection_capture'].includes(r.body.code) && it.payload?.detectionSource === 'tablet'
+    && !!it.payload.deviceCapturedAt && Number.isFinite(r.date);
+  const clockEarly = (it, r) => clockRefused(it, r) ? Math.floor(Date.parse(it.payload.deviceCapturedAt) / 60000) * 60000 - r.date : 0;   // how far its time is still to come
+  const clockOff = (it, r) => { if (!clockRefused(it, r)) return 0; const d = Date.now() - r.date; return d > CLOCK_LIMIT || d < -CLOCK_BEHIND ? d : 0; };
   async function flushLocked() {
     if (flushing || !S.session) return false;
     const sess = S.session, own = owner(), mine = () => S.session === sess;
@@ -1126,12 +1163,14 @@
       // B9 (Astra H1): an entry an earlier version of the app sent and the server refused as out of date was not stored: it is sent
       // again, as stored, under its own number, by this version
       // B10 (Astra H1): never an entry inherited from B8 or older, held for a person to check
-      const old = items.filter(o => o.state === 'refused' && o.code === 'app_out_of_date' && !o.held && o.refusedApp !== APP_N);   // R124: once for each app version, not at every wake
+      const old = items.filter(o => o.state === 'refused' && !o.held && (o.code === 'app_out_of_date' && o.refusedApp !== APP_N   // R124: once for each app version, not at every wake
+        || REGISTER_SWITCH.has(o.code)));   // R128 D12: refused for good by an earlier version while the register was off
       if (old.length) { for (const o of old) await Outbox.requeue(o.id, Outbox.revOf(o), own).catch(() => false); try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; } }
       for (const queued of items) {
         if (!mine()) break;
         if (queued.held && queued.state !== 'refused') continue;   // B10 (Astra H1): sent only once a person pressed Send on it
         if (queued.state === 'refused') {
+          if (queued.reused) continue;   // R128: the register said this number holds another action; a look-up compares less
           // a refused copy whose id the server holds after all (an earlier answer was lost) is not left on the tablet
           const found = await reconcile(queued, sess);
           if (found === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
@@ -1180,7 +1219,7 @@
             const found = await reconcile(it, sess);
             if (found === 'held') { changed = true; backoff = 5000; if (mine()) toast('Entry received. Do not enter it again.'); continue; }
             if (found === 'mismatch') await update(it.id, x => {   // the server holds another entry under this number: kept, never marked received
-              Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, code: 'receipt_mismatch', lastError: 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' });
+              Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, code: 'receipt_mismatch', lastError: NOT_SAVED_REUSED });
             });
             else {
               const amb = found === 'ambiguous', why = amb ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
@@ -1204,6 +1243,21 @@
           await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; });
           if (mine()) scheduleRetry(); break;
         }
+        else if (r.status === 403 && r.body && REGISTER_SWITCH.has(r.body.code)) {
+          // R128 D12: the register is off, or this person is off its list, just now. Nothing was stored and nothing is wrong with the
+          // entry: it waits under its own number and is sent again
+          await update(it.id, x => { Object.assign(x, { sending: null, lastError: SWITCHED_OFF }); if (!priorUnknown) Object.assign(x, { state: 'saved', uncertain: false }); });
+          if (mine()) scheduleRetry(); break;
+        }
+        else if (r.status === 409 && r.body && r.body.code === ID_REUSED) {
+          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, reused: true, code: 'receipt_mismatch', lastError: NOT_SAVED_REUSED, refusedApp: APP_N }));
+          if (mine()) toast('An entry was NOT saved. Open it to see why.');
+        }
+        else if (clockEarly(it, r) > 0 && clockEarly(it, r) <= CLOCK_LIMIT) {
+          // R128 D13: the tablet clock is a little ahead: the same entry is taken as soon as the server's clock reaches its time
+          await update(it.id, x => { Object.assign(x, { sending: null, lastError: CLOCK_WAIT }); if (!priorUnknown) Object.assign(x, { state: 'saved', uncertain: false }); });
+          if (mine()) scheduleRetry(); continue;
+        }
         else if (r.body && r.body.code === 'id_retired') {
           // B7 (Astra H1): the id was retired (this tablet settled it earlier, in another tab): it is not stored and never will be
           await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, retired: true, unknownSince: null, code: 'id_retired', lastError: problem(r) }));
@@ -1226,7 +1280,7 @@
             if (mine()) scheduleRetry(); continue;
           }
           await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
-            lastError: found === 'mismatch' ? 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' : problem(r),
+            lastError: found === 'mismatch' ? NOT_SAVED_REUSED : problem(r), ...(found !== 'mismatch' && clockOff(it, r) ? { clock: { ahead: clockOff(it, r) } } : {}),
             code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code, refusedApp: APP_N }));
           if (mine()) toast('An entry was not accepted. Open it to correct it.');
         }
@@ -1648,7 +1702,7 @@
   const visitPreview = () => false;   // Enabled only in the standalone practice build.
   const issuePrefix = () => 'qr.register.problem.' + (visitPreview() ? practiceId : S.ctx.synthetic ? 'synthetic' : 'register') + '.';
   const tool = (text, onclick) => el('button', { type: 'button', class: 'btn', text, onclick });
-  function issuePlace(x) { return [x.station, x.date, x.shift, x.machine, x.ref].filter(Boolean).join(' · '); }
+  function issuePlace(x) { return [x.station, isoDay(x.date) ? fmtDate(x.date) : x.date, x.shift, x.machine, x.ref].filter(Boolean).join(' · '); }
   function reviewAllowed(shop) {
     return visitPreview() || (isReviewer() && S.ctx.shops?.some(s => s.id === shop));
   }
@@ -1904,7 +1958,7 @@
         function filter() {
           const key = search.value.trim().toLowerCase();
           const options = choices.map(c=>el('option',{value:c.bookingId},raw([c.bookingId.slice(0,8),c.machine,
-            modelLabel(r.modelId), r.cavity, c.date, c.shift, c.defect, fmtTime(c.created)].filter(Boolean).join(' · '))))
+            modelLabel(r.modelId), r.cavity, fmtDate(c.date), c.shift, c.defect, fmtTime(c.created)].filter(Boolean).join(' · '))))
             .filter(option=>option.textContent.toLowerCase().includes(key) || option.value.toLowerCase().startsWith(key));
           select.replaceChildren(el('option',{value:'',text:'Choose an approved booking'}),...options);
           verified.checked = false;
@@ -2249,7 +2303,7 @@
           const tail=key.slice(base.length), split=tail.lastIndexOf('}.');
           const k=JSON.parse(tail.slice(0,split+1));
           const row=readDraft(text);
-          rows.push(el('details',{},el('summary',{},raw([k.station,k.date,k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
+          rows.push(el('details',{},el('summary',{},raw([k.station,fmtDate(k.date),k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
             el('p',{},raw(savedDetails(row.kind,row.payload))),
             el('p',{},raw([row.payload.castingDate,row.payload.castingShift,row.payload.remarks].filter(Boolean).join(' · '))),
             recoverButton({key,text},false)));
@@ -2446,7 +2500,7 @@
     const r = S.savedInfo;
     if (!r || r.visit !== S.visit || r.key !== JSON.stringify(k)) return null;
     return el('div', { class: 'note ok savedSummary', role: 'status' },
-      tr('Last saved on this tablet'),' · ',raw(k.station+' · '+k.date+' · '+k.shift+' · '+r.id.slice(0,8)),
+      tr('Last saved on this tablet'),' · ',raw(k.station+' · '+fmtDate(k.date)+' · '+k.shift+' · '+r.id.slice(0,8)),
       ' · ',
       raw([savedDetails(r.kind,r.payload), fmtTimeSec(r.at)].filter(Boolean).join(' · ')));
   }
@@ -2456,7 +2510,7 @@
       p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId))].filter(Boolean).join(' · ');
     return [!detailsOnly && d.title,p.machineId && machineName(p.machineId),p.modelId && modelLabel(p.modelId),
       p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId) || dieName(p.dieId)),
-      p.detectedLocal?.replace('T',' '),p.detectionShift].filter(Boolean).join(' · ');
+      p.detectedLocal && localSaid(p.detectedLocal),p.detectionShift].filter(Boolean).join(' · ');
   }
   const recentKey = (station,kind,category) => 'qr.recent.' + owner() + '.' + JSON.stringify([station,kind,category]);
   function recentDefects(key) {
@@ -2766,7 +2820,7 @@
     if (item.src === 'tablet') {
       const o = item.o;
       if (o.held) return el('span', { class: 'chip missing', text: 'Check before sending' });
-      if (o.state === 'refused') return el('span', { class: 'chip refused', text: 'Not accepted' });
+      if (o.state === 'refused') return el('span', { class: 'chip refused', text: o.code === 'receipt_mismatch' ? 'NOT saved' : 'Not accepted' });
       if (o.state === 'awaiting') return el('span', { class: 'chip awaiting', text: 'Awaiting server confirmation' });
       return el('span', { class: 'chip saved', text: 'Saved on this tablet' });
     }
@@ -2811,6 +2865,7 @@
     if (confirmedRules() && ['PO','PT','FI'].includes(station.stage)) head.append(el('p',{class:'note',text:station.stage==='PO'
       ? 'Production comes from Casting. Do not enter it again.' : 'Production comes from the Machine Shop. Do not enter it again.'}));
     const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
+      station.kinds.length ? null : el('p', { class: 'note', text: 'Nothing is entered at this station now.' }),   // R128 L22: never an empty card
       el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
     const left = el('div', {}, actions);
     // A later version must not leave an obsolete defect in the banner or Repeat.
@@ -2819,7 +2874,7 @@
           ['Returned','Voided'].includes(i.v.submission.status) : i.o.held || i.o.state === 'refused'))))
       S.savedInfo = null;
     const recent = S.savedInfo;
-    const quick = el('div',{class:'row quick'},tool('New entry',()=>actions.querySelector('button')?.focus()));
+    const quick = el('div',{class:'row quick'},station.kinds.length ? tool('New entry',()=>actions.querySelector('button')?.focus()) : null);
     if (recent && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
         && ['Rejection','Rework'].includes(recent.kind)) {
       quick.append(tool('Repeat last entry',async()=>{
@@ -2949,7 +3004,7 @@
       if (item.src === 'server' && item.payload.detectionSource === 'tablet') {
         const elapsed = utcMs(at.createdAt) - utcMs(item.payload.deviceCapturedAt);
         if (Number.isFinite(elapsed)) meta.push(elapsed < 0 ? tr('Receipt precedes detection. Check the tablet clock.') :
-          T('Detection to server receipt · {0} min', Math.floor(elapsed/60000)));
+          T('Reached the server {0} min after the wheel was found', Math.floor(elapsed/60000)));
       }
     }
     if (item.other) meta.push(T('for {0} shift {1}', fmtDate(at.productionDate), at.shiftCode));
@@ -2975,7 +3030,10 @@
     } else if (item.src === 'tablet') {
       // Astra R82 (ninth review) M2: the explanation of an ambiguous history stays on the card whatever the last attempt said
       if (ambiguousLocal(item.o) && item.o.lastError !== AMBIGUOUS_HISTORY) li.append(el('p', { class: 'note warn', role: 'status', text: tr(AMBIGUOUS_HISTORY) }));
-      if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : ambiguousLocal(item.o) && item.o.lastError === AMBIGUOUS_HISTORY ? 'note warn' : 'note', text: tr(item.o.lastError) }));
+      const mismatch = item.o.state === 'refused' && item.o.code === 'receipt_mismatch';
+      if (mismatch) li.append(el('p', { class: 'note bad', text: NOT_SAVED_REUSED }));   // R128: also for a copy an earlier version marked
+      else if (item.o.clock && item.o.state === 'refused') li.append(el('p', { class: 'note bad', text: clockSaid(item.o) }));
+      else if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : ambiguousLocal(item.o) && item.o.lastError === AMBIGUOUS_HISTORY ? 'note warn' : 'note', text: tr(item.o.lastError) }));
       // B7 (Astra M1): an entry whose send is unconfirmed shows its own number: the Quality Manager can find it under that number,
       // and the tablet keeps it until the server has settled it (received, or its number retired)
       if (item.o.uncertain || item.o.state === 'awaiting' || item.o.code === 'receipt_mismatch')
@@ -2987,6 +3045,9 @@
         if (item.o.retired) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
         if (item.o.code === 'stint_changed') {
           li.append(el('p',{class:'note warn',text:'This attendance ended. Check this entry with the Quality Manager before entering it again or discarding it.'}));
+        } else if (mismatch) {
+          // R128: never a one-press "Correct and send again" here: a new number could book the wheel a second time
+          row.append(el('button', { type: 'button', class: 'btn primary', text: 'Compare with the register', onclick: () => compareReused(item) }));
         } else if (item.o.code === 'stint_ended' && !item.o.retired) {
           // B10 (Astra H3): punched before the handover but sent after it: kept here; after starting the shift again, Send again
           li.append(el('p', { class: 'note warn', text: 'If this entry belongs to this shift, start your shift at this station again, then press "Send again". Otherwise show it to the Quality Manager.' }));
@@ -2994,7 +3055,7 @@
         } else if (item.o.code === 'shift_closed' && !item.o.retired) {
           // B3 (Astra H5): the shift was closed before this entry arrived. It stays here for the Quality Manager: they reopen the
           // shift (then "Send again") or record it as an amendment (then discard this copy).
-          li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".' }));
+          li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment. After a reopen, press "Send again".' }));
           row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send again', onclick: () => sendAgainLocal(item.o) }));
         } else if (item.o.code === 'weld_one_operation') {
           // R74: an entry of several welds (an older screen queued it): corrected to one weld here, each other weld punched anew
@@ -3014,7 +3075,7 @@
       const last = statusDecisions(s).pop();
       // R55: a wrong entry comes back with its reason (and a note when the reason is Other or the reviewer added one)
       if (s.status === 'Returned' && last && (last.note || last.reasonCode)) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', (S.ctx.people || []).some(p => p.id === last.decidedBy) || (S.session && last.decidedBy === S.session.userId) ? personName(last.decidedBy) : tr('the Quality Manager'), [last.reasonCode ? reasonLabel(last.reasonCode) : null, last.note].filter(Boolean).join(' · ')) }));
-      if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', item.v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
+      if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', changesText(item.v.changesFromPrevious)) }));
       // R57 (Astra R56 H1): a request to book this again that got no answer is shown on the booking until the server settles it
       const pend = s.status === 'Returned' && rebookPending(s.submissionId);
       if (pend) {
@@ -3239,6 +3300,15 @@
     const kind = res.kind || rec.kind, msg = rebookOutcome(res, rec, kind);
     if (done === 'failed') { toast('This tablet could not update its storage. Try again.'); return; }
     if (!here()) { toast(msg); return; }
+    if (res.state === 'open' && rec.conflict) {   // R128: its number holds another entry, so sending it again can only be refused: a person compares first
+      const ok = await ask({ title: 'Check rebook', okText: 'I have checked that entry', okClass: 'primary', body: [
+        el('p', { text: T('The server holds entry {0} under this request with other values. Check that entry with the Quality Manager.', String(rec.conflict.entry).slice(0, 8)) }), el('p', { class: 'meta', text: T('This request was not booked: {0} · quantity {1}', placeText(rec.body.stationCode, rec.body.productionDate, rec.body.shiftCode), qtyText(kind, rec.body.payload)) }),
+        el('p', { class: 'hint', text: 'This removes the request from this tablet. The booking stays returned.' })] });
+      const now = rebookPending(origId);
+      if (ok && here() && now && now.id === rec.id && await rbClear(uid, origId, now) === 'failed') toast('This tablet could not update its storage. Try again.');
+      if (here()) await operatorHome();
+      return;
+    }
     if (res.state === 'open') {
       const again = await ask({ title: 'Check rebook', okText: 'Send the same request again', okClass: 'primary', body: [el('p', { text: msg }), el('p', { class: 'meta', text: T('Quantity {0}', qtyText(kind, rec.body.payload)) })] });
       const now = rebookPending(origId);
@@ -3271,6 +3341,7 @@
     const stations = (S.ctx.stations || []).filter(x => x.kinds.includes(s.kind));
     if (!stations.length) { toast('None of your stations takes this action.'); return; }
     let pending = rebookPending(s.submissionId);
+    if (pending && pending.conflict) { await checkRebook(s.submissionId); return; }   // R128
     // R59 (Astra R58): a request kept without its source version is never given the version now shown: its saved quantity is shown
     // beside the booking's current version and quantity, and only a fresh start (from the current values) books it again
     // R58 (Astra R57 H1): a request is bound to the version it was made from; if the booking changed since, it can never be booked
@@ -3414,7 +3485,7 @@
         say(retry ? T('{0} Your request is kept on this tablet: book it again at the same station, day and shift to send the same request.', x.message)
           : 'No answer from the server, so it is not known whether this was booked. Your request is kept on this tablet: press "Check rebook" under "Pending rebooks" to see what the server holds.');
         if (onError && here()) return;
-      } else if (x.code === 'rebook_differs') {
+      } else if (x.code === 'rebook_differs' || x.code === ID_REUSED) {   // R128: a number used by any other entry is kept in view too (R127 removed the request)
         // the number holds an entry with other values: a real conflict, kept in view until the person has checked it
         await rbPut(uid, s.submissionId, { ...kept, conflict: { entry: kept.id } }, kept);
         say(x.message);
@@ -3456,7 +3527,9 @@
       if (!same()) return;
       if (!marked) { toast('This entry changed on this tablet. Check your entries again.'); await refreshOperator(true); return; }
       o = marked;
+      if (found === 'mismatch') { toast(NOT_SAVED_REUSED); await refreshOperator(true); return; }   // R128: compared first, never corrected at once
     }
+    if (o.clock) { const p = await clockCorrected(o, same); if (!p) return; item = { ...item, payload: p }; }   // R128 D13
     const keep = o.code !== 'receipt_mismatch' && o.code !== 'id_retired' && !o.retired && !o.everUncertain && !o.unknownSince;
     let id = o.id;
     if (!keep) {
@@ -3466,7 +3539,7 @@
       try { o = (await Outbox.get(o.id)) || o; } catch { }
       if (!same()) return;
     }
-    renderForm({ kind: item.kind, station: stationOf(item.station), initial: o.payload, replaceLocal: o, formId: id });
+    renderForm({ kind: item.kind, station: stationOf(item.station), initial: o.clock ? item.payload : o.payload, replaceLocal: o, formId: id });
   }
 
   /** Astra R82 (eighth review) M1: a copy refused as "a different entry under this number" is looked up again before it is corrected
@@ -3474,6 +3547,7 @@
    *  person is told why nothing is done: received after all, an ambiguous history (the copy goes back to awaiting under its own
    *  number), or no answer. */
   async function mismatchStands(o, sess, same) {
+    if (o.reused) return true;   // R128: the register itself compared the two
     const found = await reconcile(o, sess);
     if (!same()) return false;
     if (found === 'mismatch') return true;
@@ -3482,6 +3556,84 @@
     else toast('The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.');
     await refreshOperator(true);
     return false;
+  }
+
+  /** R128 (workstream 1): the two entries under one number side by side: what this tablet holds, and what the register holds. Nothing is sent.
+   *  Only after a person says that both were compared and the wheel is not in the register does the usual correction form open, under a
+   *  new number; its own Save sends it. */
+  async function compareReused(item) {
+    const sess = S.session, v = S.visit, o = item.o, same = () => S.session === sess && S.visit === v; if (!sess) return;
+    let r; try { r = await outboxCall(`/api/register/submissions/${o.id}`, sess); } catch { r = null; }
+    if (!same()) return;
+    if (!r || r.status >= 500 || r.status === 429 || r.status === 408) { toast('The register could not be asked now. This entry stays on this tablet. Try again when the network works.'); return; }
+    if (r.status === 401) { sessionExpired(); return; }
+    const sub = r.status === 200 && r.body && r.body.submission;
+    if (!o.reused && sub && holdsEntry(sub, o, sess.userId) && await mismatchStands(o, sess, same) !== true) return;
+    const tick = el('input', { type: 'checkbox', name: 'compared', value: '1', id: nid('cmp') });
+    const again = stationOf(item.station) && o.code === 'receipt_mismatch';
+    const yes = await ask({ title: 'Two entries under one number', okText: again ? 'Enter it as a new entry' : 'OK', noCancel: false,
+      body: [...sideBySide({ kind: o.kind, payload: o.payload, station: o.stationCode, date: o.productionDate, shift: o.shiftCode }, sub), idView('Entry number:', o.id),
+        again ? el('label', { class: 'check', for: tick.id }, tick, ' ', el('span', { text: 'The Quality Manager compared both, and this wheel is not in the register.' })) : ''],
+      validate: a => again && !a.compared ? 'Compare the two entries with the Quality Manager first. Nothing was sent.' : null });
+    if (!yes || !same() || !again) return;
+    if (await mismatchStands(o, sess, same) !== true) return;
+    let id = null, now = null; try { id = await Outbox.replacementId(o.id); now = await Outbox.get(o.id); } catch { }
+    if (!same()) return;
+    if (!id || !now) { toast('This entry was already corrected or removed on this tablet. Check your entries again.'); await refreshOperator(true); return; }
+    renderForm({ kind: now.kind, station: stationOf(now.stationCode), initial: now.payload, replaceLocal: now, formId: id });
+  }
+  /** What is on this tablet and what the register holds under the same number, in the same order. `mine` may name an action and a reason. */
+  function sideBySide(mine, sub) {
+    const part = (title, kind, payload, place, action, reason, by) => { const d = describe(kind, payload || {});
+      return el('section', { class: 'entry' }, el('h3', { text: title }), action ? el('p', { class: 'meta', text: action }) : '', el('p', { text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })),
+        el('p', { class: 'meta', text: place }), reason ? el('p', { class: 'meta', text: T('Reason: {0}', reason) }) : '', by ? el('p', { class: 'meta', text: by }) : ''); };
+    const action = (amends, reverse) => amends ? T(reverse ? 'Reversal of booking {0}' : 'Amendment of booking {0}', bookingRef(amends)) : null;
+    const h = sub ? historyOf(sub) : null, first = h && h.ok ? h.first.payload : sub && currentPayload(sub);
+    return [part('On this tablet (NOT saved)', mine.kind, mine.payload, placeText(mine.station, mine.date, mine.shift), action(mine.amends, mine.reverse), mine.reason),
+      sub ? part('In the register', sub.kind, first, placeText(sub.stationCode, sub.productionDate, sub.shiftCode), action(sub.amendsSubmissionId, sub.isReversal), sub.reason, T('Booked by {0} at {1}', personName(sub.createdBy), fmtTimeSec(sub.createdAt)))
+        : el('p', { class: 'note warn', text: 'The register does not show you the entry it holds under this number (it may be another person\'s). Ask the Quality Manager to look it up.' })];
+  }
+
+  /** R128 D13: the clock of this tablet against the server's, measured now: milliseconds ahead (negative: behind), or null when no answer. */
+  async function clockNow(sess) {
+    let c; try { c = await call('/api/register/context', { session: sess, settle: true }); } catch { return null; }
+    const n = c && c.context && clockSamples.get(c.context); if (n && S.ctx) clockSamples.set(S.ctx, n);
+    return n ? n.offset : null;
+  }
+  const clockWrong = d => d > CLOCK_LIMIT || d < -CLOCK_BEHIND;
+  const clockMin = d => fmtN(Math.round(Math.abs(d) / 60000));
+  const clockSaid = o => T(o.clock.ahead > 0 ? 'Not accepted: the tablet clock was about {0} minutes ahead of the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".'
+    : 'Not accepted: the tablet clock was about {0} minutes behind the server when this was sent, so its detection time ({1}) was refused. Set the tablet date and time to automatic, then press "Correct and send again".', clockMin(o.clock.ahead), localSaid(o.payload.detectedLocal));
+  const localSaid = t => typeof t === 'string' && t.length >= 16 ? fmtDate(t.slice(0, 10)) + ' ' + t.slice(11, 16) : '–';
+  /** A new rejection is not saved with a clock the server would refuse: the difference seen when the shift was read is measured again
+   *  first (a tablet that slept can look wrong and be right). Without an answer the tablet's time is kept, as offline. */
+  async function clockBlock(sess) {
+    const s = clockSamples.get(S.ctx); if (!s || visitPreview()) return null;
+    const est = Date.now() - s.ms - (performance.now() - s.tick);
+    if (!clockWrong(est)) return null;
+    const now = await clockNow(sess), d = now === null ? (clockWrong(s.offset) ? s.offset : 0) : now;
+    return clockWrong(d) ? T(d > 0 ? 'Not saved: the tablet clock is about {0} minutes ahead of the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.'
+      : 'Not saved: the tablet clock is about {0} minutes behind the server. Set the tablet date and time to automatic, then press Save again. Your values are still here.', clockMin(d)) : null;
+  }
+  /** A copy refused for its clock: once the clock is right, its detection time is put right by the difference that was measured, only when the
+   *  maker confirms that time, and both times are written in the remarks for the verifier. Never a time of now. */
+  async function clockCorrected(o, same) {
+    const d = await clockNow(S.session); if (!same()) return null;
+    if (d === null) { toast('The server clock could not be read, so this entry stays as it is. Try again when the network works.'); return null; }
+    if (clockWrong(d)) { toast(T('The tablet clock is still about {0} minutes wrong. Set the tablet date and time to automatic, then press "Correct and send again".', clockMin(d))); return null; }
+    const at = new Date(Date.parse(o.payload.deviceCapturedAt) - o.clock.ahead), local = plantMinute(at), was = o.payload.detectedLocal;
+    const range = foundInput({ date: o.productionDate, shift: o.shiftCode }, null, null).querySelector('input');
+    if (!local || !range.min || local < range.min || local > range.max) {
+      await ask({ title: 'Detection time to be checked', noCancel: true, body: [el('p', { text: T('By the server\'s clock this wheel was found at {0}, which is outside {1}. It cannot be booked in that shift. Show it to the Quality Manager.', localSaid(local), placeText(o.stationCode, o.productionDate, o.shiftCode)) })] });
+      return null;
+    }
+    const ok = await ask({ title: 'Was the wheel found at this time?', okText: 'Yes, use this time', body: [
+      el('p', { text: T('The tablet clock was about {0} minutes wrong when this entry was sent.', clockMin(o.clock.ahead)) }),
+      el('p', { text: T('Time kept by the tablet: {0}', localSaid(was)) }), el('p', {}, el('strong', { text: T('Time by the server\'s clock: {0}', localSaid(local)) })),
+      el('p', { class: 'hint', text: 'If this is not when the wheel was found, press Cancel and show the entry to the Quality Manager. Both times are written in the remarks.' })] });
+    if (!ok || !same()) return null;
+    const said = `Tablet clock ${clockMin(o.clock.ahead)} min ${o.clock.ahead > 0 ? 'ahead' : 'behind'}: detection time ${was.replace('T', ' ')} put right to ${local.replace('T', ' ')}.`;
+    return { ...o.payload, detectedLocal: local, deviceCapturedAt: at.toISOString(), remarks: [o.payload.remarks, said].filter(Boolean).join(' ') };
   }
 
   /** B9 (Astra H2): "Send again" puts back in the queue exactly the refused revision shown on this card (never this screen's copy);
@@ -3509,7 +3661,7 @@
     // B9 (Astra H2): the discard is bound to the refused revision on this card, read BEFORE the question is asked
     // B10 (Astra M2): the revision is the record's own token, never its time
     const sess = S.session, v = S.visit, own = owner(), rev = Outbox.revOf(o); if (!sess) return;
-    const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: o.held ? 'It was saved by an earlier version of the register and has not been sent by this one. Discarding removes it from this tablet.' : 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
+    const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: o.held ? 'It was saved by an earlier version of the register and has not been sent by this one. Discarding removes it from this tablet.' : o.code === 'receipt_mismatch' ? 'Discard it only after the Quality Manager has compared it with the entry the register holds under this number. Discarding removes the only copy of what you entered.' : 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
     if (!ok || S.visit !== v || S.session !== sess) return;
     if (o.code === 'receipt_mismatch' && await mismatchStands(o, sess, () => S.visit === v && S.session === sess) !== true) return;   // Astra R82 (eighth review) M1
     // B7 (Astra H1): an entry an earlier send of which may still arrive is discarded only once the server has settled it: its
@@ -3779,7 +3931,7 @@
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
           else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting usage has no defect name. It is an operational count: it adds 0 to MR, CR and total rejection.' }));
           // R59 revised: one punch is one wheel (10 wheels = 10 punches); machine-setting usage keeps a count
-          if (oneWheel() && (v.category !== 'Setting' || confirmedRules()) && !(confirmedRules() && before0?.category===v.category && before0.quantity>1)) { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
+          if (oneWheel() && (v.category !== 'Setting' || confirmedRules()) && !(confirmedRules() && before0 && before0.category===v.category && before0.quantity>1)) { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
           // R83 (plant review): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
@@ -3974,9 +4126,13 @@
     // R83 follow-up (Fable L7): a correction, amendment or rebook of (or into) a final month is said at once, and Save is not offered
     const finalSaid = opts.correct ? monthFinalText(opts.correct.productionDate) : opts.amend ? monthFinalText(opts.amend.target.productionDate)
       : opts.rebook ? monthFinalText(opts.rebook.s.productionDate) || monthFinalText(opts.rebook.date) : null;
+    // R128: a second request for a booking whose earlier one has no answer could change it twice
+    const amWaiting = opts.amend && amList(S.session.userId).some(x => x.body.amendsSubmissionId === opts.amend.target.submissionId);
+    if (amWaiting) submit.disabled = true;
     if (finalSaid) { submit.disabled = true; if (saveNext) saveNext.disabled = true; }
     form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', tr(station.name), fmtDate(k.date), k.shift) }),
       finalSaid ? el('p', { class: 'note bad', role: 'alert', id: 'monthFinal', text: finalSaid }) : null,
+      amWaiting ? el('p', { class: 'note warn', role: 'alert', id: 'amWaiting', text: AM_OTHER }) : null,
       opts.rebook && p0.detectedLocal ? el('p',{class:'note',text:'A rebooked entry keeps the time the reject was found.'}) : null,
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
       kind === 'Rejection' && !opts.amend?.reverse ? foundInput(k, v.detectedLocal, detectionBase) : null,
@@ -4051,6 +4207,12 @@
           showEntryError('Check the HOLD confirmation with the Section Incharge and reconnect before booking.'); return;
         }
         captured=new Date(utcMs(matches[0].resolved));
+      }
+      if (detected && autoDetect() && !fromHold && !detectionBase) {   // R128 D13
+        busy = true; submit.disabled = true;
+        const wrong = await clockBlock(who); busy = false; submit.disabled = false;
+        if (!live() || who !== S.session || seen !== S.visit) return;
+        if (wrong) { showEntryError(wrong); return; }
       }
       if (detected && autoDetect()) {
         detected.value = detectionBase && !fromHold ? (detectionBase.detectedLocal || '') : fromHold ? plantMinute(captured) : punchMinute(k, captured);
@@ -4135,6 +4297,10 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
+      // R128: the line about a wrong clock can make the remarks too long: said here, not by a second refusal
+      if (opts.replaceLocal && (v.remarks || '').length > 500) { showEntryError('Keep the remarks to 500 characters.'); return; }
+      // R128: another tab may have sent a request for this booking since the form was opened
+      if (opts.amend && amList(S.session.userId).some(x => x.id !== formId && x.body.amendsSubmissionId === opts.amend.target.submissionId)) { showEntryError(AM_OTHER); return; }
       if (canDraft) {
         busy=true; submit.disabled=true;
         const written=await updateDraft(false,true);
@@ -4150,7 +4316,7 @@
       try {
         if (opts.amend) {
           const t = opts.amend.target;
-          await call('/api/register/submissions', { method: 'POST', body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
+          await amSend({ id: formId, at: pressedAt, body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
           toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
           if (live()) go('posted');   // R123: a form left while the request ran does not move the person to another screen
         } else if (opts.rebook) {
@@ -4239,7 +4405,10 @@
           return;
         }
       } catch (e) {
-        const m = e.network && opts.correct ? 'No answer from the server. The correction may have been saved. Refresh and check this entry before sending it again.' : e.message;
+        const m = opts.amend && e.code === ID_REUSED ? (opts.amend.reverse ? 'This reversal was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your reason is kept on this tablet under Posted. Press Cancel and compare the two there.'
+          : 'This amendment was NOT saved: the register already holds another request under its number (an earlier press may have been stored). Your values and reason are kept on this tablet under Posted. Press Cancel and compare the two there.')
+          : opts.amend && e.network ? 'No answer from the register: this request may or may not have been recorded. It is kept on this tablet. Press the button again to send the same request, or check it under Posted.'
+          : e.network && opts.correct ? 'No answer from the server. The correction may have been saved. Refresh and check this entry before sending it again.' : e.message;
         // R82 Fable check (twelfth review, finding 3): a failure after the person left the form is said where they are now
         // Astra R82 (thirteenth review) M1: the form is gone, so a failure that shows nothing was recorded says so and asks for the entry
         // again, on the screen and in a note that stays on the shift and Start screens until the person says it was entered again
@@ -4253,6 +4422,7 @@
           return;
         }
         err.textContent = tr(m); err.hidden = false; err.scrollIntoView({ block: 'center' });
+        if (opts.amend && e.code === ID_REUSED) return;   // R128: this number can never take it: Submit stays off
         if (e.stale) return;   // B8 (Astra H2): this form's entry was corrected already: Save stays off, Cancel shows the entries
       }
       busy = false; submit.disabled = false;
@@ -4447,7 +4617,8 @@
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
     const noMach = kind === 'Rejection' && noMachineStage(station.stage);
     const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
-    if (needMachine && !p.machineId) return 'Choose the machine.';
+    // R128 D16: GDC lists the machines of a casting cell, so the empty cell is named first
+    if (needMachine && !p.machineId) return makerFlow() && station.stage === 'GDC' && !p.castingCell && ['Rejection', 'Production'].includes(kind) ? 'Choose the casting cell.' : 'Choose the machine.';
     if (noMach && !keepMachine) delete p.machineId;
     // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
@@ -4522,7 +4693,7 @@
         if (!Number.isInteger(p.quantity)) return WHOLE_SAID;
         if (p.quantity > QTY_MAX) return QTY_MAX_SAID;
         if (!p.modelId) return 'Choose the model.';
-        if (oneWheel() && (p.category !== 'Setting' || confirmedRules()) && p.quantity !== 1 && !(confirmedRules() && before?.category===p.category && before.quantity===p.quantity)) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
+        if (oneWheel() && (p.category !== 'Setting' || confirmedRules()) && p.quantity !== 1 && !(confirmedRules() && before && before.category===p.category && before.quantity===p.quantity)) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
         // R83 follow-up (Fable L9): an older MR record (same category) keeps the missing die it already had, as the server allows
         if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable && !(p.category === 'MR' && before && before.category === 'MR' && !before.dieId)) return 'Choose the die that cast the wheel.';
         // R83 (plant rule): MR and CRAM need the cavity; an unreadable one is never booked (the wheel is kept on HOLD). R83 follow-up
@@ -4859,7 +5030,7 @@
   /** The handover facts: what is pending, returned, missing, unconfirmed or still on tablets, and the state of each machine. */
   // R53 (Fable UI/UX F25): the tiles carry the counts; a bullet that only repeats a tile's count is not listed again
   // R83 follow-up (Fable L1): with two levels the tile is "Pending For Verification", and its bullet is not listed again either
-  const TILE_REPEAT = /^\d+ (awaiting approval|pending for verification|returned for correction|machines? without a production count|machines? ran with no rejects punched|saved on a (device|tablet) and not yet confirmed)/;
+  const TILE_REPEAT = /^\d+ (awaiting approval|pending for verification|returned for correction|machines? without a production count|machines? with a production count awaiting approval|machines? ran with no rejects punched|saved on a (device|tablet) and not yet confirmed)/;
   function handoverSummary(h, onlyMachines, operatorName) {
     const box = el('div');
     // R53 (Fable UI/UX F09, F25): the chip is the SHOP-shift's state (not the operator's own), and an open shift is amber, not red
@@ -4868,6 +5039,7 @@
     const facts = [[twoLevel() ? 'Pending For Verification' : 'Awaiting approval', h.pending], ['Returned for correction', h.returned], ['Machines without a count', h.missingCounts], ['Ran, but rejects not entered or confirmed', h.unconfirmedZero], ['Entries still on tablets', h.unsynced]];
     const conflicts = h.machines.filter(m=>m.state === 'Conflicting production and rejection counts').length;
     if (conflicts) facts.push(['Machines with conflicting counts',conflicts]);
+    if (h.countsAwaitingApproval) facts.splice(3, 0, ['Machines whose count awaits approval', h.countsAwaitingApproval]);   // R128 D15
     box.append(el('div', { class: 'kpis' }, facts.map(([l, n]) => el('div', { class: 'kpi' }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: l })))));
     box.append(el('p', { class: 'muted', text: h.lastSync ? T('Last entry received {0}', fmtTime(h.lastSync)) : 'No entry received yet' }));
     const rest = h.exceptions.filter(x => !TILE_REPEAT.test(x));
@@ -4879,7 +5051,7 @@
     if (ms.length) box.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Machines (approved entries only: entries awaiting approval or returned are not counted here)' }),
       el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { text: 'State' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }))),
       el('tbody', {}, ms.map(m => el('tr', {}, el('th', { scope: 'row', text: machineName(m.machineId) }),
-        el('td', {}, el('span', { class: 'chip ' + (['Ran with rejects','Ran with confirmed zero rejects','Confirmed zero production'].includes(m.state) ? 'ok' : 'missing'), text: m.setting && m.state==='Ran with confirmed zero rejects' ? 'No MR or CRAM (confirmed)' : m.state }),
+        el('td', {}, el('span', { class: 'chip ' + (['Ran with rejects','Ran with confirmed zero rejects','Confirmed zero production'].includes(m.state) ? 'ok' : 'missing'), text: m.setting && m.state==='Ran with confirmed zero rejects' ? 'No MR or CRAM (confirmed)' : m.countWaits === 'awaiting' ? 'Count entered, awaiting approval' : m.countWaits === 'returned' ? 'Count returned for correction' : m.state }),   // R128 D15
           (m.setting || m.mr || m.cram) && m.setting!=null ? lossLine(m) : null),
         el('td', { class: 'num', text: m.produced === null ? '–' : fmtN(m.produced) }), el('td', { class: 'num', text: fmtN(m.rejects) })))))));
     return box;
@@ -5051,11 +5223,6 @@
 
   async function go(view) {
     S.view = view; S.view0 = view;
-    if (view === 'management' && S.q) {   // R127: the dashboard's link names the month and the section
-      const p = new URLSearchParams(location.hash.slice(1));
-      if (p.get('view') === view && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.get('month') || '')) S.q.sheetMonth = p.get('month');
-      S.q.openSection = p.get('view') === view && p.get('section') === 'cavity' ? 'Die-wise rejection' : null;
-    }
     if (location.hash !== '#view=' + view) { try { history.replaceState(null, '', '#view=' + view); } catch { } }
     const app = $('app');
     const body = el('div');
@@ -5069,7 +5236,7 @@
         body.append(el('section', { class: 'card' }, shiftFilters(() => go(view)), qmShiftBanner()));
         if (!await loadShopShift(view)) return;
         nav.replaceWith(tabs(view));
-        if (view === 'handover') await renderQmHandover(body); else renderQmList(body, view);
+        if (view === 'handover') await renderQmHandover(body); else { const kept = view === 'posted' ? amendsCard() : null; if (kept) body.append(kept); renderQmList(body, view); }
       } else if (view === 'morning') await renderMorning(body);
       else if (view === 'period') await renderPeriod(body);
       else if (view === 'sheets' || view === 'management') await renderSheets(body, view === 'management');
@@ -5310,7 +5477,7 @@
       if (rPages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { rPages.pop(); q.rOpen = null; go('review'); } }));
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
-      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary openers' },
         el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => c ? el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })
           : el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' }))))),
         el('tbody', {}, groups.map(g => {
@@ -5507,7 +5674,7 @@
         el('button', { type: 'button', class: 'btn', id: 'rowGoneClear', text: 'Clear these choices', onclick: () => { setRowSel(gone, []); q.rOpen = null; q.rFocus = 'rowsRefresh'; draw(); } })));
       if (!rows.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); focusAfter(); return; }
       const head = ['Date', 'Shift', 'Point', 'Model', 'Defect', ...cols.map(x => x[1]), ''];
-      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary rows' },
+      card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary rows openers' },
         el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { scope: 'col', class: i >= 5 && i < head.length - 1 ? 'num' : null, text: h })))),
         el('tbody', {}, rows.map(g => {
           const open = q.rOpen === g.key;
@@ -6501,7 +6668,7 @@
       return out;
     }
     const got = receiptOf(r, rec);
-    const n = fmtN(rec.items.length);
+    const n = fmtN(rec.items.length), one = rec.items.length === 1;
     // R61 (Astra R60 H1): only a receipt for this very group settles it; any other answer leaves it pending
     if (!got) say(tr('The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.'), 'pending');
     else {
@@ -6511,8 +6678,8 @@
       // R65 (Astra R64 M2): a group the server found from the decision notes (historical) is said with that basis
       say(got.g.historical ? gpRecordedSaid(got.g, rec.decision)
         : got.state === 'outOfScope' ? 'This group was recorded. You can no longer see its entries.'
-        : r.replayed ? T('Confirmed: this group of {0} bookings had been recorded.', n)
-          : rec.decision === 'Verify' ? T('{0} bookings verified as correct entries.', n) : T('{0} bookings approved and signed.', n), 'recorded');
+        : r.replayed ? one ? 'Confirmed: this 1 booking had been recorded.' : T('Confirmed: this group of {0} bookings had been recorded.', n)
+          : rec.decision === 'Verify' ? one ? '1 booking verified as a correct entry.' : T('{0} bookings verified as correct entries.', n) : one ? '1 booking approved and signed.' : T('{0} bookings approved and signed.', n), 'recorded');
     }
     redraw();
     return out;
@@ -6610,10 +6777,10 @@
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
     const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
       body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, defectLabel(g)) }),
-        el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
+        el('p', { class: 'meta', text: items.length === 1 ? T('1 booking, {0}, at the version shown.', what) : T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' }),
         // R74: the frozen members, each by its booking and the version that will be signed; nothing that arrives later is added
-        el('p', { class: 'meta', text: T('Exactly these {0} bookings are decided; a booking that arrives after this is not included:', fmtN(items.length)) }),
+        el('p', { class: 'meta', text: items.length === 1 ? tr('Exactly this 1 booking is decided; a booking that arrives after this is not included:') : T('Exactly these {0} bookings are decided; a booking that arrives after this is not included:', fmtN(items.length)) }),
         el('ol', { class: 'members', tabIndex: 0, 'aria-label': T('The {0} bookings to decide', fmtN(items.length)) }, items.map((i, n) => {
           const e = ents[n];
           return el('li', { text: T('Entry {0} · version {1} · {2} · booked by {3} at {4}', entryNo(e), i.version, describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt)) });
@@ -6713,7 +6880,7 @@
             // R67 (Astra R66 H3): as the SERVER established it (`outcomes`, matched by version, result, signer and time), never the raw
             // stored number; a result no entry accounts for is "Binding not confirmed"
             + (d.decision === 'ReworkPass' || d.decision === 'ReworkFail' ? ' · ' + (b => b.text + (b.reason ? ' ' + b.reason : ''))(outcomeBindingSaid(historyOutcome(d, s, v.outcomes), s.submissionId)) : '') }))));
-        if (v.changesFromPrevious && v.changesFromPrevious.length) hist.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
+        if (v.changesFromPrevious && v.changesFromPrevious.length) hist.append(el('p', { class: 'diff', text: T('Changed: {0}', changesText(v.changesFromPrevious)) }));
       } catch (x) { toast(x.message); ev.target.disabled = false; }
     } }));
     if (row.childNodes.length) li.append(row);
@@ -7847,7 +8014,7 @@
     } catch (x) {
       toast(x.message);
     }
-    if (S.view === 'review') go('review');
+    if (S.view === 'review') { if (g && g.key) S.q.rFocus = 'open-' + g.key; go('review'); }   // R128 L21: the decided card is gone; the focus stays at its row
   }
 
   /** R55: amendments and reversals skip verification; the plant QM sees them under the summary, as before.
@@ -7929,7 +8096,7 @@
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       li.append(el('p', { class: 'meta', text: T('Corrected by {0} at {1}', personName(cv.submittedBy), fmtTime(cv.submittedAt)) + (cv.note ? ` (“${cv.note}”)` : '') }));
-      if (v.changesFromPrevious && v.changesFromPrevious.length) li.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
+      if (v.changesFromPrevious && v.changesFromPrevious.length) li.append(el('p', { class: 'diff', text: T('Changed: {0}', changesText(v.changesFromPrevious)) }));
       // R62 (Astra R61 L1): as the server's self-approval rule: nobody decides a booking they made or ANY version of which they wrote
       const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status, createdAt: s.createdAt, hodFix: true };
       if (cv.submittedBy === me) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
@@ -8091,6 +8258,86 @@
       f.adjustmentsAwaitingApproval ? el('p', { class: 'note warn', role: 'status', text: T(f.adjustmentsAwaitingApproval === 1 ? '{0} amendment or reversal awaits HOD approval; the approved figure changes when it is approved.' : '{0} amendments or reversals await HOD approval; the approved figure changes when they are approved.', fmtN(f.adjustmentsAwaitingApproval)) }) : null);
   }
 
+  /** R128 (workstream 1): an amendment or a reversal is kept on this tablet from the moment it is sent until the register has answered it, with
+   *  its action, reason and values: a lost answer, a reload or a refusal of its number never loses what the reviewer meant. One record per
+   *  request, for this person on this server. Nothing here is sent by itself, and "Send the same request again" keeps its number. */
+  const AM_PREFIX = uid => `rjwl.register.am1.${location.host}.${uid}.`;
+  function amList(uid) {
+    const out = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k.startsWith(AM_PREFIX(uid))) continue;
+      let x = null; try { x = JSON.parse(localStorage.getItem(k)); } catch { } if (x && x.id && x.body && x.body.payload) out.push(x); } } catch { }
+    return out.sort((a, b) => a.at < b.at ? -1 : 1);
+  }
+  const amPut = (uid, x) => { try { localStorage.setItem(AM_PREFIX(uid) + x.id, JSON.stringify(x)); return true; } catch { return false; } };
+  const amDrop = (uid, id) => { try { localStorage.removeItem(AM_PREFIX(uid) + id); } catch { } };
+  const amWord = x => tr(x.body.isReversal ? 'Reversal' : 'Amendment');
+  const amSame = (sub, x, uid) => { const b = x.body, h = sub && historyOf(sub);
+    return !!sub && sub.submissionId === x.id && sub.createdBy === uid && sub.kind === b.kind && sub.stationCode === b.stationCode && sub.productionDate === b.productionDate && sub.shiftCode === b.shiftCode
+      && sub.amendsSubmissionId === b.amendsSubmissionId && !!sub.isReversal === b.isReversal && sameV(sub.reason, b.reason) && h.ok && canon(h.first.payload) === canon(b.payload); };
+  /** Sends one kept request. Throws the refusal; the record stays unless the register took it or definitely refused it before anything was stored. */
+  async function amSend(x) {
+    const uid = S.session.userId, before = amList(uid).find(y => y.id === x.id), unsure = !!before && before.state === 'unknown';
+    // nothing leaves the tablet that it could not keep: a lost answer would lose the reason and the values too
+    if (!amPut(uid, { ...x, state: 'unknown' })) throw new Error(AM_NO_ROOM);
+    try { await call('/api/register/submissions', { method: 'POST', body: x.body }); amDrop(uid, x.id); }
+    catch (e) {
+      const sure = [400, 403, 404, 409, 422].includes(e.status) && !['shift_busy', 'concurrent_change', 'shift_calendar_unavailable'].includes(e.code) && !REGISTER_SWITCH.has(e.code);
+      if (e.code === ID_REUSED) amPut(uid, { ...x, state: 'reused' });
+      else if (sure && !unsure) amDrop(uid, x.id);
+      e.refused = sure && e.code !== ID_REUSED;
+      throw e;
+    }
+  }
+  const AM_NO_ROOM = 'NOT sent: this tablet has no room to keep the request until the register answers. Nothing was recorded. Ask for help with the tablet, then press the button again.';
+  const AM_OTHER = 'An earlier amendment or reversal of this booking from this tablet is not confirmed. Press Cancel and check it under Posted before you send another.';
+  const AM_WAIT = 'No answer from the register yet: it may or may not have been recorded. Check it before you send anything again for this booking.';
+  const AM_REUSED = 'NOT saved: the register already holds another request under this number, so this one was not recorded. Compare the two before you send anything again.';
+  function amendsCard() {
+    const uid = rbUid(), list = uid == null ? [] : amList(uid); if (!list.length || !isReviewer()) return null;
+    return el('section', { class: 'card', 'aria-labelledby': 'amWaitTitle' }, el('h2', { id: 'amWaitTitle', text: T('Amendments and reversals not confirmed ({0})', fmtN(list.length)) }),
+      el('p', { class: 'hint', text: 'Kept on this tablet with their reason and values until the register has answered. Nothing here is sent by itself.' }),
+      el('ul', { class: 'list' }, list.map(x => { const d = describe(x.body.kind, x.body.payload); return el('li', { class: 'entry', 'data-am': x.id },
+        el('div', { class: 'row between' }, el('h3', { text: d.heading }), el('span', { class: 'chip ' + (x.state === 'reused' ? 'refused' : 'awaiting'), text: x.state === 'reused' ? 'NOT saved' : 'Awaiting server confirmation' })),
+        el('p', { class: 'meta', text: T(x.body.isReversal ? 'Reversal of booking {0}' : 'Amendment of booking {0}', bookingRef(x.body.amendsSubmissionId)) + ' · ' + placeText(x.body.stationCode, x.body.productionDate, x.body.shiftCode) }),
+        ...d.lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Reason: {0}', x.body.reason) }), el('p', { class: 'meta', text: T('Sent at {0}', fmtTime(x.at)) }), idView('Entry number:', x.id),
+        el('p', { class: 'note ' + (x.state === 'reused' ? 'bad' : 'warn'), text: x.state === 'reused' ? AM_REUSED : AM_WAIT }),
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', text: x.state === 'reused' ? 'Compare with the register' : 'Check now', onclick: ev => amCheck(x, ev.currentTarget) }))); })));
+  }
+  /** What the register holds under a kept request's number: this request (settled), nothing (it can be sent again as it is), or another one. */
+  async function amCheck(x, btn) {
+    const sess = S.session, v = S.visit, view = S.view, uid = sess.userId, here = () => S.session === sess && S.visit === v && S.view === view;
+    btn.disabled = true;
+    let sub = null, absent = false;
+    try { sub = (await call(`/api/register/submissions/${x.id}`, { session: sess, settle: true })).submission; }
+    catch (e) { if (!here()) return; btn.disabled = false; absent = e.status === 404 && e.code === 'not_found'; if (!absent) { toast(e.network || e.status >= 500 ? 'The register could not be asked now. This request stays on this tablet. Try again when the network works.' : e.message); return; } }
+    if (S.session !== sess) return;
+    if (amSame(sub, x, uid)) { amDrop(uid, x.id); toast(T('The register holds this request ({0}). Nothing more to send.', amWord(x))); if (here()) go(view); return; }
+    if (!here()) return;
+    btn.disabled = false;
+    if (absent) {
+      const ok = await ask({ title: 'Not in the register', okText: 'Send the same request again', body: [el('p', { text: T('The register holds nothing under this number, so this request ({0}) was not recorded. It can be sent again exactly as it is.', amWord(x)) }), el('p', { class: 'meta', text: T('Reason: {0}', x.body.reason) })] });
+      if (!ok || !here()) return;
+      try { await amSend(x); toast(x.body.isReversal ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.'); }
+      catch (e) {
+        if (!here()) return;
+        // the register held nothing and now refuses it for good: the person reads why and may let it go, or it would block this booking for ever
+        if (!e.refused) toast(e.message);
+        else if (await ask({ title: 'Not accepted', okText: 'Remove it from this tablet', okClass: 'danger', body: [el('p', { text: e.message }), el('p', { text: T('This request ({0}) was not recorded. Its reason and values stay on this tablet until you remove it.', amWord(x)) }),
+          ...describe(x.body.kind, x.body.payload).lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Reason: {0}', x.body.reason) })] }) && S.session === sess) amDrop(uid, x.id);
+      }
+      if (here()) go(view);
+      return;
+    }
+    if (x.state !== 'reused') amPut(uid, { ...x, state: 'reused' });
+    const b = x.body, tick = el('input', { type: 'checkbox', name: 'compared', value: '1', id: nid('cmp') });
+    const ok = await ask({ title: 'Two requests under one number', okText: 'Remove it from this tablet', okClass: 'danger', body: [
+      ...sideBySide({ kind: b.kind, payload: b.payload, station: b.stationCode, date: b.productionDate, shift: b.shiftCode, amends: b.amendsSubmissionId, reverse: b.isReversal, reason: b.reason }, sub), idView('Entry number:', x.id),
+      el('p', { class: 'hint', text: 'If the change is still needed, open the posted entry again after this and enter it there.' }), el('label', { class: 'check', for: tick.id }, tick, ' ', el('span', { text: 'I compared both and noted what is on this tablet.' }))],
+      validate: a => a.compared ? null : 'Compare the two requests first. Nothing was removed.' });
+    if (ok && S.session === sess) amDrop(uid, x.id);
+    if (here()) go(view);
+  }
+
   function reviewCard(view0, tab) {
     const s = view0.submission;
     if (!identifiable(s)) return unreadableCard(s);
@@ -8102,14 +8349,14 @@
       ? T('{0} · punched by {1} at {2} · version {3} by {4} at {5}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt), s.currentVersion, personName(cur.submittedBy), fmtTime(cur.submittedAt))
       : T('{0} · punched by {1} at {2}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt)) }));
     if (s.amendsSubmissionId) li.append(el('p', { class: 'note warn', text: T(s.isReversal ? 'Reverses a posted entry. Reason: {0}. The plant QM approves it.' : 'Amends a posted entry. Reason: {0}. The plant QM approves it.', s.reason || '–') }));
-    if (view0.changesFromPrevious && view0.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', view0.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ') + (cur.note ? ` (“${cur.note}”)` : '')) }));
+    if (view0.changesFromPrevious && view0.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', changesText(view0.changesFromPrevious) + (cur.note ? ` (“${cur.note}”)` : '')) }));
     const last = statusDecisions(s).pop();
     if (last && (s.status !== 'Submitted')) li.append(el('p', { class: 'meta', text: T(last.decision === 'Approve' ? 'Approved by {0} at {1}' : last.decision === 'Return' ? 'Returned by {0} at {1}' : last.decision === 'Verify' ? 'Verified by {0} at {1}' : 'Voided by {0} at {1}', personName(last.decidedBy), fmtTime(last.decidedAt)) + (last.reasonCode ? ' · ' + reasonLabel(last.reasonCode) : '') + (last.note ? ' · ' + last.note : '') }));
     const row = el('div', { class: 'row' });
     const me = S.session.userId;
     const mine = s.createdBy === me || s.versions.some(x => x?.submittedBy === me);
     if (tab === 'review' && isReviewer()) {
-      if (mine) li.append(el('p', { class: 'note', text: 'You made or changed this entry, so another Quality Manager decides on it.' }));
+      if (mine) li.append(el('p', { class: 'note', text: s.amendsSubmissionId ? isPlantQm() ? 'You made or changed this entry, so another plant QM decides on it.' : 'Amendments and reversals are approved by the plant QM.' : 'You made or changed this entry, so another Quality Manager decides on it.' }));
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
       else {
         const known = submissionKnown(s, p);
@@ -8277,7 +8524,7 @@
         el('button', { type: 'button', class: 'btn', text: 'Confirm handover', onclick: async () => {
           const id = nid('hr');
           const v = await ask({ title: T('Confirm the handover of {0}?', idText(ph.name)), okText: 'Confirm handover',
-            body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it is refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
+            body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it may be refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
             validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
           if (!v) return;
           try { await call('/api/register/shifts/handover/confirm', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, attendanceId: ph.attendanceId, reason: v.reason.trim() } }); toast('Handover confirmed.'); } catch (e) { toast(e.message); }
@@ -8328,26 +8575,30 @@
   function oneTap(fn) {
     return async e => {
       const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
-      try { await fn(e); } finally { if (b.isConnected) { b.disabled = false; if (!document.activeElement || document.activeElement === document.body) b.focus(); } }   // R82 (Fable check 3)
+      try { await fn(e); } finally { if (b.isConnected) { b.disabled = false; const a = document.activeElement; if (!a || a === document.body || a.closest('dialog:not([open])')) b.focus(); } }   // R82 (Fable check 3), R128 L21: right after a question closes, focus is still on its hidden control
     };
   }
 
   // ---------------------------------------------------------------- morning screen and period report
   // R53 (Fable UI/UX F34): the rate names in words beside their abbreviations
+  const COUNTED_ANYWAY = 'Counts missing. The rejects are in the rates.';   // R128 (D8)
   const RATE_NAMES = { CR: 'casting rejection', MR: 'machining rejection', CRAM: 'casting defects found after casting' };
-  function rateKpis(rates, leftOut = true) {
+  // R128 (D2): the plant's 5% target is held against the plant's figure only. A reader of some shops sees their part, named as such.
+  function rateKpis(rates, leftOut = true, scope = {}) {
+    const part = scope.wholePlant === false, shops = (scope.shops || []).join(', ');
     // R82 (Sonnet check L7): the left-out list is said once under the tiles, not on every tile
     const out = leftOut ? [...new Set(rates.flatMap(r => r.exclusions || []))] : [];
     const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
-      return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
+      return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : part && r.name === 'Overall' ? 'Overall, your shops only' : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
         r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.settingAboveCount ? 'Setting above count' : r.production === null ? 'Count missing' : 'No production' }),
         el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
-        r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
+        r.name === 'Overall' && part ? el('div', { class: 'w', text: T('Rejects booked in {0}. This is not the plant figure, so the 5% target does not apply.', shops) })
+          : r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
         null);
     }));
-    return out.length ? el('div', {}, tiles, el('h3', { text: 'Left out of the rates' }), el('ul', { class: 'hint' }, out.map(x => el('li', { text: x })))) : tiles;
+    return out.length ? el('div', {}, tiles, el('h3', { text: scope.rejectsCounted ? COUNTED_ANYWAY : 'Left out of the rates' }), el('ul', { class: 'hint' }, out.map(x => el('li', { text: x })))) : tiles;
   }
 
   async function renderMorning(body) {
@@ -8364,7 +8615,7 @@
     body.append(head);
     const figs = managementFigures(m.figures);
     if (figs) body.append(figs);
-    body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
+    body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates, true, m)));
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
       el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${catLabel(t.defect)}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
@@ -8404,7 +8655,7 @@
           }))))));
     }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
-    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates, false)));
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates, false, r)));
     // R59 revised: the plant's S1/S2 shifts; old A/B/C bookings by the agreed mapping, the rest in "Unresolved" (never split)
     try {
       const m = await call(`/api/register/reports/shift-map?from=${q.from}&to=${q.to}`);
@@ -8416,12 +8667,12 @@
         el('p', { class: 'note' + (m.balanced ? '' : ' bad'), text: m.balanced ? 'The reported totals equal the booked totals.' : 'The reported totals do not equal the booked totals: report this.' }),
         ...m.notes.map(n => el('p', { class: 'note warn', text: n }))));
     } catch { /* the period figures above stand on their own */ }
-    if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
+    if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: r.rejectsCounted ? COUNTED_ANYWAY : 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
     if (r.dies.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Dies: casting-origin rejects against wheels cast' }),
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Die' }), el('th', { class: 'num', text: 'Wheels cast' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { class: 'num', text: 'Rate' }), el('th', { text: 'Exposure' }))),
         el('tbody', {}, r.dies.map(d => el('tr', {}, el('th', { scope: 'row', text: d.die }), el('td', { class: 'num', text: fmtN(d.wheelsCast) }), el('td', { class: 'num', text: fmtN(d.castingOriginRejects) }), el('td', { class: 'num', text: fmtPct(d.rate) }),
-          el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
+          el('td', {}, el('span', { class: 'chip ' + (d.wheelsCast == null ? 'missing' : d.provisional ? 'saved' : 'ok'), text: d.wheelsCast == null ? 'Count missing' : !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
   // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
@@ -8444,6 +8695,28 @@
    *  the month and what was done with it, the figures that do not agree, and the notes. Used for a new run and a reopened one. */
   const COVERAGE = { Compared: ['ok', 'Compared'], 'Register only': ['returned', 'Register only'], 'Sheet only': ['returned', 'Sheet only'], 'No entries on either side': ['ok', 'No entries on either side'],
     'Open in the register': ['saved', 'Open in the register'], 'Before cutover': ['saved', 'Before cutover'], 'Not reached yet': ['saved', 'Not reached yet'], 'Not selected': ['saved', 'Not selected'] };
+  // R128 (M3): what the workbook itself allows to be said; the figures can agree while a formula, an Excel error or a percentage is still open
+  const OUTCOMES = {
+    calculated: ['ok', 'Calculation reconciled', 'The saved figures agree, and every formula behind them was worked out again and gives its saved result.'],
+    saved: ['ok', 'Saved values reconciled', 'The saved figures agree. The sheets hold typed values and no formulas, so there was no formula to check.'],
+    formulas_open: ['saved', 'Formula verification incomplete', 'The saved figures agree, but not every formula could be worked out again. Those results were read as saved, not confirmed.'],
+    errors: ['returned', 'Workbook contains errors', 'The workbook has failed checks or Excel errors. Correct them and compare again.'],
+    review: ['returned', 'Workbook requires review', 'The workbook has points that a person must look at before its figures are used.'],
+    differs: ['returned', 'Figures differ from the register', 'The workbook is consistent in itself, but figures differ from the register.'],
+    nothing: ['saved', 'Nothing compared', 'No figure was compared.'],
+  };
+  const DPR_LAYOUTS = { earlier: 'Earlier plant layout', 'stage-wise-1': 'New plant layout (stage-wise)' };
+  function reconOutcome(sm) {
+    const o = OUTCOMES[sm.outcome]; if (!o) return el('p', { class: 'note warn', role: 'note', text: 'This run was made before formulas and percentages were checked. Compare the workbook again.' });
+    const ch = sm.checks || {}, open = ch.open || [], layout = DPR_LAYOUTS[sm.layout];
+    return el('div', {},
+      el('p', { class: 'note ' + (o[0] === 'ok' ? '' : 'warn'), role: 'status' }, el('strong', { text: o[1] }), ' ', tr(o[2])),
+      el('p', { class: 'muted', text: (layout ? T('Layout: {0}.', tr(layout)) + ' ' : '') + (ch.formulas ? T('Formulas behind the figures: {0}; worked out again with the same result: {1}.', fmtN(ch.formulas), fmtN(ch.verified)) : tr('No formulas behind the figures.')) }),
+      open.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Points of the workbook that are open' }),
+        el('thead', {}, el('tr', {}, el('th', { text: 'Cell or sheet' }), el('th', { text: 'Check' }), el('th', { text: 'What' }), el('th', { class: 'num', text: 'In the sheet' }), el('th', { class: 'num', text: 'Expected' }))),
+        el('tbody', {}, open.map(c => el('tr', {}, el('th', { scope: 'row', lang: 'en', class: 'file' }, raw(c.where)), el('td', {}, el('span', { class: 'chip ' + (c.kind === 'Not verified' ? 'saved' : 'returned'), text: c.kind })),
+          el('td', { lang: 'en' }, raw(c.what)), el('td', { class: 'num', lang: 'en' }, raw(c.recorded ?? '–')), el('td', { class: 'num', lang: 'en' }, raw(c.expected ?? '–'))))))) : null);
+  }
   function reconSummaryView(sm) {
     const n = { agree: sm.agree, differs: sm.differ, registerOnly: sm.registerOnly, sheetOnly: sm.sheetOnly };
     const controls = sm.controls || [], coverage = sm.coverage || [];
@@ -8462,22 +8735,24 @@
     // B7 (Astra M4): final dates with no figure on either side and no failed check: "no figures to compare", neither agree nor not
     const none = !sm.allAgree && !controls.length && !(n.agree + n.differs + n.registerOnly + n.sheetOnly);
     const oc = (agree, empty, differ) => sm.allAgree ? agree : none ? empty : differ;
+    const openPoints = sm.allAgree && !sm.legacy && !sm.clean;   // R128: the figures agree, the workbook is not clear: said in the same line
     const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: selected
           ? T(covered === 1 ? oc('1 selected date reconciled ({1}): the register and the sheets agree.', '1 selected date reconciled ({1}): no figures to compare.', '1 selected date reconciled ({1}): they do not agree.')
               : oc('{0} selected dates reconciled ({1}): the register and the sheets agree.', '{0} selected dates reconciled ({1}): no figures to compare.', '{0} selected dates reconciled ({1}): they do not agree.'), fmtN(covered), sm.coveredPeriod || '')
           : T(oc('Register-covered period reconciled ({0}): the register and the sheets agree.', 'Register-covered period reconciled ({0}): no figures to compare.', 'Register-covered period reconciled ({0}): they do not agree.'), sm.coveredPeriod || '') }),
-        ' ', tr(selected ? 'The month is not complete: only the selected dates were compared.' : 'The month is not complete: the register does not cover every date.'))
+        ' ', openPoints ? tr('The workbook itself is not clear: see its result above.') + ' ' : '', tr(selected ? 'The month is not complete: only the selected dates were compared.' : 'The month is not complete: the register does not cover every date.'))
       : !sm.monthComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: 'Interim result: monthly reconciliation incomplete. ' }), T(notFinal.length === 1 ? '{0} date is not final in the register: {1}.' : '{0} dates are not final in the register: {1}.', fmtN(notFinal.length), notFinal.slice(0, 8).map(c => fmtShort(c.date)).join(', ') + (notFinal.length > 8 ? ' …' : '')))
-      : el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), role: 'status' }, el('strong', { text: oc('Monthly reconciliation complete: the register and the sheets agree.', 'Monthly reconciliation complete: no figures to compare.', 'Monthly reconciliation complete: they do not agree.') }));
+      : el('p', { class: 'note ' + (sm.allAgree && !openPoints ? '' : 'warn'), role: 'status' }, el('strong', { text: oc('Monthly reconciliation complete: the register and the sheets agree.', 'Monthly reconciliation complete: no figures to compare.', 'Monthly reconciliation complete: they do not agree.') }),
+        openPoints ? ' ' + tr('The workbook itself is not clear: see its result above.') : '');
     const verdict = controls.length
       ? T(controls.length === 1 ? '{0} workbook check failed or could not be read: the sheets get no all-clear.' : '{0} workbook checks failed or could not be read: the sheets get no all-clear.', fmtN(controls.length)) + ' ' + reconVerdict(n)
       : reconVerdict(n);
     const counts = {}; coverage.forEach(c => { counts[c.coverage] = (counts[c.coverage] || 0) + 1; });
     return el('div', {},
-      status, wbNote,
-      el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), text: verdict }),
+      sm.legacy ? null : reconOutcome(sm), status, wbNote,
+      el('p', { class: 'note ' + (sm.allAgree && !openPoints ? '' : 'warn'), text: verdict }),
       reconCounts(n),
       controls.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Workbook checks that failed' }),
         el('thead', {}, el('tr', {}, el('th', { text: 'Cell or sheet' }), el('th', { text: 'Check' }), el('th', { text: 'What' }), el('th', { class: 'num', text: 'In the sheet' }), el('th', { class: 'num', text: 'Expected' }))),
@@ -8538,13 +8813,31 @@
     const a = el('a', { href: URL.createObjectURL(blob), download: decodeURIComponent(name) }); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     const num = h => Number(r.headers.get(h) || 0) || 0;
-    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out') };
+    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out'), dashboard: r.headers.get('X-Register-Dashboard') !== 'does-not-read' };
   }
+  const BOOKING_ID = /[0-9a-f]{8}-[0-9a-f]{4}-/i, PLANT_DAY = /^\d{4}-\d\d(-\d\d)?( |$)[ \d:/S+]*$/;   // R128: neither is broken over two lines in print
   const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
     'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
     'Basis pending','Includes zero','Zero production','No count on some days','Rejects above casting']);
-  function managementPanel(report) {
+  // R128 (W10 C): the screen opens the report without its long booking lists. The first list that is opened, or the complete print, reads the whole
+  // report once. If a booking changed in between, the new report replaces the old one: a list never stands beside figures of another moment.
+  function managementPanel(report, readAll, note) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
+    const omitted = () => report.tables.flatMap(t => t.breakdown || []).filter(t => t.omittedRows);
+    const say = el('p', { class: 'mgSay', role: 'status', text: note || '' });
+    let reading = null;
+    const complete = () => reading ||= (async () => {
+      try {
+        const all = await readAll();
+        if (all.stamp !== report.stamp || all.baselineUtc !== report.baselineUtc) {
+          if (panel.isConnected) { const fresh = managementPanel(all, readAll, 'Bookings changed after this report was opened. The report was read again: open the list or print once more.'); panel.replaceWith(fresh); fresh.focus(); }
+          return false;
+        }
+        const lists = new Map(all.tables.flatMap(t => (t.breakdown || []).map(b => [t.name + '\n' + b.name, b.rows])));
+        for (const t of report.tables) for (const b of t.breakdown || []) if (b.omittedRows) { b.rows = lists.get(t.name + '\n' + b.name); delete b.omittedRows; }
+        return true;
+      } catch (e) { reading = null; if (!e.stale) say.textContent = e.message; return false; }
+    })();
     const ist = utc => {
       const parsed = timeOf(String(utc).replace(' ', 'T'));
       return parsed ? new Date(parsed.ms + 330 * 60000).toISOString().slice(0,16).replace('T',' ') + ' IST' : utc;
@@ -8552,7 +8845,12 @@
     const later = [];
     // R127: the summary for the Plant Head. Booking lists stay in the complete print and in Excel, and the page says so.
     const SUMMARY = ['Executive summary', 'Stage-wise calculation', 'Die-wise rejection', 'Stage performance', 'Defect Pareto', 'Plant Head review', 'Period trends', 'Open review'];
-    const printed = short => {
+    let printWaits = false;   // R128: a second press while the lists are read prints nothing more
+    const printed = async short => {
+      if (!short && omitted().length) {
+        if (printWaits) return; printWaits = true;
+        try { if (!await complete()) return; } finally { printWaits = false; }
+      }
       if (!short) later.splice(0).forEach(b => { if (b.isConnected) b.click(); });
       const clone = panel.cloneNode(true);
       if (short) {
@@ -8561,7 +8859,7 @@
       }
       clone.querySelectorAll('[hidden]').forEach(n=>n.hidden=false);
       clone.querySelectorAll('.mgDrill').forEach(n=>n.replaceWith(raw(n.textContent)));
-      clone.querySelectorAll('.mgNav,.mgCompare').forEach(n=>n.remove());
+      clone.querySelectorAll('.mgNav,.mgCompare,.mgSay,.scroll-hint').forEach(n=>n.remove());
       clone.querySelectorAll('details').forEach(d => { d.open = true; });
       clone.classList.add('mgPrint');
       document.body.append(clone);
@@ -8570,7 +8868,7 @@
     const print = el('button', { type: 'button', class: 'btn', text: 'Print or save PDF', onclick: () => printed(false) });
     const printShort = report.confirmedRules === true && el('button', { type: 'button', class: 'btn', text: 'Print summary', onclick: () => printed(true) });
     panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Rejection management report' }),
-      el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · ')))));
+      el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · '))), say));
     const total = report.tables[0].rows[0];
     const formatted = (c, v) => v == null ? '—' : c.endsWith('%') && Number.isFinite(v) ? v.toFixed(2) + '%' : String(v);
     // R127: the official plant figures first, each from its own row of the stage-wise calculation
@@ -8719,20 +9017,30 @@
       function renderTable(t, extra) {
         const matrix=t.name==='MR wheels by machine';
         if (extra) detail.append(el('h3',{text:t.name,'data-matrix':matrix}));
-        if (!t.rows.length) { detail.append(el('p', { text: 'No matching entries.' })); return; }
+        const size = t.omittedRows ?? t.rows.length;
+        // R127: thousands of booking rows are drawn only when asked for, and always for the complete print
+        if (extra && size > 300 && t.name !== 'MR detail') {
+          const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(size)) }), place = el('div', { 'data-list': fmtN(size) }, open);
+          open.onclick = () => { if (t.omittedRows) { open.disabled = true; complete().then(ok => ok ? place.replaceWith(tableOf(t, extra)) : open.disabled = false); } else place.replaceWith(tableOf(t, extra)); };
+          detail.append(place); later.push(open);
+        } else if (!size) { detail.append(el('p', { text: 'No matching entries.' })); }
+        else detail.append(tableOf(t, extra));
+      }
+      function tableOf(t, extra) {
+        const matrix=t.name==='MR wheels by machine';
         // words read from the left, figures line up on the right
         const words = t.columns.map((c, i) => t.rows.some(r => typeof r[i] === 'string' && !/^[+\-−]?[\d.,]+%?$/.test(r[i])));
         const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': tr(t.name) },
           el('thead', {}, el('tr', {}, t.columns.map((c, i) => (t.name === 'MR by defect and model' && c !== 'Defect') || (matrix && c !== 'Machine') ? el('th',{},raw(c)) : el('th', { class: words[i] ? 'mgText' : null, text: c })))));
         const rows = el('tbody');
-        const long = extra && t.rows.length > 300;   // R127: thousands of booking rows are drawn only when asked for, and always for printing
         const peak = matrix ? t.rows.reduce((a,r)=>Math.max(a,...r.slice(1)),1) : 1;
-        const draw = () => { for (const row of t.rows) {
+        for (const row of t.rows) {
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', { class: words[i] ? /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value) ? 'mgText mgId' : 'mgText' : null }, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
+            const cell = el('td', { class: words[i] ? BOOKING_ID.test(value) ? 'mgText mgId' : PLANT_DAY.test(value) ? 'mgText mgDay' : 'mgText' : null }, raw(['Total','Subtotal','Idle machine'].includes(value) || ['Balance','Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison','Follow-up','Section','Title','Calculation','Block','Affected rate'].includes(label) ||
               label==='Reason' && ['Rejects outside the analysis rate','Rejects on days without a count'].includes(t.name) ? tr(value) : value));   // R126: elsewhere a reason is a person's own words
+            if (cell.classList.contains('mgId')) cell.replaceChildren(...value.split(' ').flatMap((part, n) => [n ? ' ' : '', el('span', {}, raw(part))]));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));
@@ -8747,14 +9055,11 @@
             return cell;
           });
           rows.append(el('tr', { 'data-machine':t.name==='MR detail'?row[2]:t.name==='Machine defect heatmap'?row[0]:null,'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
-        } };
-        if (long && !['MR detail'].includes(t.name)) {
-          const open = el('button', { type:'button', class:'btn mgRows', text: T('Show {0} rows', fmtN(t.rows.length)) });
-          open.onclick = () => { draw(); open.remove(); };
-          detail.append(open); later.push(open);
-        } else draw();
+        }
         table.append(rows);
-        detail.append(el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
+        // R128 (L18): the summary names every list of single bookings by its length, however short it is
+        const ids = extra && t.rows.some(r => r.some(v => typeof v === 'string' && BOOKING_ID.test(v)));
+        return el('div', { class: 'mgScroll' + (t.rows.length <= 14 ? ' mgShort' : '') + (t.columns.length >= 9 ? ' mgWide' : ''), 'data-list': ids || t.rows.length > 300 && extra || t.rows.length > 40 && (t.columns.includes('Booking') || t.name === 'MR detail') ? fmtN(t.rows.length) : null, 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table);
       }
       renderTable(t, false);
       for (const extra of t.breakdown || []) renderTable(extra, true);
@@ -8826,9 +9131,9 @@
         result.replaceChildren();
         feedback.textContent = tr('Loading…');
         try {
-          const data = await sessionCall(path);
+          const data = await sessionCall(path + '&lists=on-demand');
           if (!result.isConnected || select.value !== shift || dayBox.value !== one || q.sheetMonth !== month) return;
-          const panel = managementPanel(data);
+          const panel = managementPanel(data, () => sessionCall(path));
           const excel = el('button', { type:'button', class:'btn', text:'Download latest Excel report', onclick: async () => {
             excel.disabled = true;
             try { feedback.textContent = (await download(path + '&excel=true', 'Management.xlsx')).name; }
@@ -8838,8 +9143,7 @@
           panel.querySelector('button').after(excel);
           result.append(panel);
           feedback.textContent = '';
-          const wanted = managementOnly && q.openSection && panel.querySelector(`[data-section="${q.openSection}"]`);
-          if (wanted) { wanted.open = true; wanted.firstChild.focus(); wanted.scrollIntoView(); q.openSection = null; } else panel.focus();
+          panel.focus();
         } catch (e) { if (!e.stale) feedback.textContent = e.message; }
         finally { show.disabled = select.disabled = dayBox.disabled = save.disabled = false; }
       } });
@@ -8900,7 +9204,7 @@
         next.disabled = true;
         try {
           const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}&layout=stage-wise-1`, `Register_DPR_${q.sheetMonth}_new_layout.xlsx`);
-          said.replaceChildren(el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }));
+          said.replaceChildren(...[d.dashboard ? null : el('p', { class: 'note warn', role: 'alert', text: T('{0}: not for the morning dashboard. It reads only the earlier layout and refuses this file. The file says so too.', d.name) }), el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) })].filter(Boolean));
         } catch (e) { if (!e.stale) said.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
         finally { next.disabled = false; }
       } });
@@ -8918,7 +9222,7 @@
         list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { class: 'num', text: 'Checks failed' }), el('th', { text: 'Month' }), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' })))),
           el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShortAt(x.runAt)} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
             el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
-            el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' })),
+            el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' }), /: the figures agree, /.test(x.verdict || '') ? el('span', { class: 'chip returned', text: 'Workbook not clear' }) : null),
             el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': T('Open the run of {0}', x.fileName), onclick: async () => {
               try {
                 const d = await sessionCall(`/api/register/reconciliations/${x.id}`);
@@ -8926,7 +9230,7 @@
                 const dd = d.detail || {};
                 const sm = { agree: d.agree, differ: d.differs, registerOnly: d.registerOnly, sheetOnly: d.sheetOnly, lines: dd.lines || [], notes: dd.notes || [], coverage: dd.coverage || [],
                   controls: dd.controls || [], monthComplete: d.monthComplete, daysCompared: dd.daysCompared || [], daysWithDifferences: dd.daysWithDifferences || [], legacy: !dd.coverage,
-                  periodComplete: dd.periodComplete, coveredPeriod: dd.coveredPeriod, coveredKind: dd.coveredKind, allAgree: dd.allAgree };
+                  periodComplete: dd.periodComplete, coveredPeriod: dd.coveredPeriod, coveredKind: dd.coveredKind, allAgree: dd.allAgree, outcome: dd.outcome, clean: dd.clean, checks: dd.checks, layout: dd.layout };
                 sm.allAgree = !(sm.differ + sm.registerOnly + sm.sheetOnly) && !sm.controls.length && (sm.agree > 0);
                 detail.replaceChildren(el('h3', { class: 'wrap' }, raw(d.fileName), ' · ', d.month),
                   el('p', { class: 'muted' }, el('span', { text: 'Fingerprint (SHA-256): ' }), el('code', { lang: 'en' }, raw(d.fileSha256.slice(0, 16) + '…'))),
@@ -9167,13 +9471,18 @@
   // R53 (Fable UI/UX F17): a table wider than its card gets a line under it: "Swipe the table sideways to see every column"
   let hintTimer = null;
   function markWideTables() {
-    for (const box of document.querySelectorAll('#app .scroll, #dlg .scroll')) {
-      const wide = box.scrollWidth > box.clientWidth + 2, next = box.nextElementSibling, has = next && next.classList.contains('scroll-hint');
+    // R128: every table is measured before the first line is added, so the page is laid out once and not once for each table;
+    // one in a closed section waits until the section opens, or the browser would lay out every closed section too
+    const seen = [...document.querySelectorAll('#app .scroll, #dlg .scroll, #app .mgScroll')].filter(box => !box.closest('details:not([open])')).map(box => [box, box.scrollWidth > box.clientWidth + 2]);
+    for (const [box, wide] of seen) {
+      const next = box.nextElementSibling, has = next && next.classList.contains('scroll-hint');
       if (wide && !has) box.after(el('p', { class: 'scroll-hint', text: 'Swipe the table sideways to see every column.' }));
       else if (!wide && has) next.remove();
     }
   }
+  let toggled = 0;
   try { new MutationObserver(() => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); }).observe(document.body, { childList: true, subtree: true }); } catch { }
+  document.addEventListener('toggle', e => { if (e.target.matches?.('.mgPanel details')) toggled ||= requestAnimationFrame(() => { toggled = 0; markWideTables(); }); }, true);   // R128 (L19): a closed section has no width yet
   window.addEventListener('resize', () => { clearTimeout(hintTimer); hintTimer = setTimeout(markWideTables, 120); });
   // R53 (Fable UI/UX F08): the header's "This tablet" button carries a mark when the offline app needs a repair (the worker serving
   // this page has an incomplete bundle, or the last install failed)

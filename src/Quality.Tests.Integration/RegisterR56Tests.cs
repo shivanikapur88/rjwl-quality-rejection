@@ -30,6 +30,7 @@ public sealed partial class RegisterTests
         var other = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, p);
 
         // only a returned entry is rebooked
+        fl.Clock.Now = fl.Clock.Now.AddHours(16);   // R128: shift C has begun
         Assert.Equal("not_rebookable", (await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "B", p)).Code);
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, id, 1, Decisions.Return, ReturnReasons.WrongDateShift, "this was shift B")).Status);
 
@@ -92,6 +93,7 @@ public sealed partial class RegisterTests
             "INSERT qa.ShiftCloses (ShopId, ProductionDate, ShiftCode, Status, ClosedBy, ClosedAt, Version) VALUES (@s, @d, N'B', N'Closed', @u, SYSUTCDATETIME(), 1); SELECT 1",
             ("@s", fl.Gdc), ("@d", prev.ToDateTime(TimeOnly.MinValue)), ("@u", fl.PqmId));
         var newId = Guid.NewGuid();
+        fl.Clock.Now = fl.Clock.Now.AddDays(1).AddHours(8);   // R128: shift B of the next day has begun
         Assert.Equal("shift_closed", (await Rebook(fl.OpG, id, 1, "GDC-CAST", prev, "B", p, newId)).Code);
         Assert.Equal(SubmissionStatus.Returned, (await Get(fl.OpG, $"/api/register/submissions/{id}")).Body.GetProperty("submission").GetProperty("status").GetString());
         Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", newId)));

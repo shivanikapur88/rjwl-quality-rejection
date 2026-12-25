@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R128
+
+Read the [R128 review guide](R128_REVIEW.md), the [calculations](R128_CALCULATIONS.md) and the [requirements with the open plant decisions](R128_TRACEABILITY.md). This round makes one submission number stand for one complete action, checks percentages, headings and formulas of a DPR workbook, and corrects what our own check of every screen found. No formula, table or script changes.
+
 ## Round R127
 
 Read the [R127 review guide](R127_REVIEW.md), the [calculations](R127_CALCULATIONS.md) and the [requirements with the open plant decisions](R127_TRACEABILITY.md). This round states the plant's stage-wise rejection calculation once for every report, adds the daily management report, the cavity report and the stage-wise DPR layout, and tests eighteen cases of people working at the same moment. No open plant decision is settled.
