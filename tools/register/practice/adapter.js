@@ -1,5 +1,5 @@
 (()=>{
-const data=DATA_OBJECT, columns=MR_COLUMNS, $=id=>document.getElementById(id), list=[], c=data.context;
+const data=DATA_OBJECT, columns=MR_COLUMNS, $=id=>document.getElementById(id), c=data.context;
 // Practice-only rosters. Never depend on the private masters.
 const pt = data.stations.find(s => s.stage === 'PT');
 for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspection',401],['PO','Post operations',501]]) {
@@ -41,7 +41,7 @@ if(data.makerOperations){
   data.catalogue[st.code]=rows;
  }
 }
-Object.assign(c,{confirmedRules:true,castingCells:data.reviewCells || ['SYN-CELL-1','SYN-CELL-2'],stageTraceability:true,automaticDetection:true,displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
+Object.assign(c,{confirmedRules:true,castingCells:data.reviewCells || ['SYN-CELL-1','SYN-CELL-2'],stageTraceability:true,automaticDetection:true,displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:{MC:'CNC',PT:'PRE',FI:'FINAL'}[s.stage]||s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
 for (const st of data.stations)st.kinds=st.kinds.filter(k=>k!=='Transfer');
 const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
@@ -55,7 +55,7 @@ $('reviewProfile').textContent = [
 ].join(' · ');
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b',document.querySelector('.trybar b').textContent.split(' · ')[0]+' · ऑपरेटर अभ्यास');
+ put('.trybar b',document.querySelector('.trybar b').textContent.split(' · ')[0]+' · अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -90,6 +90,47 @@ if(hindi){
 }
 const labels={'MR balance':'MR के बाद शेष',Cell:'सेल','Group':'समूह','Name':'नाम','Rejects':'रिजेक्ट','Rate %':'दर %','Production':'उत्पादन','Customer':'ग्राहक','Casting shift':'कास्टिंग शिफ्ट',Day:'दिन',Shift:'शिफ्ट',Stage:'चरण',Machine:'मशीन',Model:'मॉडल',Cavity:'कैविटी','Cast on':'कास्टिंग तारीख','Found at':'मिलने का समय',Entry:'एंट्री',Type:'प्रकार',Defect:'डिफ़ेक्ट',Qty:'मात्रा',Total:'कुल',Overall:'कुल','Model / cavity':'मॉडल / कैविटी','Model / customer':'मॉडल / ग्राहक','Final %':'अंतिम %',Rejection:'रिजेक्शन',Production:'उत्पादन',Rework:'रीवर्क',Setting:'सेटिंग'};
 data.calendar.currentShift='S1';
+// R128 (D3): one exercise, four people. The practice register (practice_server.js) answers every one of them as the API does.
+const roles=[
+ {id:7,role:'Operator',signIn:'Inspector',name:'Practice',label:msg('Maker','मेकर')},
+ {id:8,role:'QualityManager',signIn:'QualityManager',name:msg('Practice Section Incharge','अभ्यास सेक्शन इंचार्ज'),label:msg('Section Incharge','सेक्शन इंचार्ज')},
+ {id:9,role:'PlantQualityManager',signIn:'PlantQualityManager',name:msg('Practice HOD 1','अभ्यास HOD 1'),label:'HOD'},
+ {id:10,role:'PlantQualityManager',signIn:'PlantQualityManager',name:msg('Practice HOD 2','अभ्यास HOD 2'),label:msg('Second HOD','दूसरे HOD')}];
+const server=createPracticeServer({stations:data.stations,models:data.models,catalogue:data.catalogue,calendar:data.calendar,layout:c.layout,shops:c.shops,castingCells:c.castingCells,
+ castingShifts:c.castingShifts,makerWorkflow:c.makerWorkflow,users:roles},{changed,
+ // Practice HOLD times follow the shift on the page, not the clock of the computer that opens it.
+ issueStamp:(r,step)=>{if(r.issue!==8)return;const at=c.openShift;return step==='created'?practiceInstant(r.date,r.shift,30):at?practiceInstant(at.productionDate,at.shiftCode):practiceInstant(r.date,r.shift);},
+ issueTimes:r=>{const at=c.openShift;return{holdCheckedAtUtc:r.issue===8?(at?practiceInstant(at.productionDate,at.shiftCode):r.resolved||r.created):null,
+  practiceEarlier:!!(r.resolved&&!r.finishedAt&&at&&r.resolved<practiceInstant(at.productionDate,at.shiftCode))};},
+ holdTime:r=>new Date(Date.parse(r.resolved)+600000).toISOString()});
+// The role switch opens the page again as the next person: the exercise passes through this tab once, then the kept copy is removed.
+const passKey='practice.role',passed=sessionStorage.getItem(passKey);sessionStorage.removeItem(passKey);
+let me=roles[0];
+if(passed)try{const x=JSON.parse(passed);server.load(x.state);me=roles.find(r=>r.id===x.id)||me;}catch{}
+Object.assign(c,{registerRole:me.role,userId:me.id,displayName:me.name,people:roles.map(r=>({id:r.id,displayName:r.name})),alternates:roles.filter(r=>r.role==='QualityManager').map(r=>({id:r.id,displayName:r.name}))});
+if(me.role!=='Operator')Object.assign(c,{selectedReview:true,shopMachines:data.stations.flatMap(s=>s.machines.map(m=>({...m,shopId:s.shopId,station:s.code,isActive:true})))});
+else{const a=server.openStint(me.id),st=a&&data.stations.find(s=>s.code===a.stationCode);if(st)c.openShift={...a,machineIds:st.machines.map(m=>m.id)};}
+// An amendment replaces a booking's figures when it is approved; it is not a second punch. A voided duplicate is not counted.
+const list={[Symbol.iterator]:()=>server.list.filter(x=>!x.submission.amendsSubmissionId&&x.submission.status!=='Voided')[Symbol.iterator]()};
+$('roleTitle').textContent=msg('Practice as','अभ्यास की भूमिका');
+$('roleNote').textContent=me.role==='Operator'?msg('Book here as the maker, then choose Section Incharge to verify and HOD to approve.','यहाँ मेकर के रूप में एंट्री करें। फिर सेक्शन इंचार्ज चुनकर जाँचें और HOD चुनकर स्वीकृत करें।')
+ :me.role==='QualityManager'?msg('Verify correct entries or return wrong ones with a reason. Morning and Period count an entry only after the HOD approves it.','सही एंट्री जाँचकर आगे भेजें या गलत एंट्री कारण के साथ लौटाएँ। सुबह और अवधि की रिपोर्ट में एंट्री HOD की स्वीकृति के बाद ही आती है।')
+ :msg('Approve verified entries. Amend or reverse an approved entry under Posted; another HOD must approve that change. Reports change only after approval.','जाँची हुई एंट्री स्वीकृत करें। स्वीकृत एंट्री में संशोधन या उसे रद्द करना Posted में होता है; वह बदलाव दूसरे HOD स्वीकृत करते हैं। रिपोर्ट स्वीकृति के बाद ही बदलती है।');
+$('roles').replaceChildren(...roles.map(r=>{const b=document.createElement('button');b.type='button';b.textContent=r.label;b.dataset.role=r.id;b.setAttribute('aria-pressed',String(r===me));b.onclick=()=>switchRole(r);return b;}));
+async function switchRole(r){
+ if(r===me)return;
+ if(document.querySelector('#app form')&&!confirm(msg('Leave this form? A new entry that is not saved is lost.','यह फ़ॉर्म छोड़ें? जो एंट्री सेव नहीं हुई वह हट जाएगी।')))return;
+ sessionStorage.setItem(passKey,JSON.stringify({id:r.id,state:server.save()}));location.reload();
+}
+function changed(what,s,n){
+ calc();
+ const total=server.list.length;
+ $('activity').textContent=what==='saved'?s.amendsSubmissionId?msg('Change recorded in practice · Awaiting approval by the other HOD','अभ्यास में बदलाव दर्ज हुआ · दूसरे HOD की स्वीकृति बाकी है')
+  :hindi?'अभ्यास में सेव हुआ · कुल एंट्रियाँ '+total+' · डेटा नहीं भेजा गया':'Saved in practice only · '+total+(total===1?' entry · ':' entries · ')+(current(s).detectedLocal?'Found '+current(s).detectedLocal.replace('T',' at ')+' · ':'')+'No data sent'
+  :what==='corrected'?msg('Practice correction saved · No data sent','अभ्यास में सुधार सेव हुआ · डेटा नहीं भेजा गया')
+  :({Verify:msg('Verified in practice','अभ्यास में जाँच पूरी'),Approve:msg('Approved in practice','अभ्यास में स्वीकृत'),Return:msg('Returned in practice','अभ्यास में लौटाई गई'),Void:msg('Voided in practice','अभ्यास में निरस्त')})[what]+(n>1?' · '+n:'')+msg(' · No data sent',' · डेटा नहीं भेजा गया');
+}
+const current=s=>s.versions.at(-1).payload;
 const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
@@ -344,137 +385,29 @@ $('shiftView').onchange=calc;calc();
 function practiceInstant(day,shift,minute=45){
  return new Date(day+(shift==='S2'?'T20:':'T08:')+minute+':00+05:30').toISOString();
 }
-const issues=[];
 window.fetch=async (url,o={})=>{
  const u=new URL(url,'http://localhost'),p=u.pathname;
  const ok=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
- if(p.endsWith('/issues') && o.method!=='POST'){
-   // Practice dates are fixed. Compare confirmation to the selected demo shift,
-   // never to the calendar date of the computer opening the kit.
-   const selected=c.openShift;
-   return ok(issues.map(r=>({...r,holdCheckedAtUtc:r.issue===8?(selected?practiceInstant(selected.productionDate,selected.shiftCode):r.resolved||r.created):null,practiceEarlier:!!(r.resolved&&!r.finishedAt&&selected&&
-     r.resolved<practiceInstant(selected.productionDate,selected.shiftCode))})));
+ const b=o.method==='POST'?JSON.parse(o.body||'{}'):null;
+ const r=server.handle(me.id,o.method||'GET',url,b);
+ if(r){
+  if(p.endsWith('/shift/start')&&r.status===200&&me.role==='Operator'){
+   const st=data.stations.find(x=>x.code===b.stationCode);
+   c.openShift=Object.assign(r.body,{machineIds:st.machines.map(m=>m.id)});
+   $('activity').textContent=st.name+' · '+b.shiftCode+msg(' · Practice mode',' · अभ्यास');
+  }
+  return ok(r.body,r.status);
  }
- if(o.method==='POST'){
- const b=JSON.parse(o.body||'{}');
- if(p.endsWith('/issues')) {
-   if (b.issue===8 && issues.some(i=>i.issue===8 && !i.finishedAt && i.shop===b.shop && i.ref.toLowerCase()===b.ref.toLowerCase())) return ok({},409);
-   const r={...b,created:b.issue===8?practiceInstant(b.date,b.shift,30):new Date().toISOString()};
-   if(b.issue===8)r.holdReviewAtUtc=new Date(Date.parse(r.created)+86400000).toISOString();
-   issues.unshift(r);return ok(r);
- }
- if(p.endsWith('/confirmation')){
-   const h=issues.find(i=>i.issue===8&&!i.finishedAt&&i.station===b.station&&i.ref.toUpperCase()===b.tag);
-   return h?.resolved ? ok({resolved:h.resolved}) : ok({},404);
- }
- if(p.endsWith('/resolve')){
-   const r=issues.find(i=>i.id===p.split('/').at(-2));
-   if(!r || r.resolved || (r.issue===8&&!b.cavity))return ok({},409);
-   if (r.issue===8 && !find(data.models,b.modelId)?.dies.some(d=>d.isActive&&d.cavityNo===b.cavity))return ok({},400);
-   r.modelId=b.modelId;
-   const now=c.openShift;
-   const stamp=now?practiceInstant(now.productionDate,now.shiftCode):practiceInstant(r.date,r.shift);
-   if(r.issue===8 && stamp<r.created)return ok({code:'hold_mismatch'},409);
-   r.resolved=stamp;r.cavity=b.cavity;return ok(r);
- }
- if(p.endsWith('/finish'))return ok({code:'hold_mismatch',args:[]},409);
-
- if(p.endsWith('/shift/start')){
- const st=data.stations.find(x=>x.code===b.stationCode);
- c.openShift={id:crypto.randomUUID(),userId:7,shopId:st.shopId,stationCode:st.code,productionDate:b.productionDate,shiftCode:b.shiftCode,startedAt:new Date().toISOString(),machineIds:st.machines.map(m=>m.id)};
- $('activity').textContent=st.name+' · '+b.shiftCode+msg(' · Practice mode',' · अभ्यास');return ok(c.openShift);
- }
- function duplicate(s,value){
-   return s.kind==='Production' && list.some(({submission:t})=>{
-     if(t.kind!=='Production'||t.submissionId===s.submissionId||t.productionDate!==s.productionDate||t.shiftCode!==s.shiftCode)return false;
-     const prev=t.versions.at(-1).payload;
-     return prev.machineId===value.machineId && (!prev.produced || !value.produced ||
-       (prev.modelId===value.modelId && (prev.dieId??null)===(value.dieId??null) && prev.castingCell===value.castingCell));
-   });
- }
- function holdOk(s,value,old){
-   const tag=v=>v?.holdTag?.trim().toUpperCase()||'';
-   const t=tag(value);
-   if(old && tag(old)!==t)return false;
-   if(!t)return true;
-   const st=data.stations.find(x=>x.code===s.stationCode);
-   const h=issues.find(i=>i.issue===8&&!i.finishedAt&&i.ref.toUpperCase()===t&&i.station===s.stationCode);
-   return !!h?.resolved && value.detectionSource==='hold' && h.resolved===value.deviceCapturedAt &&
-     h.modelId===value.modelId && value.quantity===1 &&
-     (!h.machine||h.machine===find(st.machines,value.machineId)?.code) &&
-     find(data.models,value.modelId)?.dies.some(d=>d.id===value.dieId&&d.cavityNo===h.cavity) &&
-     !list.some(({submission:r})=>r.submissionId!==s.submissionId && r.shopId===h.shop && r.productionDate>=h.date &&
-       tag(r.versions.at(-1).payload)===t);
- }
- const conflict=()=>ok({code:'production_already_recorded',title:msg('Count already recorded. Correct the existing count.','गिनती दर्ज है। मौजूदा गिनती सुधारें।')},409);
- function valid(s,v){
-   const st=data.stations.find(x=>x.code===s.stationCode);
-   if(!st?.kinds.includes(s.kind) || !v)return false;
-   // Validate corrections before replacing the stored version or redrawing the ledger.
-   if(['Production','Rejection'].includes(s.kind) && !find(st.machines,v.machineId))return false;
-   const model=find(data.models,v.modelId);
-   if(v.modelId!=null && !model?.isActive)return false;
-   if(v.dieId!=null && !model?.dies.some(d=>d.id===v.dieId && d.isActive))return false;
-   if(s.kind==='Production' && (!Number.isSafeInteger(v.produced) || v.produced<0 ||
-     (v.produced>0 && (!model || (st.stage==='GDC' && !v.dieId)))))return false;
-   if(data.reviewCells && st.stage==='GDC' && ['Production','Rework','Rejection'].includes(s.kind) &&
-      !st.machines.some(m=>m.id===v.machineId && m.reviewCell===v.castingCell))return false;
-   if(s.kind==='Production')return st.stage==='MC'?v.grossMachining===true:st.stage==='GDC'&&c.castingCells.includes(v.castingCell);
-   if(c.makerWorkflow && ['Rework','Rejection'].includes(s.kind) && st.stage==='GDC' && !c.castingCells.includes(v.castingCell))return false;
-   if(s.kind==='Rework'){
-     if(!c.makerWorkflow)return v.operations===1;
-     const age=(Date.parse(s.productionDate)-Date.parse(v.castingDate))/86400000;
-     const bp=c.layout.bookingPoints.find(b=>b.code===v.bookingPoint && b.stage===st.stage && b.reworkGroup===v.reworkStage);
-     return v.operations===1 && !!bp && age>=0 && age<=366 && ['S1','S2'].includes(v.castingShift) &&
-       !(age===0 && s.shiftCode==='S1' && v.castingShift==='S2') &&
-       (['GDC','MC'].includes(st.stage)?!!find(st.machines,v.machineId):!v.machineId) &&
-       data.catalogue[st.code].some(o=>o.category==='ReworkCause' && o.operation===v.reworkOperation && o.name===v.defect) &&
-       find(data.models,v.modelId)?.dies.some(d=>d.id===v.dieId&&d.isActive);
-   }
-   if(s.kind!=='Rejection')return true;
-   const age=(Date.parse(s.productionDate)-Date.parse(v.castingDate))/86400000;
-   return !(age===0 && s.shiftCode==='S1' && v.castingShift==='S2') &&
-     v.quantity===1&&v.machineId&&v.modelId&&v.dieId&&age>=0&&age<=366&&
-     ['S1','S2'].includes(v.castingShift)&&v.detectedLocal&&v.deviceCapturedAt&&v.detectionShift===s.shiftCode;
- }
- if(p.endsWith('/versions')){
- const r=list.find(x=>x.submission.submissionId===p.split('/').at(-2));
- if(!r||r.submission.currentVersion!==b.expectedVersion)return ok({title:'Practice entry changed.'},409);
- const s=r.submission;
- if(!valid(s,b.payload))return ok({code:"validation"},400);
- if(s.kind==='Rejection' && ['detectedLocal','deviceCapturedAt','detectionShift','detectionSource']
-     .some(k=>(b.payload[k]??null)!==(s.versions.at(-1).payload[k]??null)))return ok({code:'validation'},400);
- if(!holdOk(s,b.payload,s.versions.at(-1).payload))return ok({code:'hold_mismatch',args:[]},409);
- if(duplicate(s,b.payload))return conflict();
- s.currentVersion++;
- s.versions.push({versionNo:s.currentVersion,payload:b.payload,submittedBy:7,submittedAt:new Date().toISOString(),note:b.note});
- calc();$('activity').textContent=msg('Practice correction saved · No data sent','अभ्यास में सुधार सेव हुआ · डेटा नहीं भेजा गया');return ok(r);
- }
- if(p.endsWith('/submissions')){
- const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
- if(!valid(b,b.payload))return ok({code:'validation'},400);
- const chosen=data.models.find(m=>m.id===b.payload.modelId);
- if((b.payload.modelId!=null&&!chosen?.isActive)||(b.payload.dieId!=null&&!chosen?.dies.some(d=>d.id===b.payload.dieId&&d.isActive)))
-   return ok({code:'validation',title:msg('Choose an active model and cavity.','सक्रिय मॉडल और कैविटी चुनें।')},400);
- if(!holdOk(b,b.payload))return ok({code:'hold_mismatch',args:[]},409);
- if(duplicate(b,b.payload))return conflict();
- const now=new Date().toISOString();
- const found=b.payload.detectedLocal;const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
- list.unshift(r);calc();$('activity').textContent=hindi?'अभ्यास में सेव हुआ · कुल एंट्रियाँ '+list.length+' · डेटा नहीं भेजा गया':'Saved in practice only · '+list.length+(list.length===1?' entry · ':' entries · ')+(found?'Found '+found.replace('T',' at ')+' · ':'')+'No data sent';return ok(r,201);
- }
- return ok({title:'Outside this local demo. Use Reset to start again.'},400);
- }
+ if(b)return ok({title:'Outside this local demo. Use Reset to start again.'},400);
  if(p.endsWith('/context'))return ok(base);
  if(p.endsWith('/models'))return ok(data.models);
  if(p.endsWith('/catalogue'))return ok(data.catalogue);
- if(p.endsWith('/submissions'))return ok(u.searchParams.get('status')==='Returned'?[]:list.filter(({submission:s})=>s.productionDate===u.searchParams.get('from')&&s.shiftCode===u.searchParams.get('shift')));
- if(p.includes('/submissions/'))return ok(list.find(x=>x.submission.submissionId===p.split('/').pop())||null);
- if(p.endsWith('/handover'))return ok({status:'Open',exceptions:[],machines:[],unsynced:0});
  return ok([]);
 };
-sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
+sessionStorage.setItem('qr.register.session',JSON.stringify({userId:me.id,displayName:me.name,token:'synthetic',role:me.signIn,gen:localStorage.getItem('qr.device.signout')||'0'}));
 $('restartDemo').onclick=()=>{if(confirm(msg('Clear the practice entries and restart?','अभ्यास की एंट्रियाँ हटाकर फिर शुरू करें?'))){
  for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recovery.') || k.startsWith('qr.quarantine.') || k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
+ sessionStorage.removeItem(passKey);
  for(const k of Object.keys(sessionStorage)) if(k.startsWith('qr.draft.'))sessionStorage.removeItem(k);
  location.reload();
 }};
