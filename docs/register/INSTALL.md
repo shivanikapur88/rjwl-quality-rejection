@@ -93,7 +93,7 @@ An R123 or older API runs on the R124 database. It does not check the listing or
 
 ## R128 upgrade
 
-The same steps apply from R127 and from R126. No script or setting changes and no table is touched.
+The same steps apply from R127 and from R126. No script changes and no table is touched. One shipped setting changes: `appsettings.json` no longer logs every database command. Settings of your own site stay as they are.
 
 1. Wait until the tablets have sent their entries, or note which tablet still holds some. They stay on the tablet and are sent to R128.
 2. Back up the three databases. Record the present release and keep its folder.

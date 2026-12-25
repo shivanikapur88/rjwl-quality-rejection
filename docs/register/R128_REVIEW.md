@@ -1,0 +1,110 @@
+# R128 review guide
+
+Use synthetic data only. The register stays disabled in the release, with two approval levels. Plant installation, parallel running, live capture and retirement of the sheets and DPR remain on hold. No open plant decision is settled by the software in this round.
+
+R128 corrects the five findings of the independent review of R127, and what our own check of every screen and rule found beside them.
+
+**Which tests are whose.** The reviewer's report and test files had not reached us when this was written. The tests of this round follow the written description of the five findings and are our own. Each was run on R127 first, and fails there where the table says "Reproduced".
+
+## The five findings
+
+| No. | On R127 | In R128 | Confirmed by |
+|---|---|---|---|
+| 1 High | One submission number could stand for two actions. A cancellation sent with the number of a stored change got the receipt of that change, so nobody would send the cancellation again | One number is one complete action. Anything else with it is refused, and the tablet keeps it as NOT saved | Reproduced: `RegisterR128IdentityTests` (with either request first, and sent again), `r128_tablet.js` |
+| 2 Medium | A percentage in a DPR a hundred times too large or too small could pass | The reader looks at the value and at what the cell shows. A value that does not fit is refused or named with its cell. Nothing is multiplied or divided by 100 to make it fit | Reproduced: `RegisterR128DprFaultTests` |
+| 3 Medium | Four headings that say "without setting" were read as gross production, and setting was taken off twice | A heading must say what it is. "Without" is refused where gross is needed, and an unknown heading is not guessed | Reproduced: `RegisterR128DprFaultTests` |
+| 4 Medium | A percentage typed as text, or a formula that no longer works, passed when its saved result looked right | Every formula behind a figure is worked out again. Text, errors, broken references and saved results that differ are named | Reproduced: `RegisterR128Cells`, `RegisterR128DprFaultTests` |
+| 5 Low | `docs/RECOVERY.md` had a folder path of a workstation | Removed. The release check now refuses such a path, a dead link and a missing script | `verify_test.py` |
+
+## One number, one action
+
+Every save carries a number made on the tablet. The number lets a tablet ask again after a lost answer without booking twice. In R127 the server compared the entry's fields but not what the action was, so a cancellation could be answered with the receipt of a change, and nobody would send the cancellation again.
+
+Now the number stands for one complete action. The server compares, in one place (`RegisterService.SameAction`):
+
+| Compared | |
+|---|---|
+| Who sent it | The signed-in person, and the shift they started when the tablet names it |
+| Where and when | Station, production day, shift |
+| What it is | The kind of entry, a new entry or a change or a cancellation, and the booking it changes |
+| What it says | Every field of the entry, and the reason |
+
+The same action again gets the first receipt. Anything else with that number is refused with `submission_id_reused`, and nothing is stored. Two requests that arrive together follow the same rule: one is stored and the other is compared with it.
+
+Not compared: the app version, whether it waited in the tablet's queue, and the time of saving. They describe the sending, not the action. One case can't be told apart without a new column: the same person starting the same shift twice at the same station. No column was added for it.
+
+The tablet keeps an action the server refused in this way. It never shows it as saved and never sends a replacement by itself.
+
+## What a reconciliation says now
+
+It says "Calculation reconciled" only when every figure agrees and every formula behind them gives its saved result.
+
+| Outcome | Meaning |
+|---|---|
+| Calculation reconciled | The figures agree and every formula was worked out again |
+| Saved values reconciled | The figures agree. The sheets have typed values, so there was no formula to check |
+| Formula verification incomplete | The figures agree, but the register can't work out every formula. It names them |
+| Workbook requires review | The figures agree, but something needs a look, for example a rate shown without production |
+| Workbook contains errors | A check failed, or a cell has an Excel error |
+
+Only the formulas behind compared figures are worked out, not the charts and rankings of a sheet. A function the register does not know gives "incomplete", never an all-clear. The register does not run macros or follow links to other workbooks.
+
+## More that was wrong
+
+Found by our own check of R127 and corrected here. "Reproduced" means that a test or a script showed it on R127. "Covered" means it was read in the code and has a test now.
+
+| No. | On R127 | In R128 | Confirmed by |
+|---|---|---|---|
+| 6 High | A change approved after a later cancellation brought the cancelled wheel back into the figures | Refused, with the reason. The older change can be returned to its maker | Reproduced |
+| 7 High | The morning and period screens showed a Section Incharge the plant's verdict for figures of their own shops only | A part of the plant names its shops and has no plant verdict | Reproduced |
+| 8 Medium | Two people cancelling two copies of one entry as copies of each other lost both | One is cancelled, the other is refused | Reproduced |
+| 9 Medium | An entry was accepted for a shift that had not started | Refused, by the server's clock | Reproduced |
+| 10 Medium | The rejection sheets showed a Section Incharge every shop | Their own shops, and a line that says so | Covered |
+| 11 Medium | A cavity without a casting count showed production 0 in the period report | A blank and "Count missing" | Reproduced |
+| 12 Medium | Rejects that are in the rates were listed as left out of them | The heading says that the counts are missing and the rejects are in the rates | Covered |
+| 13 Medium | Reports named people by number and gave some times in UTC | Names, and plant time everywhere | Reproduced |
+| 14 Medium | A refusal while the register is switched off made waiting entries "Not accepted" for good | They keep waiting | See `r128_tablet.js` |
+| 15 Medium | A tablet with a fast clock saved entries that the server then refused, and refused the correction too | The tablet says that its clock is wrong before Save. No detection time is invented | See `r128_tablet.js` |
+| 16 Medium | The one-day report compared the day with the whole month before | With the day before | Reproduced |
+| 17 Medium | The installation order stopped before script 29, and 17 links in the released guides led nowhere | Corrected, and checked by `verify.py release` | Reproduced |
+| 18 Low | Dates such as year 1 or 9999, an empty row and very long texts gave an internal error | A named refusal | Covered |
+| 19 Low | Totals above one billion could overflow | Refused with the table's name | Reproduced |
+| 20 Low | The shipped settings wrote every database command to the log | Warnings only | Reproduced |
+| 21 Low | Private answers could be stored by a browser or proxy | `no-store` on every API answer | Covered |
+| 22 Low | No record of who changed a maker's stations or added and retired a cavity | Recorded | Covered |
+
+The screens were corrected as well: buttons cut off at 800 pixels, small touch areas on the dashboard, a handover that called an entered count missing, messages that named the wrong field, English left on Hindi screens, and wide tables without a sign that they continue.
+
+## Figures
+
+No formula and no approved figure changed. [R128_CALCULATIONS.md](R128_CALCULATIONS.md) has the formulas, the control figures and what each output shows. One permanent test compares ten outputs of the same bookings.
+
+## The report on a large month
+
+R127 sent every list of the management report at once. The largest new one, the effect of each approval, had 14,002 rows for 20,000 bookings. Now the screen opens with the figures and the length of each list, and fetches the lists when the first one is opened or printed. The workbook, the complete print and the drill-down keep every row. If bookings changed in between, the screen says so and shows the newer report.
+
+## People working at the same moment
+
+The eighteen cases of R127 stay, with snapshot reading on and off. The identity cases are new and run beside them. The test that a decision never holds up another person's save (`R126_M1`) no longer depends on how busy the computer is: it holds the decision open and reads from SQL Server what each save waits for. The time limit of 1,200 ms stays, measured against the same save alone.
+
+## Check it yourself
+
+    python tools/register/verify.py fast
+    python tools/register/verify.py focus RegisterR128
+    python tools/register/verify.py calc
+    python tools/register/verify.py connected
+    python tools/register/verify.py release PACKAGE
+
+A run that could not start ends with code 3 and is never counted as a pass. Tests that only measure are reported as skipped, with the reason.
+
+## Install
+
+No database script and no table changes. One shipped setting changes: the log level for database commands. See [INSTALL.md](INSTALL.md), and [the Windows guide](../WINDOWS_IIS_GUIDE.md) for IIS. Windows and IIS were not exercised here.
+
+## Still open
+
+* The decisions in [R128_TRACEABILITY.md](R128_TRACEABILITY.md): 34 of 35 are open. Number 26 is answered.
+* One question that is new and has no number yet: may the HOD verify an entry? The register allows it, and then that HOD cannot approve the same entry.
+* A plant heading outside the known wording is refused in the stage-wise layout, and only named in the earlier one.
+* The same person starting the same shift twice at one station can't be told apart by the submission number without a new column.
+* Physical tablets, printers and barcodes, and Windows with IIS.

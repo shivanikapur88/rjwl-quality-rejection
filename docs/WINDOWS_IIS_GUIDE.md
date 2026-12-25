@@ -128,7 +128,7 @@ If the keys are lost, nothing that was booked is lost. An allocation preview tha
 
 ## 9. Upgrade: R127 to R128, or R126 to R128
 
-R128 changes no table, script or setting. The databases of R126 and R127 are used as they are. Read the section "R128 upgrade" in `INSTALL.md` for what changes in the figures and what has to be published again.
+R128 changes no table and no script. The shipped `appsettings.json` no longer logs every database command. The databases of R126 and R127 are used as they are. Read the section "R128 upgrade" in `INSTALL.md` for what changes in the figures and what has to be published again.
 
 1. Announce the stop. On each tablet, wait until no entry is waiting to be sent, or note which tablet still holds entries. They stay on the tablet.
 2. Back up the three databases (runbook, section 5). Note the present physical path of the site: it is the way back.
