@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """R125, R128. The runner must never report success for something it did not test. Runs in a few seconds, with stand-ins for the suites."""
-import contextlib, gzip, hashlib, io, json, shutil, subprocess, sys, tempfile, types
+import inspect, contextlib, gzip, hashlib, io, json, shutil, subprocess, sys, tempfile, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); sys.dont_write_bytecode = True
 import verify as v
@@ -104,6 +104,7 @@ with tempfile.TemporaryDirectory() as tmp:
     r, t = table_of('browser'); ok(r is False and 'SETUP, not run' in t and 'was not set up' in t, 'and the table does not take it for a pass or a failure')
     r = v.sh([sys.executable, str(v.ROOT / 'tools/register/verify.py'), 'browser', '--out', str(Path(tmp) / 'cli')], env={**v.os.environ, 'CHROMIUM_PATH': '/no-browser'}); ok(r.returncode == 3 and 'nothing has been tested' in r.stdout, 'the command itself ends with 3 for a setup failure')
     ok(v.sh([sys.executable, str(v.ROOT / 'tools/register/verify.py'), 'walk', '--resume', '--out', str(Path(tmp) / 'cli')]).returncode == 1, 'the walkthrough runs as one piece and refuses to be resumed')
+    ok('build-server' not in inspect.getsource(v.package), 'building a release stops no compiler of another checkout')
 
     # R128 (W11): the connected scripts wait for the database and for the first account; the casting-cell script is part of the group
     e2e = v.ROOT / 'tools/register/e2e'; bash = lambda text, **env: v.sh(['bash', '-c', f'sleep() {{ :; }}; . "{e2e}/setup.sh"; ' + text], env={**v.os.environ, **env})
@@ -113,6 +114,13 @@ with tempfile.TemporaryDirectory() as tmp:
     runner = (e2e / 'run.sh').read_text(encoding='utf-8'); group = (e2e / 'confirmed.sh').read_text(encoding='utf-8'); ok('e2e/confirmed.sh' in runner and 'verify.py" setup walk' in runner and runner.count('wait_api http') == 4 and 'auth/login' not in runner and all(f'run {n}' in group for n in v.CONNECTED), 'the walkthrough runs the confirmed profile, casting cell first, and waits after every start')
     s = v.Suite(out, 'x'); quiet(lambda: v.confirmed(s, 'PASS: hold\nPASS: r100-connected\nPASS: r104-connected\n')); ok(quiet(s.close)[0] is False and any('r101-connected: did not pass' in x for x in s.r['failures']), 'a connected group without its casting-cell script fails')
     s = v.Suite(out, 'x'); r = v.script(s, ['bash', '-c', 'echo "SETUP: no server"; exit 3']); ok(r[0] == 3 and s.r['setup'] == ['no server'], 'a setup failure inside the script reaches the result')
+
+    ten = 'PASS: 1 and 6: x\nPASS: 2: x\nPASS: 3: x\nPASS: 4: x\nPASS: 5: x\nPASS: 7: x\nPASS: 8: x\nPASS: 9: x\n'; keep_script = v.script; quiet_run = lambda log: quiet(lambda: v.rehearsal(args('n', 'a', 'b')))[0]
+    v.script = lambda s, cmd: (0, ten); r = quiet_run(ten); ok(r is False and 'point 10 of the rehearsal said nothing' in json.loads((out / 'rehearsal.json').read_text())['failures'], 'an installation rehearsal that leaves out one of its ten points fails')
+    v.script = lambda s, cmd: (0, ten + 'PASS: 10: x\n'); ok(quiet_run(ten) is True, 'with all ten it passes'); v.script = keep_script; ok(refused(quiet(lambda: v.rehearsal(args('n')))[0]), 'it needs three releases')
+    r = v.sh(['bash', str(e2e / 'install_rehearsal.sh'), tmp, tmp, tmp, str(Path(tmp) / 'r')], env={**v.os.environ, 'SQLCMD': 'false', 'QR_SQL': 'x'}); ok(r.returncode == 3 and 'not an unpacked release' in r.stderr, 'a folder that is no release is a setup failure')
+    three = Path(tmp) / 'three'; [((three / f).parent.mkdir(parents=True, exist_ok=True), (three / f).write_text('x')) for f in ('api/Quality.Api.dll', 'db/01_master_schema.sql', 'SHA256SUMS.txt')]
+    r = v.sh(['bash', str(e2e / 'install_rehearsal.sh'), *[str(three)] * 3, str(Path(tmp) / 'r')], env={**v.os.environ, 'SQLCMD': 'sqlcmd -S plant-server', 'QR_SQL': 'Server=plant-server;User Id=x'}); ok(r.returncode == 3 and 'only a test server on this machine' in r.stderr, 'the rehearsal refuses a server on another machine')
 
     # R128 (W11): LibreOffice does not finish: the machine or the workbook
     office = v.ROOT / 'tools/register/practice/office.py'; book = Path(tmp) / 'Large.xlsx'; book.write_bytes(b'x' * 4096); fake = Path(tmp) / 'office'; fake.mkdir(); so = fake / 'soffice'

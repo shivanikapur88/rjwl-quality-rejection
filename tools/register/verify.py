@@ -8,6 +8,7 @@
   verify.py browser                   the browser checks that need no database (one at a time: they measure waiting)
   verify.py walk [AXE.js]             the connected walkthrough on a real API and disposable databases (needs SQLCMD and QR_SQL, see e2e/run.sh)
   verify.py connected                 only the walkthrough's last group: the confirmed profile, casting cell first (needs SQLCMD and QR_SQL)
+  verify.py rehearsal NEW R127 R126   installs, upgrades, interrupts and rolls back the three unpacked releases (tools/register/e2e/install_rehearsal.sh)
   verify.py kit DEMO.json [AXE.js]    builds the practice page from a walkthrough's demo.json and runs every check on it; the kit stays in <out>/kit
   verify.py perf                      the 20,000-booking measurement, alone
   verify.py package FOLDER            builds a release folder from the committed source: the API, the plant's database scripts and the guides
@@ -116,7 +117,7 @@ def needs(what, names=()):
     found = [] if what == 'release' else program('dotnet') if what not in ('browser', 'setup') else []
     if what in ('browser', 'walk', 'connected', 'kit'): found += chromium()
     if what in ('browser', 'kit', 'walk'): found += modules('openpyxl')
-    if what in ('walk', 'connected'): found += program('bash', 'curl') + [f'{k} is not set (tools/register/e2e/run.sh)' for k in ('SQLCMD', 'QR_SQL') if not os.environ.get(k)]
+    if what in ('walk', 'connected', 'rehearsal'): found += program('bash', 'curl') + [f'{k} is not set (tools/register/e2e/run.sh)' for k in ('SQLCMD', 'QR_SQL') if not os.environ.get(k)]
     if what == 'walk': found += history()
     if what in ('sql', 'perf') and not os.environ.get('QR_TEST_SQL'): found += ['QR_TEST_SQL does not name a test server']
     if what == 'kit': found += modules('fitz', 'reportlab') + axe(names[1] if len(names) > 1 else os.environ.get('PRACTICE_AXE')) + ([] if shutil.which('soffice') or shutil.which('libreoffice') else ['LibreOffice (soffice) is not on PATH'])
@@ -288,6 +289,14 @@ def script(s, cmd):
     if p.returncode == SETUP: s.r['setup'] = re.findall(r'^SETUP:? ?(.+)$', log, re.M) or ['the script stopped with a setup failure']
     return p.returncode, log
 
+def rehearsal(a):
+    """W12: fresh installation, both upgrades, both rollbacks and the interrupted cases, with the released files."""
+    if len(a.names) != 3: sys.exit('rehearsal: give the unpacked new release, R127 and R126. Nothing has run.')
+    s = Suite(a.out, 'rehearsal', a.label); t = time.time(); code, log = script(s, ['bash', 'tools/register/e2e/install_rehearsal.sh', *a.names, str(s.log / 'files')])
+    steps = re.findall(r'^(PASS|FAIL): (.+)$', log, re.M); points = {n for k, x in steps for n in re.findall(r'\b(\d+)\b', x.split(':')[0])}; lost = [str(n) for n in range(1, 11) if str(n) not in points]
+    s.add('installation', sum(k == 'PASS' for k, _ in steps), sum(k == 'FAIL' for k, _ in steps) + len(lost), 0, time.time() - t, [x for k, x in steps if k == 'FAIL'] + [f'point {n} of the rehearsal said nothing' for n in lost])
+    s.add('the whole run', int(code == 0), int(code != 0), 0, 0, [] if code == 0 else [f'install_rehearsal.sh stopped with {code}: ' + log.strip()[-300:]]); return s.close()
+
 CONNECTED = ('hold', 'r100-connected', 'r104-connected', 'r101-connected')   # each must say that it passed (confirmed.sh)
 def confirmed(s, log):
     steps = re.findall(r'^(PASS|FAIL):? (.+)$', log, re.M); lost = [n for n in CONNECTED if ('PASS', n) not in steps]
@@ -411,9 +420,8 @@ def package(a):
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         src = Path(tmp) / 'src'; src.mkdir(); tar = Path(tmp) / 'src.tar'
         subprocess.run(['git', 'archive', '-o', str(tar), 'HEAD'], cwd=ROOT, check=True); shutil.unpack_archive(str(tar), str(src), 'tar', filter='data')
-        r = subprocess.run(['dotnet', 'publish', 'src/Quality.Api', '-c', 'Release', '-o', str(out / 'api'), '-nologo', '-v', 'q'], cwd=src, capture_output=True, text=True)
+        r = subprocess.run(['dotnet', 'publish', 'src/Quality.Api', '-c', 'Release', '-o', str(out / 'api'), '-nologo', '-v', 'q', '-nodeReuse:false', '-p:UseSharedCompilation=false', '-p:DebugType=none', f'-p:PathMap={src}=/src'], cwd=src, capture_output=True, text=True)
         if r.returncode: say(clean(r.stdout[-3000:])); sys.exit('package: the API does not publish')
-        sh(['dotnet', 'build-server', 'shutdown'])
         (out / 'db').mkdir(); (out / 'docs/register').mkdir(parents=True)
         for p in plant_scripts(): shutil.copy2(src / 'db' / p.name, out / 'db')
         for n in GUIDES: shutil.copy2(src / 'docs' / n, out / 'docs')
@@ -508,7 +516,7 @@ def report(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('what', choices=['fast', 'focus', 'calc', 'unit', 'sql', 'browser', 'walk', 'connected', 'kit', 'perf', 'package', 'release', 'report', 'setup']); p.add_argument('names', nargs='*')
+    p.add_argument('what', choices=['fast', 'focus', 'calc', 'unit', 'sql', 'browser', 'walk', 'connected', 'rehearsal', 'kit', 'perf', 'package', 'release', 'report', 'setup']); p.add_argument('names', nargs='*')
     p.add_argument('--out', type=Path, default=Path(tempfile.gettempdir()) / 'register-verify'); p.add_argument('--label', default=''); p.add_argument('--seed', type=int, default=125)
     p.add_argument('--workers', type=int, default=max(1, min(3, (os.cpu_count() or 2) - 1))); p.add_argument('--part', type=int, default=25); p.add_argument('--repeat', type=int, default=2)
     p.add_argument('--port', type=int, default=0, help='0: a free one'); p.add_argument('--no-build', action='store_true'); p.add_argument('--require')
@@ -527,7 +535,7 @@ def main():
         if not a.no_build and a.what in ('fast', 'focus', 'calc', 'unit', 'sql', 'perf', 'walk', 'connected', 'kit'):
             build(*(['Quality.Tests.Unit'] if a.what not in ('sql', 'walk', 'connected') else []), *(['Quality.Tests.Integration'] if a.what in ('focus', 'sql', 'perf') else []), *(['Quality.Api'] if a.what in ('walk', 'connected') else []), *(['Quality.Tests.ClockHost'] if a.what == 'walk' else []))
         ok = {'fast': lambda: unit(a) & browser(a, ('wording', 'hindi ids', 'bundle')), 'unit': lambda: unit(a), 'calc': lambda: unit(a, CALC, 'calc'), 'sql': lambda: sql(a), 'browser': lambda: browser(a),
-              'focus': lambda: focus(a), 'walk': lambda: walk(a), 'connected': lambda: connected(a), 'kit': lambda: kit(a), 'perf': lambda: perf(a), 'package': lambda: package(a), 'release': lambda: release(a)}[a.what]()
+              'focus': lambda: focus(a), 'walk': lambda: walk(a), 'connected': lambda: connected(a), 'rehearsal': lambda: rehearsal(a), 'kit': lambda: kit(a), 'perf': lambda: perf(a), 'package': lambda: package(a), 'release': lambda: release(a)}[a.what]()
     kept = a.out / f"{a.what}{'-' + a.label if a.label else ''}.json"
     if not ok and kept.is_file() and (found := json.loads(kept.read_text()).get('setup')): say(*[f'SETUP {a.what}: {f}' for f in found], sep='\n'); sys.exit(SETUP)
     sys.exit(0 if ok else 1)
