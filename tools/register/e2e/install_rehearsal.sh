@@ -26,22 +26,22 @@ check() { local t=$1; shift; if "$@"; then pass "$t"; else fail "$t"; fi; }     
 sql() { eval "$SQLCMD" -b -d "$1" -i "\"$2\""; }                                       # a file, so that no password is an argument
 query() { printf 'SET NOCOUNT ON;\n%s\n' "$2" > "$WORK/q.sql"; eval "$SQLCMD" -b -h -1 -W -d "$1" -i "\"$WORK/q.sql\"" | tr -d '\r'; }
 stop() { [ -z "$API" ] || { kill ${1:--TERM} "$API" 2> /dev/null; wait "$API" 2> /dev/null; API=""; }; }
-drop() { for db in Master Gdc Cnc; do query master "IF DB_ID('$1_$db') IS NOT NULL BEGIN ALTER DATABASE [$1_$db] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$1_$db]; END" > /dev/null; done; }
+drop() { local db; for db in Master Gdc Cnc; do query master "IF DB_ID('$1_$db') IS NOT NULL BEGIN ALTER DATABASE [$1_$db] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$1_$db]; END" > /dev/null; done; }
 clean() { stop; [ -z "$LOCK" ] || wait "$LOCK" 2> /dev/null; for p in "${MADE[@]}"; do drop "$p"; done; query master "IF SUSER_ID('$APIUSER') IS NOT NULL DROP LOGIN [$APIUSER];" > /dev/null; rm -rf "$WORK"; }
 trap clean EXIT; trap 'echo "SETUP: interrupted, the rehearsal is not finished" >&2; exit 3' INT TERM
 query master "CREATE LOGIN [$APIUSER] WITH PASSWORD = N'$APIPW', CHECK_POLICY = OFF;" > /dev/null || setup_failed "the test login could not be created"
 
 databases() { # databases NAME: three empty databases, a private home folder and a state file of their own
-  stop; P=QRIR${TAG}$1; MADE+=("$P"); STATE="$OUT/$1.json"; KEYS="$OUT/$1-home"; rm -rf "$KEYS"; mkdir -p "$KEYS"
+  local db; stop; P=QRIR${TAG}$1; MADE+=("$P"); STATE="$OUT/$1.json"; KEYS="$OUT/$1-home"; rm -rf "$KEYS"; mkdir -p "$KEYS"
   for db in Master Gdc Cnc; do query master "CREATE DATABASE [${P}_$db]; ALTER DATABASE [${P}_$db] SET READ_COMMITTED_SNAPSHOT ON;" > /dev/null || setup_failed "the database ${P}_$db could not be created"; done; }
 script() { sql "$1" "$2" >> "$OUT/$P-sql.log" 2>&1 || { fail "$(basename "$2") on ${1##*_} ($OUT/$P-sql.log)"; return 1; }; }
-master() { local f; for n in ${2}; do f=$(ls "$1"/db/${n}_*.sql) && script ${P}_Master "$f" || return 1; done; }     # master PACKAGE "NUMBERS"
-entries() { script ${P}_Gdc "$(ls "$1"/db/02a_*.sql)"; script ${P}_Cnc "$(ls "$1"/db/02b_*.sql)"; for db in Gdc Cnc; do for n in 09 12; do script ${P}_$db "$(ls "$1"/db/${n}_*.sql)"; done; done; }
+master() { local f n; for n in ${2}; do f=$(ls "$1"/db/${n}_*.sql) && script ${P}_Master "$f" || return 1; done; }     # master PACKAGE "NUMBERS"
+entries() { local n db; script ${P}_Gdc "$(ls "$1"/db/02a_*.sql)"; script ${P}_Cnc "$(ls "$1"/db/02b_*.sql)"; for db in Gdc Cnc; do for n in 09 12; do script ${P}_$db "$(ls "$1"/db/${n}_*.sql)"; done; done; }
 permissions() { # script 15 for the test login, last, in all three databases
-  grep -q "DECLARE @ApiUser sysname = N'qr_api';" "$1"/db/15_*.sql || { fail "script 15 no longer names qr_api in the line this rehearsal replaces"; return 1; }
+  local db; grep -q "DECLARE @ApiUser sysname = N'qr_api';" "$1"/db/15_*.sql || { fail "script 15 no longer names qr_api in the line this rehearsal replaces"; return 1; }
   sed "s/DECLARE @ApiUser sysname = N'qr_api';/DECLARE @ApiUser sysname = N'$APIUSER';/" "$1"/db/15_*.sql > "$WORK/15_api_permissions.sql"
   for db in Master Gdc Cnc; do query ${P}_$db "IF USER_ID('$APIUSER') IS NULL CREATE USER [$APIUSER] FOR LOGIN [$APIUSER];" > /dev/null; script ${P}_$db "$WORK/15_api_permissions.sql"; done; }
-numbers() { ls "$1"/db | grep -o '^[0-9][0-9][a-c]\?' | sort; }
+numbers() { ls "$1"/db | grep -oE '^[0-9]{2}[a-c]?' | sort; }
 fresh_list() { numbers "$1" | grep -vE '^(02a|02b|06|07|10|14|15|21)$' | tr '\n' ' '; }  # the order of INSTALL.md; verify.py release compares the guide with the package
 
 api() { # api PACKAGE EXPECTED LABEL [Setting=value ...]: starts the released files as they are, settings in the environment only

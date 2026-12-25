@@ -54,7 +54,7 @@ Stop the API before recovery. Preserve the cumulative file, .r115 copy, .days di
 
 If a part differs, exceeds the head, or the tablet reports a stopped publication, suspend publishing. Check the service log and the last confirmed publication. Restore a complete known-good snapshot with the DBA if needed. Confirm the day and version on the tablet and generate a new preview. Never retry an unanswered write blindly. Retired cell names in the restricted service log need a dated reference check.
 
-Publish into a new empty directory. Retain build symbols separately for authorised diagnostics. Reject a release containing any PDB or any file outside the verified manifest.
+Publish into a new empty directory. The release is built without symbols; build the same commit again if they are needed for authorised diagnostics. Reject a release containing any PDB or any file outside the verified manifest.
 
 ## R123 diagnostic and journal checks
 

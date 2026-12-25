@@ -106,6 +106,9 @@ with tempfile.TemporaryDirectory() as tmp:
     ok(v.sh([sys.executable, str(v.ROOT / 'tools/register/verify.py'), 'walk', '--resume', '--out', str(Path(tmp) / 'cli')]).returncode == 1, 'the walkthrough runs as one piece and refuses to be resumed')
     ok('build-server' not in inspect.getsource(v.package), 'building a release stops no compiler of another checkout')
 
+    with v.socket.socket() as x: x.bind(('127.0.0.1', 0)); x.listen(); busy = v.taken(x.getsockname()[1]); port = x.getsockname()[1]
+    ok('is in use' in busy[0] and not v.taken(port), "somebody else's API on the walkthrough's port is found before the start")
+
     # R128 (W11): the connected scripts wait for the database and for the first account; the casting-cell script is part of the group
     e2e = v.ROOT / 'tools/register/e2e'; bash = lambda text, **env: v.sh(['bash', '-c', f'sleep() {{ :; }}; . "{e2e}/setup.sh"; ' + text], env={**v.os.environ, **env})
     r = bash('wait_database', SQLCMD='false'); ok(r.returncode == 3 and 'did not answer' in r.stderr, 'a database server that does not answer is a setup failure')

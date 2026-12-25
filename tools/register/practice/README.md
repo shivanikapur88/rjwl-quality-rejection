@@ -103,6 +103,8 @@ This procedure supersedes earlier packaging instructions. Use the synthetic fixt
 
 For a fresh, isolated synthetic S1/S2 API with the R100 settings in docs/register/R100_REVIEW.md, run node tools/register/practice/r100-connected.cjs with the loopback base URL as its only argument. It submits synthetic counts for two makers. Do not point these checks at an operational database.
 
+R128: `python3 tools/register/verify.py connected` creates that API itself on fresh databases and runs hold, r100-, r104- and r101-connected (casting cell first). The walkthrough runs the same group at its end.
+
 See [R101](../../../docs/register/R101_REVIEW.md) for the private staging boundary and separate connected checks. Keep PRIVATE_MAKER_MATRIX unset for synthetic tests. Run verify.py from the assembled output folder before sharing.
 
 See [R102](../../../docs/register/R102_REVIEW.md) for the connected reload and offline Resume checks. Run r102-drafts.cjs and r101.cjs on the assembled practice folder before packaging.

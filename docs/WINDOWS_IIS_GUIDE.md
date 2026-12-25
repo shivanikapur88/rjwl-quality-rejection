@@ -106,7 +106,7 @@ They are encrypted for that identity (DPAPI).
 4. Back the folder up together with the account's profile. Copied files alone cannot be opened by another account.
 5. Never delete a key to "clean up". Never copy keys into a release or a review package.
 
-If the keys are lost, nothing that was booked is lost. An allocation preview that is open has to be made again.
+If the keys are lost, nothing that was booked is lost. An allocation preview that is open has to be made again. The same applies after an upgrade or a rollback: a release in another folder does not accept a preview made by the one before.
 
 ## 8. First start and checks
 

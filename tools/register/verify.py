@@ -99,6 +99,13 @@ def history():
     lost = [c for c in revisions() if sh(['git', 'cat-file', '-e', c + '^{commit}']).returncode]
     return [f"{len(lost)} of {len(revisions())} earlier builds are not in the Git history ({', '.join(lost)}). Run: git fetch --unshallow"] if lost else []
 
+def taken(port):
+    """run.sh uses a fixed port. An API that somebody else runs there would answer in place of ours."""
+    with socket.socket() as x:
+        x.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try: x.bind(('127.0.0.1', port)); return []
+        except OSError: return [f'port {port} is in use: another walkthrough or API is running on this machine']
+
 def program(*names): return [f'{n} is not on PATH' for n in names if not shutil.which(n)]
 
 def chromium():
@@ -118,7 +125,7 @@ def needs(what, names=()):
     if what in ('browser', 'walk', 'connected', 'kit'): found += chromium()
     if what in ('browser', 'kit', 'walk'): found += modules('openpyxl')
     if what in ('walk', 'connected', 'rehearsal'): found += program('bash', 'curl') + [f'{k} is not set (tools/register/e2e/run.sh)' for k in ('SQLCMD', 'QR_SQL') if not os.environ.get(k)]
-    if what == 'walk': found += history()
+    if what == 'walk': found += history() + taken(5091)
     if what in ('sql', 'perf') and not os.environ.get('QR_TEST_SQL'): found += ['QR_TEST_SQL does not name a test server']
     if what == 'kit': found += modules('fitz', 'reportlab') + axe(names[1] if len(names) > 1 else os.environ.get('PRACTICE_AXE')) + ([] if shutil.which('soffice') or shutil.which('libreoffice') else ['LibreOffice (soffice) is not on PATH'])
     if what == 'package' and not checkout(): found += ['a release is built from a commit, and this folder is a source archive']
