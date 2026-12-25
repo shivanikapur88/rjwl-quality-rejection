@@ -538,7 +538,8 @@
       onClick: () => set({ date: d.date, open: '' }) })),
       { label: 'Overall rejection by production day', ref: 0.05, refLabel: '5% target', axis: v => pct(v, 1), legend: [['good', 'At or below 5%'], ['over', 'Above 5%'], ['neutral', 'No casting (0% display, neutral)'], ['missing', 'Awaiting register (…) / missing count or data (?)']] });
     body.append(tiles([
-      { label: `Overall, ${dd(per.from)} – ${dd(per.to)}`, value: pct(per.overallRate, 2), note: `(CR ${fmt(per.castingRejects)} + MR ${fmt(per.machiningRejects)} + CRAM ${fmt(per.cram)}) ÷ GDC ${fmt(per.gdcProduction)}`, hero: true },
+      // R128 (L15): the same words as on the loss card: this is not the plant figure, which counts every reject over all casting production
+      { label: `${r.header.calculation === 'stage-wise-1' ? 'On days with recorded production' : 'Overall'}, ${dd(per.from)} – ${dd(per.to)}`, value: pct(per.overallRate, 2), note: `(CR ${fmt(per.castingRejects)} + MR ${fmt(per.machiningRejects)} + CRAM ${fmt(per.cram)}) ÷ GDC ${fmt(per.gdcProduction)}`, hero: true },
       { label: 'No-casting days', value: fmt(per.noCastingDays), note: `${plural(per.noCastingRejects, 'rejected wheel')} included in the period rate` },
       { label: 'Left out of the rate', value: plural(per.missingCountDays.length + per.missingRejectionDays.length + (per.unconfirmedZeroDays || []).length, 'day'),
         note: [per.missingCountDays.length ? `no GDC count: ${per.missingCountDays.map(dd).join(', ')}` : '',
@@ -726,7 +727,8 @@
     const conflicts = days.filter(d => partsKnown(d) && d.cr != null && !reconciled(d));
     let headline;
     if (days.length === 1) headline = dailyBreakdown(days[0]);
-    else if (!days.length || missingCr === days.length) headline = 'Casting rejects not recorded';
+    else if (!days.length) headline = 'No register days in this range';   // R128 (L16)
+    else if (missingCr === days.length) headline = 'Casting rejects not recorded';
     else if (!missingCr && !unsplit && !conflicts.length) headline = dailyBreakdown(c);
     else headline = [`${fmt(c.cr)} recorded casting rejects`,
       unsplit && `breakdown unavailable on ${plural(unsplit, 'day')}`,
@@ -740,10 +742,12 @@
     // Astra, PR #14 (minimal text): two figures, each with its own divisor; every day left out is named once.
     const out = [...new Set([...c.missingCountDays, ...c.missingRejectionDays, ...(c.missingCrDays || []), ...(c.unconfirmedZeroDays || [])])].sort();
     // R127: the plant figure counts every reject over all casting production, as the management report. The rate of the days with a count stands apart.
-    if (stageWise) box.append(make('p', 'small', (c.plantRate == null ? `Plant rejection: ${fmt(c.plantRejects)} wheels, no rate because the casting count is not complete. `
+    // R128 (L16): without a register day there is nothing to rate and no day to name. "Every day has a casting count" would be untrue.
+    if (!days.length) box.append(make('p', 'small', 'The register has no day in this range, so there is no casting loss and no rate to show.'));
+    else if (stageWise) box.append(make('p', 'small', (c.plantRate == null ? `Plant rejection: ${fmt(c.plantRejects)} wheels, no rate because the casting count is not complete. `
       : `Plant rejection ${pct(c.plantRate, 2)} = ${fmt(c.plantRejects)} ÷ ${fmt(c.plantProduction)} cast (target 5%) · Consolidated CR ${pct(c.plantCrRate, 2)} = ${fmt(c.cr)} ÷ ${fmt(c.plantProduction)}. `)
       + (c.missingCountDays.length ? `Rejects of days without a casting count are included: ${c.missingCountDays.map(dd).join(', ')}.` : 'Every day has a casting count.')));
-    box.append(make('p', 'small', `${stageWise ? 'On days with recorded production:' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
+    if (days.length) box.append(make('p', 'small', `${stageWise ? 'On days with recorded production:' : 'Overall, earlier workbook basis,'} ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.overallGdcInRate)} cast (target 5%, incl. warm-up${stageWise && c.postOps ? ` and ${fmt(c.postOps)} from Post Operations` : ''}) · CR ${pct(c.crRate, 2)} = ${fmt(c.crInRate)} ÷ ${fmt(c.crGdcInRate)}`
       + (out.length ? ` · left out: ${out.map(dd).join(', ')}` : '') + ` · ${plural(c.daysOverWarmUpTarget, 'day')} over ${c.warmUpTarget} warm-up shots.`));
     for (const m of h.missing) box.append(make('p', 'warning small', m));
     const gdc = report && report.shops.find(s => s.shopCode === 'GDC');

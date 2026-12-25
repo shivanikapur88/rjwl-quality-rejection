@@ -209,6 +209,7 @@ def kit(a):
         if step('daily, monthly and DPR examples', ['dotnet', str(UNIT), '-noColor', '-class', '*R127Examples*'], R127_EXAMPLES_DIR=str(examples)):
             step('every output against a second calculation', [py, f'{here}/r127_reconcile.py', str(examples), str(k), str(examples / 'result.json')])
             step('a long table in the short print', ['node', f'{here}/r127-long.cjs', str(examples / 'monthly.json')])
+            step('Morning, Period, Management and dashboard cards', ['node', f'{here}/r128-reports.cjs', str(examples / 'monthly.json')])
     return s.close()
 
 

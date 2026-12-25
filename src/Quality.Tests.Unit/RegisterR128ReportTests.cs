@@ -8,6 +8,8 @@ namespace Quality.Tests.Unit;
 /// <summary>R128. Findings D7, D9, L13, L14, L17 and the size of the monthly report. Synthetic data.</summary>
 public partial class RegisterR127ExamplesTests
 {
+    static ManagementReport Named(ManagementReport r) { r.NamePeople(new Dictionary<int, (string, string?)> { [1] = ("DEMO OPERATOR", null), [9] = ("DEMO PLANT HEAD", null) }); return r; }
+
     [Fact]
     public void R128_D7_a_die_without_a_casting_count_is_missing_and_never_zero()
     {

@@ -134,7 +134,7 @@ public partial class RegisterR127ExamplesTests
         var dpr = RegisterDpr.Build(Month, facts, facts.Select(f => f.ProductionDate).ToHashSet(), new HashSet<int> { 1 }, new HashSet<int> { 2 }, id => id is int m ? Models.Single(x => x.Id == m).ModelName : RegisterDpr.NoModel);
         var files = new Dictionary<string, byte[]>
         {
-            ["Monthly-Management-Report.xlsx"] = Report(all, stage, null).Workbook(), ["Daily-Management-Report.xlsx"] = Report(all, stage, Reviewed).Workbook(),
+            ["Monthly-Management-Report.xlsx"] = Named(Report(all, stage, null)).Workbook(), ["Daily-Management-Report.xlsx"] = Named(Report(all, stage, Reviewed)).Workbook(),
             ["DPR-new-layout.xlsx"] = Written(DprProfile.StageWise), ["DPR-earlier-layout.xlsx"] = Written(DprProfile.Earlier),
         };
         byte[] Written(DprProfile p) { var (file, _, problems) = DprWorkbook.Write(dpr, layout, "Synthetic example. Not plant figures.", profile: p); Assert.Empty(problems); return file; }
@@ -151,8 +151,8 @@ public partial class RegisterR127ExamplesTests
         Assert.Equal((whole.Gdc + whole.PostOps, whole.Mr, whole.Cram), (dpr.Days.Sum(d => (d.WarmUp ?? 0L) + (d.CastingDefects ?? 0)), dpr.Days.Sum(d => (long)(d.Mr ?? 0)), dpr.Days.Sum(d => (long)(d.CramMachining ?? 0) + (d.CramPt ?? 0) + (d.CramFinal ?? 0))));
         if (Environment.GetEnvironmentVariable("R127_EXAMPLES_DIR") is not { Length: > 0 } dir) return;
         foreach (var (name, bytes) in files) File.WriteAllBytes(Path.Combine(dir, name), bytes);
-        File.WriteAllText(Path.Combine(dir, "monthly.json"), JsonSerializer.Serialize(Report(all, stage, null), JsonSerializerOptions.Web));
-        File.WriteAllText(Path.Combine(dir, "daily.json"), JsonSerializer.Serialize(Report(all, stage, Reviewed), JsonSerializerOptions.Web));
+        File.WriteAllText(Path.Combine(dir, "monthly.json"), JsonSerializer.Serialize(Named(Report(all, stage, null)), JsonSerializerOptions.Web));
+        File.WriteAllText(Path.Combine(dir, "daily.json"), JsonSerializer.Serialize(Named(Report(all, stage, Reviewed)), JsonSerializerOptions.Web));
         // the bookings as they were entered: the second calculation applies the corrections itself
         var text = new StringBuilder("booking,day,shift,stage,kind,category,machine,model,cavity,defect,quantity,produced,status,approved_utc,corrects,removes\n");
         foreach (var s in all)
