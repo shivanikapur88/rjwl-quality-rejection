@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -658,7 +659,36 @@ public sealed class RegisterController : ApiControllerBase
     {
         var cal = await reports.CalendarAsync();
         var r = await _svc.ContextAsync(Me, date ?? cal.ProductionDate);
-        return Map(r, x => Ok(new { context = x, calendar = cal }));
+        var cfg = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        return Map(r, x => Ok(new {
+            context = x, calendar = cal,
+            machineAssist = x.Synthetic && cfg.GetValue<bool>("Register:EnableMachineAssist"),
+            andonPreview = x.Synthetic && cfg.GetValue<bool>("Register:EnableMachineAssist") && !string.IsNullOrWhiteSpace(cfg["Register:AndonSnapshot"]),
+            productionLinks = x.Shops.SelectMany(shop => new[] { "GDC", "LTM", "VMC" }
+                .Select(source => new { shop = shop.Id, source, url = cfg[$"Register:Dashboards:{shop.Id}:{source}"] }))
+                .Where(link => Uri.TryCreate(link.url, UriKind.Absolute, out var uri) &&
+                    uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 &&
+                    uri.Query.Length == 0 && uri.Fragment.Length == 0 && !uri.IsLoopback)
+                .ToArray()
+        }));
+    }
+
+    // The station and attendance come from the signed-in user. No caller-supplied upstream URL.
+    [HttpGet("production-preview"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ProductionPreview([FromQuery] int machine, [FromQuery] DateOnly day,
+        [FromServices] IConfiguration config)
+    {
+        var context = await _svc.ContextAsync(Me, day);
+        return Map(context, x => {
+            var path=config.GetValue<bool>("Register:EnableMachineAssist") ? config["Register:AndonSnapshot"] : null;
+            var preview=Quality.Core.Register.ProductionPreview.Read(path, x, machine, DateTimeOffset.UtcNow);
+            if(preview.Signal is { } s && x.OpenShift is {StationCode:not null} shift){
+                var protector=HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("Register.ProductionObservation.v1");
+                var evidence=new Quality.Core.Register.SignalEvidence(x.UserId,shift.Id,shift.StationCode,s);
+                preview=preview with { Proof=protector.Protect(System.Text.Json.JsonSerializer.Serialize(evidence)) };
+            }
+            return Ok(preview);
+        });
     }
 
     /// <summary>The punch lists by station: the defect columns of each stage's DPR sheet, and the rework operations and causes.</summary>

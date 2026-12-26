@@ -60,7 +60,7 @@ const {chromium}=require('playwright');
  await submit();
  console.log((await txt()).slice(-980));
  const ok=require('node:assert/strict');
- const has=async t=>{await page.locator('#app').getByText(t,{exact:false}).first().waitFor({state:'visible',timeout:4500})};
+ const has=async t=>{await page.locator('#app').getByText(t,{exact:false}).filter({visible:true}).first().waitFor({state:'visible',timeout:4500})};
  await has('Pending For Verification');
  console.log('MR saved',await page.locator('#activity').innerText());await shot('03-summary');
  await has('Last saved on this tablet');

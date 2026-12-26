@@ -102,6 +102,12 @@ public static class RegisterValidation
                 break;
             default: e.Add("Unknown action."); break;
         }
+        if (p.SelectionTrace is { } a && (a.Method is not ("qr" or "selection" or "repeat") ||
+            a.Machine != p.MachineId || a.Source is not (null or "GDC" or "LTM" or "VMC" or "SYN-LTM") ||
+            a.Counter is < 0 or > 99999 || (a.Observed == null) != (a.Counter == null) ||
+            (a.Source == null) != (a.Counter == null) ||
+            a.UsedCount && (kind != RegisterKinds.Production || a.Counter == null || a.Counter != p.Produced)))
+            e.Add("Check the machine selection again.");
         if (p.Remarks is { Length: > 500 }) e.Add("Remarks are limited to 500 characters.");
         return e;
     }

@@ -133,7 +133,8 @@ function changed(what,s,n){
   :({Verify:msg('Verified in practice','अभ्यास में जाँच पूरी'),Approve:msg('Approved in practice','अभ्यास में स्वीकृत'),Return:msg('Returned in practice','अभ्यास में लौटाई गई'),Void:msg('Voided in practice','अभ्यास में निरस्त')})[what]+(n>1?' · '+n:'')+msg(' · No data sent',' · डेटा नहीं भेजा गया');
 }
 const current=s=>s.versions.at(-1).payload;
-const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
+const demoAssist=new URLSearchParams(location.search).get('andon')==='demo';
+const base={context:c,calendar:data.calendar,machineAssist:demoAssist,andonPreview:demoAssist},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
  for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=(hindi && Object.hasOwn(labels,v)?labels[v]:v)??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';
@@ -392,6 +393,13 @@ window.fetch=async (url,o={})=>{
  const u=new URL(url,'http://localhost'),p=u.pathname;
  const ok=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
  const b=o.method==='POST'?JSON.parse(o.body||'{}'):null;
+ if(p.endsWith('/production-preview')&&base.andonPreview){
+   const a=c.openShift,m=Number(u.searchParams.get('machine')),st=data.stations.find(x=>x.code===a?.stationCode);
+   const model=data.models.find(x=>x.isActive&&x.modelName==='SYN-MODEL-P83');
+   if(me.role!=='Operator'||!model||st?.stage!=='MC'||!a.machineIds.includes(m))return ok({state:'missing'});
+   return ok({state:'current',signal:{source:'SYN-LTM',run:'demo',at:new Date().toISOString(),modelId:model.id,
+     machineId:m,day:a.productionDate,shift:a.shiftCode,actual:200,customer:'SYN-1'}});
+ }
  const r=server.handle(me.id,o.method||'GET',url,b);
  if(r){
   if(p.endsWith('/shift/start')&&r.status===200&&me.role==='Operator'){

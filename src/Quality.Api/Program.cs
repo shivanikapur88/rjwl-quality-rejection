@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -182,7 +183,19 @@ if (cfg["Register:AllocationJournal"] is { Length: > 0 } journalPath)
     }
     registerOptions=registerOptions with { Allocations=journal };
 }
-builder.Services.AddSingleton(registerOptions);
+builder.Services.AddSingleton(sp => registerOptions with {
+    CheckSignal=(owner, request, at) => {
+        if (!registerOptions.Synthetic || !cfg.GetValue<bool>("Register:EnableMachineAssist") ||
+            request.Payload.SelectionTrace?.Proof is not {Length:>0 and <=4096} proof) return false;
+        try
+        {
+            var protector=sp.GetRequiredService<IDataProtectionProvider>().CreateProtector("Register.ProductionObservation.v1");
+            var evidence=System.Text.Json.JsonSerializer.Deserialize<Quality.Core.Register.SignalEvidence>(protector.Unprotect(proof));
+            return evidence?.Matches(owner,request,at,cfg["Register:AndonSnapshot"])==true;
+        }
+        catch(Exception ex) when(ex is System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or FormatException){return false;}
+    }
+});
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Api.Infrastructure.HoldClosure>();   // R112: close a HOLD on approval
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();

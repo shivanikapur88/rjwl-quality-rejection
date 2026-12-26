@@ -68,10 +68,15 @@ function createPracticeServer(data, opts) {
       : s.status === 'Verified' ? 'Verified (correct entry), awaiting approval' : s.status === 'Returned' ? 'Returned for correction'
       : s.status === 'Approved' ? (!s.amendsSubmissionId ? 'Approved and posted' : s.isReversal ? 'Reversal approved' : 'Amendment approved') : 'Voided as a duplicate';
   }
+  function dispositions(s) {
+    return s.decisions.filter(d=>['ReworkPass','ReworkFail'].includes(d.decision)).map(d=>({
+      ...d,binding:'booking',boundId:s.submissionId,boundVersion:d.versionNo,reason:null
+    }));
+  }
   function view(s) {
     const prev = s.versions.find(v => v.versionNo === s.currentVersion - 1)?.payload, cur = current(s), shown = v => v === undefined ? null : v === true ? 'True' : v === false ? 'False' : String(v);
     const names = prev ? [...new Set([...Object.keys(prev), ...Object.keys(cur)])].sort() : [];
-    return { submission: JSON.parse(JSON.stringify({ ...s, current: cur, approvedPayload: approvedPayload(s) })), statusText: statusText(s), awaiting: awaitingOf(s),
+    return { outcomes:dispositions(s),outcome:dispositions(s).at(-1)??null, submission: JSON.parse(JSON.stringify({ ...s, current: cur, approvedPayload: approvedPayload(s) })), statusText: statusText(s), awaiting: awaitingOf(s),
       changesFromPrevious: names.map(field => ({ field, before: shown(prev[field]), after: shown(cur[field]) })).filter(c => c.before !== c.after) };
   }
 
@@ -536,6 +541,19 @@ function createPracticeServer(data, opts) {
   function decide(u, id, b) {
     const s = get(id), note = b.note?.trim() || null; if (!s || !mayRead(u, s)) no(MISSING, 'not_found', 'Entry not found.');
     if (note && /^\s*Group\s+[0-9a-f]{32}\s*\(/i.test(note)) no(BAD, 'note_group_form', 'A note cannot start with the word Group followed by a group number: that form is kept for group decisions.');
+    if(['ReworkPass','ReworkFail'].includes(b.decision)){
+      if(!isIncharge(u)||!mayReview(u,s.shopId)||s.createdBy===u.id||s.versions.some(v=>v.submittedBy===u.id))no(FORBIDDEN,'not_reviewer','Not permitted.');
+      if(s.kind!=='Rework'||s.amendsSubmissionId||!['Submitted','Verified','Approved'].includes(s.status)
+        ||s.currentVersion!==b.version||b.effectiveId||rows().some(a=>a.amendsSubmissionId&&rootOf(a)===s&&a.status==='Approved'))
+          no(CONFLICT,'stale_version','Check the version before recording this result.');
+      const prior=dispositions(s).find(d=>d.versionNo===b.version);
+      if(prior){
+        if(prior.decision!==b.decision||prior.decidedBy!==u.id||prior.note!==note)no(CONFLICT,'outcome_recorded','Result already recorded.');
+        return view(s);
+      }
+      s.decisions.push({versionNo:b.version,decision:b.decision,decidedBy:u.id,decidedAt:now(),note,signature:null,duplicateOf:null,reasonCode:null});
+      opts.changed?.(b.decision,s);return view(s);
+    }
     const status = checkDecision(u, s, b), old = status === 'Approved' && s.amendsSubmissionId && overtaken(s); if (old) no(CONFLICT, ...old);
     if (status === 'Approved' && s.amendsSubmissionId && !s.isReversal) {
       const lost = 'This amendment can no longer be approved: the booking in force changed after it was made, and against that booking it breaks a booking rule. Nothing was approved; the figures in force are unchanged.';
@@ -595,17 +613,20 @@ function createPracticeServer(data, opts) {
   // ---------------------------------------------------------------- the reviewers' lists
   function filtered(u, q, all) {
     const f = k => q.get(k), bool = k => q.has(k) ? q.get(k) === 'true' : null, amended = bool('amendments'), hod = bool('hodRoute');
-    if (bool('awaitingOutcome')) return [];   // a rework result (PASS or FAIL) is not part of the practice
+    const waiting=bool('awaitingOutcome');
     return rows().filter(s => mayRead(u, s) && (!f('shopId') || s.shopId === Number(f('shopId'))) && (!f('from') || s.productionDate >= f('from')) && (!f('to') || s.productionDate <= f('to')) && (!f('shift') || s.shiftCode === f('shift'))
+      && (!waiting || (s.kind==='Rework' && !s.amendsSubmissionId && ['Submitted','Verified','Approved'].includes(s.status)
+        && !dispositions(s).some(d=>d.versionNo===s.currentVersion) && inForce(s).payload))
       && (all || !f('status') || s.status === f('status')) && (amended === null || !!s.amendsSubmissionId === amended) && hod !== true);
   }
   const oldest = s => [...s].reverse();
   function entry(s) {
+    const result=dispositions(s).find(d=>d.versionNo===s.currentVersion);
     const p = current(s), verify = s.decisions.findLast(d => d.decision === 'Verify' && d.versionNo === s.currentVersion), back = s.status === 'Returned' ? s.decisions.findLast(d => d.decision === 'Return') : null;
     return { submissionId: s.submissionId, version: s.currentVersion, status: s.status, statusText: statusText(s), createdAt: s.createdAt, createdBy: s.createdBy, makerName: nameOf(s.createdBy), stationCode: s.stationCode, machineId: p.machineId ?? null,
       quantity: s.kind === 'Rejection' ? p.quantity : s.kind === 'Rework' ? p.operations : 1, castingDate: p.castingDate ?? null, verifiedBy: verify?.decidedBy ?? null, verifierName: verify ? nameOf(verify.decidedBy) : null,
-      returnReason: back?.reasonCode ?? null, returnNote: back?.note ?? null, versions: s.versions.length, payload: p, reworkOutcome: null, outcomeByName: null, outcomeAt: null, awaiting: awaitingOf(s), outcomeBinding: null, outcomeBoundId: null,
-      outcomeBoundVersion: null, outcomeBindingReason: null, approvalRoute: s.status !== 'Approved' ? null : verify ? 'verified' : 'one_level' };
+      returnReason: back?.reasonCode ?? null, returnNote: back?.note ?? null, versions: s.versions.length, payload: p, reworkOutcome: result?.decision??null, outcomeByName: result?nameOf(result.decidedBy):null, outcomeAt: result?.decidedAt??null, awaiting: awaitingOf(s), outcomeBinding: result?.binding??null, outcomeBoundId: result?.boundId??null,
+      outcomeBoundVersion: result?.boundVersion??null, outcomeBindingReason: null, approvalRoute: s.status !== 'Approved' ? null : verify ? 'verified' : 'one_level' };
   }
   function label(s) {
     const p = current(s);

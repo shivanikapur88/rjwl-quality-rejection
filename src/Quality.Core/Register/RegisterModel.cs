@@ -101,6 +101,9 @@ public static class Stages
 /// <summary>One punched fact. Which fields are required depends on the kind (<see cref="RegisterValidation"/>).</summary>
 public sealed record RegisterPayload
 {
+    // Advisory provenance from the client, never an authority for a count or an approval.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SelectionTrace? SelectionTrace { get; init; }
     public int? MachineId { get; init; }
     /// <summary>The model (part) of this production or reject, from the model master.</summary>
     public int? ModelId { get; init; }

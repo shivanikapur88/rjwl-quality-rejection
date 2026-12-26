@@ -233,7 +233,7 @@
   /** R53 (Astra H1): the context and the calendar of the same answer are applied together, whenever the app reads them. */
   function applyContext(res) {
     if (!res || !res.context) return false;
-    S.ctx = res.context; I18N.oneLevel(!twoLevel());   // R128 L22
+    S.ctx = res.context; S.ctx.machineAssist=!!res.machineAssist; S.ctx.andonPreview=!!res.andonPreview; S.ctx.productionLinks=res.productionLinks||[]; I18N.oneLevel(!twoLevel());   // R128 L22
     if (res.calendar) S.cal = res.calendar;
     return true;
   }
@@ -681,7 +681,7 @@
       return;
     }
     if (!here()) return;
-    S.ctx = res.context; I18N.oneLevel(!twoLevel()); S.cal = res.calendar; S.offline = null;
+    S.ctx = res.context; S.ctx.machineAssist=!!res.machineAssist; S.ctx.andonPreview=!!res.andonPreview; S.ctx.productionLinks=res.productionLinks||[]; I18N.oneLevel(!twoLevel()); S.cal = res.calendar; S.offline = null;
     dashboardLink();
     $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
     $('signout').hidden = false;
@@ -843,6 +843,10 @@
   function describe(kind, p, pending) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, heading: UNREADABLE_BOOKING, lines: [] };
     const lines = [];
+    if(p.selectionTrace){
+      const a=p.selectionTrace;
+      lines.push([tr('Selection history'),a.method,a.source,a.observed&&fmtTime(a.observed),a.counter,a.changed?tr('Changed'):null].filter(x=>x!=null).join(' · '));
+    }
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
     // Astra R82 (eleventh review) M3, twelfth review L2: the identifying values put into the title (wheel number, machine code,
@@ -922,7 +926,7 @@
     const item = { id: entry.id, draftId: entry.draftId, draftRevision:entry.draftRevision, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, shopId: replaces?.shopId ?? stationOf(entry.stationCode)?.shopId ?? null,
       productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
-      savedAt: new Date().toISOString(), offlineAtSave: !navigator.onLine || !!replaces, rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
+      savedAt: new Date().toISOString(), offlineAtSave: !navigator.onLine || !!replaces || (!!S.offline && !!entry.payload.selectionTrace), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
     const clockSeen = !replaces && entry.payload.detectionSource === 'tablet' ? clockAtSave() : 0; if (clockSeen) item.clockAtSave = clockSeen;
     const write = pastMark => replaces ? Outbox.replace(replaces.id, item, Outbox.revOf(replaces), pastMark) : Outbox.save(item, pastMark).then(() => true);
     const refused = (text, flag) => { const e = new Error(text); e.closing = true; e[flag] = true; return e; };
@@ -2894,7 +2898,7 @@
     const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
       station.kinds.length ? null : el('p', { class: 'note', text: 'Nothing is entered at this station now.' }),   // R128 L22: never an empty card
       el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', id: 'new-' + kind, class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
-    const left = el('div', {}, actions);
+    const left = el('div', {}, actions, productionLinks131(station.shopId));
     // A later version must not leave an obsolete defect in the banner or Repeat.
     if (S.savedInfo && items.some(i => lastSavedId(i.id) &&
         (i.bad || (i.src === 'server' ? i.v.submission.currentVersion !== 1 ||
@@ -2909,6 +2913,8 @@
           el('p',{text:'Check the new wheel or operation. Save separately only if this is a different punch.'})],okText:'Prepare entry'}) || !quick.isConnected) return;
         const payload = clean(recent.kind, recent.payload);
         delete payload.remarks; delete payload.detectedLocal; delete payload.holdTag;
+        delete payload.selectionTrace;
+        if(S.ctx.machineAssist&&S.ctx.synthetic){delete payload.castingDate;delete payload.castingShift;}
         renderForm({ kind:recent.kind, station, initial:payload, repeated:true });
       }));
     }
@@ -2942,6 +2948,14 @@
     else listCard.append(el('ul', { class: 'list' }, items.map(entryCard)));
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
     const summary = unknown ? null : makerSummary(counted, unread, waiting);
+    if(summary && confirmedRules()) left.append(summary131(counted.map(i=>({
+      id:i.id,kind:i.kind,p:i.payload,status:i.src==='tablet'?'Local':i.v.submission.status,
+      qty:i.kind==='Rework'?i.payload.operations:i.payload.quantity
+    })),!!(unread||waiting||capped||S.totals>listed),false));
+    if(confirmedRules()&&!unknown){
+      const cmp=comparisons131(counted.map(i=>({kind:i.kind,p:i.payload,day:k.date,shift:k.shift,status:i.src==='tablet'?'Local':i.v.submission.status})),!!(unread||waiting||capped||S.totals>listed));
+      if(cmp)left.append(cmp);
+    }
     if (summary) left.append(summary);
     $('app').replaceChildren(...[support({ place: () => issueContext(k), home: () => {
       const target = $('msTitle') || $('boardTitle') || listCard;
@@ -3820,7 +3834,15 @@
     }
     const cellMachines = () => machines.filter(m=>allowed(m.id) &&
       (!isGdc || !m.reviewCell || !v.castingCell || m.reviewCell===v.castingCell));
+    function clearImportedCount(){
+      if(!used131)return;
+      used131=false;v.produced=null;wasZero=false;v.noRejectsConfirmed=null;
+      const count=fields.querySelector('[name=produced]');
+      if(count)count.value='';
+    }
     function changeCell(e) {
+      clearImportedCount();
+      revision131++;signal131=suggested131=null;status131='';
       v.castingCell=e.target.value;
       if (!cellMachines().some(m=>m.id===v.machineId)) v.machineId=null;
       clearDependents();
@@ -3832,9 +3854,102 @@
       if (!allowed(v.machineId)) v.machineId=null;
       clearDependents();
     }
+    // Assisted selection is for a fresh punch. Never infer the casting instant or an earlier wheel from a dashboard total.
+    const assist = S.ctx.synthetic && S.ctx.machineAssist && confirmedRules() && !before0 && !opts.replaceLocal && !opts.recovered &&
+      (isGdc || station.stage==='MC') && ['Production','Rejection','Rework'].includes(kind);
+    let revision131=0, pending131=null, signal131=null, suggested131=null, status131='';
+    let method131=opts.repeated?'repeat':'selection', scanned131=false, used131=false;
+    const autoBox=el('div',{'aria-live':'polite'});
+    function paint131(){
+      autoBox.replaceChildren();
+      if(status131)autoBox.append(el('p',{class:'hint',text:status131}));
+      const s=signal131;
+      if(!s||s.machineId!==v.machineId)return;
+      autoBox.append(el('p',{class:'note'},raw([s.source,fmtTime(s.at),modelLabel(s.modelId),s.customer,tr('Shift output'),fmtN(s.actual)].filter(x=>x!=null).join(' · '))));
+      if(s.conflict){
+        autoBox.append(el('p',{class:'note warn'},raw(T('Published allocation: {0}. Dashboard: {1}. Check the wheel and choose the model. If it is outside the allocation, ask the Section Incharge to update it.',s.assigned,modelLabel(s.modelId)))));
+        return;
+      }
+      if(s.modelId!==v.modelId || (isGdc && s.dieId!==v.dieId)){
+        autoBox.append(el('p',{class:'note warn',text:'Different run. Confirm the wheel details manually.'}));return;
+      }
+      if(kind==='Production'){
+        const compare=el('p',{class:'meta'});
+        const refresh=()=>{compare.textContent=v.produced==null?tr('No count entered'):tr('Difference')+' '+(v.produced-s.actual);};
+        refresh();autoBox.append(compare);
+        const count=fields.querySelector('[name=produced]');
+        if(count)count.onchange=refresh;
+        if(s.actual>0 && s.actual<=QTY_MAX)autoBox.append(el('button',{type:'button',class:'btn',text:'Use displayed count',onclick:()=>{
+          if(signal131!==s||busy)return;
+          used131=true;v.produced=s.actual;wasZero=false;v.noRejectsConfirmed=null;draw();
+          form.querySelector('[name=produced]')?.dispatchEvent(new Event('input',{bubbles:true}));
+        }}));
+      }
+    }
+    const readSignal=id=>call('/api/register/production-preview?machine='+id+'&day='+encodeURIComponent(k.date),{live});
+    function fill131(modelId,dieId){
+      const model=modelOf(modelId);
+      if(!model?.isActive||!allowed(v.machineId,modelId)||v.cavityUnreadable||v.produced===0)return;
+      if(isGdc && dieId && (!model.dies.some(d=>d.id===dieId&&d.isActive)||!allowed(v.machineId,modelId,dieId)))return;
+      v.modelId=modelId;v.dieId=isGdc?dieId||null:null;
+      suggested131={modelId,dieId:v.dieId};
+      status131='Suggested selection. Check the actual wheel before saving.';
+    }
+    async function select131(id){
+      const rev=++revision131;
+      clearImportedCount();
+      method131=scanned131?'qr':'selection'; used131=false;
+      v.machineId=id;signal131=suggested131=null;status131='';
+      if(!assist){if(filtered){clearDependents();draw();}return;}
+      v.modelId=v.dieId=null;
+      if(filtered){
+        const matches=assigned.filter(a=>a.machineId===id && !previousAllocationExpired(k.date,a.cell,allocation) && a.modelId>0 && a.dieId>0 && (!v.castingCell||a.cell===v.castingCell));
+        if(matches.length && matches.every(a=>a.cell===matches[0].cell)){
+          if(v.castingCell&&v.castingCell!==matches[0].cell)return;
+          v.castingCell=matches[0].cell;
+          if(matches.every(a=>a.modelId===matches[0].modelId))fill131(matches[0].modelId,matches.length===1?matches[0].dieId:null);
+        }
+      }
+      draw();
+      if(!S.ctx.synthetic||S.offline||!S.ctx.andonPreview)return;
+      pending131=rev;
+      const current=()=>live()&&!busy&&revision131===rev&&v.machineId===id;
+      try {
+        const res=await readSignal(id);
+        if(!current())return;
+        if(!['current','allocation'].includes(res.state)||!res.signal||res.signal.machineId!==id)throw Error();
+        const s=res.signal;
+        if(s.day!==k.date||s.shift!==k.shift||!modelOf(s.modelId)?.isActive)throw Error();
+        signal131={...s,proof:res.proof};
+        if(isGdc && (res.state==='allocation'||s.cell!==v.castingCell||(v.modelId&&s.modelId!==v.modelId)||(v.dieId&&s.dieId!==v.dieId))){
+          const names=[...new Set(assigned.filter(a=>a.machineId===id&&a.modelId>0).map(a=>modelLabel(a.modelId)))];
+          signal131.conflict=true;
+          signal131.assigned=names.join(', ');
+          suggested131={modelId:s.modelId,dieId:s.dieId};
+          v.modelId=v.dieId=null;status131='';draw();return;
+        }
+        if((!v.modelId || (isGdc && v.modelId===s.modelId && !v.dieId && s.dieId)) && (!isGdc||s.cell===v.castingCell))fill131(s.modelId,s.dieId);
+        if(s.modelId!==v.modelId || (isGdc&&s.dieId!==v.dieId))suggested131={modelId:s.modelId,dieId:s.dieId};
+        draw();
+      }catch{if(current()){status131='No reliable dashboard reading. Check the entry manually.';paint131();}}
+      finally{if(pending131===rev)pending131=null;}
+    }
+    function scan131(available){
+      const scan=el('input',{type:'text',autocomplete:'off',placeholder:'Machine QR label','aria-label':'Machine QR label'});
+      function pick(){
+        const hit=/^RJWLQR:M:([1-9][0-9]{0,8})$/.exec(scan.value.trim());
+        const m=hit&&available.find(x=>x.id===Number(hit[1]));
+        if(!m){toast('Machine unavailable for this shift or cell.');return;}
+        const radio=fields.querySelector('input[name=machineId][value="'+m.id+'"]');
+        if(radio&&!radio.disabled){scanned131=true;try{radio.click();}finally{scanned131=false;}}
+      }
+      scan.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();pick();}});
+      return el('details',{},el('summary',{text:'Machine QR label'}),scan,el('button',{type:'button',class:'btn',text:'Choose machine',onclick:pick}));
+    }
     function machinePick(legend) {
-      const available = cellMachines();
-      return available.length ? el('div',{},shortcuts('machineId',available,'Recent machines'),radios(legend || 'Machine', 'machineId', available.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { if (v.machineId!==Number(x)) { v.machineId = Number(x); if (filtered) { clearDependents(); draw(); } } })
+      const available = assist&&filtered&&!v.castingCell ?
+        machines.filter(m=>assigned.some(a=>a.machineId===m.id&&a.modelId>0&&a.dieId>0&&(!m.reviewCell||m.reviewCell===a.cell))) : cellMachines();
+      return available.length ? el('div',{},assist?scan131(available):null,shortcuts('machineId',available,'Recent machines'),radios(legend || 'Machine', 'machineId', available.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { if (v.machineId!==Number(x)) { select131(Number(x)); } })
      ) : noneInService ? el('p', { class: 'note warn', role: 'status', id: 'formNoMachines', text: NO_MACHINES_IN_SERVICE }) : '';
     }
     function shortcuts(name,options,label) {
@@ -3850,10 +3965,10 @@
     }
     function modelPick(needDie) {
       const box = el('div');
-      const models = S.models.filter(m => (m.isActive || m.id === v.modelId) && allowed(v.machineId,m.id));
+      const models = S.models.filter(m => (m.isActive || m.id === v.modelId) && (allowed(v.machineId,m.id)||(signal131?.conflict&&signal131.modelId===m.id)));
       if (filtered && !v.machineId) return el('p',{class:'hint',text:'Choose the cell and machine first.'});
       if (!models.length) return el('p', { class: 'note bad', text: 'The model and die list is empty. Ask the administrator to load it.' });
-      const sel = el('select', { name: 'modelId', onchange: e => { v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; drawDie(); } },
+      const sel = el('select', { name: 'modelId', onchange: e => { clearImportedCount(); v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; revision131++; status131=""; drawDie(); paint131(); } },
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
       const dieBox = el('div',{class:'cavityPicker'});
       function drawDie() {
@@ -3871,7 +3986,7 @@
         const unread = hold ? el('p', { class: 'note warn', id: 'cavityHold', text: keptUnreadable && v.cavityUnreadable ? CAVITY_KEPT : CAVITY_HOLD }) : kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
           onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
         dieBox.replaceChildren(v.cavityUnreadable && !hold ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
-          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => (d.isActive || d.id === v.dieId) && allowed(v.machineId,m.id,d.id)).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); v.cavityUnreadable = null; }), unread || '');
+          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => (d.isActive || d.id === v.dieId) && allowed(v.machineId,m.id,d.id)).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { clearImportedCount(); v.dieId = Number(x); v.cavityUnreadable = null; paint131(); }), unread || '');
       }
       drawDie();
       const recentModels=shortcuts('modelId',models,'Recent models');
@@ -4030,6 +4145,7 @@
       }
       if (kind === 'Rejection') fields.append(field('HOLD tag (only after cavity confirmation)',
         el('input',{name:'holdTag',maxLength:80,value:v.holdTag || '',oninput:e=>{v.holdTag=e.target.value;}})));
+      if(assist){fields.prepend(autoBox);paint131();}
       const remarksRequired = currentOption() && currentOption().requiresRemark;
       fields.append(field(remarksRequired ? 'Remarks (required: say what it was)' : 'Remarks (optional)', el('textarea', { name: 'remarks', maxLength: 500, value: v.remarks || '', oninput: e => { v.remarks = e.target.value; } })));
       if (opts.rebook) fields.append(field('Note (optional)', el('textarea', { name: 'note', maxLength: 500, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
@@ -4214,6 +4330,7 @@
       if (busy) return;   // H3: the first Save is still running
       checkSaid = false;
       const who = S.session, seen = S.visit;   // the person and visit this Save was pressed in
+      revision131++;
       const pressedAt = new Date().toISOString();   // Astra R82 (fourteenth review) L1: when Save was pressed, not when it failed
       err.hidden = true;
       // Astra R82 follow-up M1: what is on screen is what is sent. Every control (number, text, date, radio, select, checkbox) is
@@ -4290,7 +4407,36 @@
           return;
         }
       }
+      if(pending131!==null && pending131===revision131){showEntryError('Checking the machine reading. Please wait.');return;}
+      if(signal131?.conflict && !allowed(v.machineId,v.modelId,v.dieId)){
+        showEntryError('This choice needs an updated allocation. Ask the Section Incharge.');return;
+      }
+      if(signal131 && navigator.onLine && !S.offline && (suggested131||kind==='Production')){
+        const prev=signal131, rev=revision131, snapshot=JSON.stringify(v);
+        busy=true; submit.disabled=true;
+        let fresh;
+        try{fresh=(await readSignal(prev.machineId))?.signal;}catch{fresh=null;}
+        finally{busy=false;submit.disabled=false;}
+        if(!live()||who!==S.session||seen!==S.visit)return;
+        if(snapshot!==JSON.stringify(v)||rev!==revision131){showEntryError(FORM_MOVED);return;}
+        if(!fresh || Date.parse(fresh.at)<Date.parse(prev.at) || ['run','day','shift','machineId','modelId','dieId','source','cell'].some(x=>prev[x]!==fresh[x]) ||
+          fresh.actual<prev.actual || (kind==='Production'&&fresh.actual!==prev.actual)){
+          signal131=suggested131=null;status131='Run changed or unavailable. Check the machine and wheel again.';
+          v.modelId=v.dieId=null;if(kind==='Production')v.produced=null;
+          draw();showEntryError(status131);return;
+        }
+      }
       const payload = legacyNote ? {...p0, remarks: (v.remarks || '').trim() || null} : clean(kind, v);
+      if(assist && payload.machineId && (signal131||suggested131||method131==='qr')){
+        const sig=signal131, hint=suggested131||(sig?{modelId:sig.modelId,dieId:sig.dieId}:null);
+        payload.selectionTrace={proof:sig?.proof??null,method:method131,machine:payload.machineId,suggestedModel:hint?.modelId??null,
+          suggestedDie:hint?.dieId??null,source:sig?.source??null,observed:sig?.at??null,counter:sig?.actual??null,
+          usedCount:!!(used131&&sig&&payload.produced===sig.actual),changed:!!(sig?.conflict||(hint&&hint.modelId!==payload.modelId)||
+          (hint?.dieId&&hint.dieId!==payload.dieId)||(used131&&sig&&sig.actual!==payload.produced))};
+      }
+      if(payload.selectionTrace?.changed && !payload.remarks){
+        showEntryError('Explain the changed suggestion in Remarks.');return;
+      }
       if (!isGdc && !legacyNote) delete payload.castingCell;
       if (confirmedRules() && kind==='Production') {
         if (station.stage==='MC' && (!before0 || before0.grossMachining)) payload.grossMachining=true;
@@ -4609,6 +4755,9 @@
     $('app').replaceChildren(bar, form);
     if(canDraft)form.querySelector('h2').after(shiftHealth(k));
     if (op) renderOutboxCount();
+    if(assist && opts.repeated && v.machineId && S.ctx.andonPreview && !S.offline) {
+      select131(v.machineId);method131='repeat';
+    }
     warnRepeat();
     const repeatTimer=setInterval(()=>{if(!live())clearInterval(repeatTimer);else if(!duplicate.hidden)warnRepeat();},10000);
     form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
@@ -5694,6 +5843,45 @@
         el('p', { class: 'muted', text: hod
           ? 'Each row counts bookings. Verified counts every booking the Section Incharge confirmed: Approved and Pending approval are its two parts. Open a row, choose the verified bookings to approve and confirm them together. Only verified bookings can be approved.'
           : 'Each row counts bookings. Open a row, tick the bookings you checked against the wheels and confirm them together. Return a wrong booking on its own with its reason. Leave a booking you could not check unticked: it stays pending.' }));
+      const links131=productionLinks131(q.shopId); if(links131)card.append(links131);
+      if(confirmedRules()&&!hod){
+        const productions=rows.filter(g=>g.kind==='Production');
+        const compare=comparisons131(productions.flatMap(g=>pageOf(g).entries.filter(e=>entryKnown(e,g)).map(e=>({kind:g.kind,p:e.payload,day:g.productionDate,shift:g.shiftCode,status:e.status}))),
+          r.partial||productions.some(g=>pageOf(g).more||pageOf(g).entries.length!==g.total||pageOf(g).entries.some(e=>!entryKnown(e,g))));
+        if(compare)card.append(compare);
+        const groupRows=rows.filter(g=>['Rejection','Rework'].includes(g.kind));
+        const data=groupRows.flatMap(g=>pageOf(g).entries.map(e=>({
+          g,e,id:e.submissionId,kind:g.kind,status:e.status,outcome:e.reworkOutcome,p:e.payload,qty:e.quantity
+        })));
+        const incomplete=r.partial||groupRows.some(g=>pageOf(g).more||pageOf(g).entries.length!==g.total)||
+          data.some(a=>!entryKnown(a.e,a.g)||(a.outcome&&(a.e.outcomeBinding!=='booking'||a.e.outcomeBoundVersion!==a.e.version))||q.rTwice?.[twiceKey(a.g.key)]?.has(a.id.toLowerCase()));
+        card.append(summary131(data,incomplete,true,a=>{
+          q.rOpen=a.g.key; q.rFocus='card-'+a.id;draw();
+          document.getElementById(q.rFocus||'card-'+a.id)?.scrollIntoView({block:'center'});
+        }));
+        if(!r.partial&&[...groupRows,...productions].some(g=>pageOf(g).more)){
+          const load=el('button',{type:'button',class:'btn',text:'Load all for verification',onclick:async()=>{
+            load.disabled=true;
+            try{
+              const pending=new Map();
+              for(const g of [...groupRows,...productions]){
+                let pg=pageOf(g);
+                while(pg.more){
+                  if(!pg.next||!pg.digest||!load.isConnected)throw Error();
+                  const part=await nextPage(g,pg);
+                  if(part.restart||part.entries.length<=pg.entries.length||part.entries.length>g.total)throw Error();
+                  pg=part;
+                }
+                pending.set(g.key,pg);
+              }
+              if(!load.isConnected)return;
+              for(const [key,pg] of pending)loaded.set(key,pg);
+              markTwice([...groupRows,...productions].flatMap(g=>pageOf(g).entries));draw();
+            }catch{if(load.isConnected){load.disabled=false;toast('List changed or unavailable. Refresh before deciding.');}}
+          }});
+          card.append(load);
+        }
+      }
       card.append(groupPendingNote());
       // R74: read the rows again; the open row and every selection stay as they are (nothing is added or moved to a newer version)
       card.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', id: 'rowsRefresh', text: 'Refresh', onclick: () => { q.rFocus = 'rowsRefresh'; go('review'); } }),
@@ -6807,19 +6995,20 @@
     // whole row on the row's own button): the quantity and the list are the sum and the list of ALL of them, never of the cards on
     // screen. A member without its entry is not confirmed: nothing is reserved or sent
     const byId = members instanceof Map ? members : new Map(g.entries.map(e => [e.submissionId, e]));
-    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e, i, g) ? e : null; });
+    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e, i, g.combined ? g.origins.get(e.submissionId) : g) ? e : null; });
     if (ents.some(e => !e)) { const said = tr('A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.'); toast(said); return { state: 'notSent', text: said }; }
     const qty = ents.reduce((a, e) => a + e.quantity, 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
     const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
-      body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, defectLabel(g)) }),
+      body: [el('p', { class: 'meta', text: g.combined ? 'Forward for approval' : T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, defectLabel(g)) }),
         el('p', { class: 'meta', text: items.length === 1 ? T('1 booking, {0}, at the version shown.', what) : T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' }),
         // R74: the frozen members, each by its booking and the version that will be signed; nothing that arrives later is added
         el('p', { class: 'meta', text: items.length === 1 ? tr('Exactly this 1 booking is decided; a booking that arrives after this is not included:') : T('Exactly these {0} bookings are decided; a booking that arrives after this is not included:', fmtN(items.length)) }),
         el('ol', { class: 'members', tabIndex: 0, 'aria-label': T('The {0} bookings to decide', fmtN(items.length)) }, items.map((i, n) => {
           const e = ents[n];
-          return el('li', { text: T('Entry {0} · version {1} · {2} · booked by {3} at {4}', entryNo(e), i.version, describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt)) });
+          const context=g.combined?g.origins.get(e.submissionId):null;
+          return el('li', { text: (context?[context.productionDate,context.shiftCode,context.stationCode].join(' · ')+' · ':'')+T('Entry {0} · version {1} · {2} · booked by {3} at {4}', entryNo(e), i.version, describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt)) });
         }))] });
     if (!ok || S.session !== sess) return { state: 'cancelled' };
     // R61 (Astra R60 H2): the slot is reserved after the confirmation and BEFORE the send, in one locked step; a group that another tab
@@ -8247,6 +8436,161 @@
   }
 
   /** R55: the maker's own shift in one table: Date | Model | Qty, by state (the plant asked for this summary on the maker screen). */
+  // R131. Bookings, rework operations and unresolved physical tags have different units.
+  // Display operational totals separately from posted management figures.
+  function productionLinks131(shop){
+    if(S.offline)return null;
+    const links=(S.ctx.productionLinks||[]).filter(l=>!shop||l.shop===Number(shop));
+    if(!links.length)return null;
+    return el('div',{class:'row'},links.map(l=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',class:'btn'},raw(tr('Production dashboard')+' · '+l.source))));
+  }
+  // Use the snapshot attached to each count. Never combine a moving live counter with a signed figure.
+  function comparisons131(items,incomplete){
+    const counts=items.filter(i=>i.kind==='Production'&&!['Voided','Returned','Local'].includes(i.status));
+    if(!counts.length)return null;
+    const section=el('details',{class:'card'},el('summary',{text:'Production comparison'}));
+    if(incomplete){section.append(el('p',{class:'note warn',text:'Incomplete list. Totals and bulk actions are unavailable.'}));return section;}
+    section.append(el('p',{class:'hint',text:'Snapshot at entry. These are individual counts, not posted totals.'}));
+    const keys=new Map();
+    for(const a of counts){
+      const p=a.p,key=JSON.stringify([a.day,a.shift,p.machineId,p.modelId,p.dieId,p.castingCell]);
+      keys.set(key,(keys.get(key)||0)+1);
+    }
+    for(const a of counts){
+      const p=a.p,t=p.selectionTrace, key=JSON.stringify([a.day,a.shift,p.machineId,p.modelId,p.dieId,p.castingCell]);
+      const same=t&&t.machine===p.machineId&&t.suggestedModel===p.modelId&&(!t.suggestedDie||t.suggestedDie===p.dieId);
+      const reliable=same&&Number.isInteger(t.counter)&&Number.isInteger(p.produced)&&keys.get(key)===1;
+      const difference=reliable?p.produced-t.counter:null;
+      section.append(el('article',{class:reliable&&difference===0?'note':'note warn'},
+        el('strong',{},raw([a.day,a.shift,machineName(p.machineId),modelLabel(p.modelId),dieCavity(p.modelId,p.dieId),tr(a.status)].filter(Boolean).join(' · '))),
+        el('p',{},raw([tr('Count'),p.produced??'—',t?.source||'—',t?.counter??'—',t?.observed&&fmtTime(t.observed),
+          keys.get(key)>1?tr('Conflicting counts'):tr('Difference'),difference??'—'].filter(x=>x!=null).join(' · ')))));
+    }
+    return section;
+  }
+  function summary131(records, partial, verifier, onOpen) {
+    const box = el('section',{class:'card', id:verifier?'verification131':'maker131'});
+    const line = (...children)=>el('div',{class:'row'},...children);
+    const button = (text,onclick)=>el('button',{type:'button',class:'btn',text,onclick});
+    const title=verifier?'Verification summary':'Booking overview';
+    box.append(el('h3',{text:title}));
+    const seen=new Set(), valid=[];
+    for(const a of records){
+      if(!['Rework','Rejection'].includes(a.kind)||a.status==='Voided')continue;
+      const id=String(a.id||'').toLowerCase();
+      if(!id||seen.has(id)||!posQty(a.qty)){partial=true;continue;}
+      seen.add(id);valid.push(a);
+    }
+    if(partial){
+      box.append(el('p',{class:'note warn',text:'Incomplete list. Totals and bulk actions are unavailable.'}));
+      return box;
+    }
+    const rejection=a=>a.kind==='Rejection' && a.p.category!=='Setting';
+    const rework=a=>a.kind==='Rework';
+    const sum=arr=>arr.reduce((n,a)=>n+a.qty,0);
+    const active=valid.filter(a=>!['Returned','Local'].includes(a.status));
+    const work=active.filter(rework), rejects=active.filter(rejection);
+    const wait=a=>rework(a)?!a.outcome:a.status==='Submitted';
+    const cards=line();
+    const tile=(name,n)=>cards.append(el('div',{class:'card',style:'flex:1 1 8rem;min-width:0;overflow-wrap:anywhere'},
+      el('div',{class:'muted',text:name}),el('strong',{style:'font-size:1.6rem'},raw(fmtN(n)))));
+    tile('Rejected wheels',sum(rejects));
+    tile('Setting',sum(active.filter(a=>a.p.category==='Setting')));
+    tile('Rework operations',sum(work));
+    tile('Pending rejection checks',sum(rejects.filter(wait)));
+    if(verifier){
+      tile('OK · PASS',sum(work.filter(a=>a.outcome==='ReworkPass')));
+      tile('NG · FAIL',sum(work.filter(a=>a.outcome==='ReworkFail')));
+      tile('Pending disposition',sum(work.filter(wait)));
+    }else tile('Local bookings',valid.filter(a=>a.status==='Local').length);
+    box.append(cards,el('p',{class:'hint',text:'Operational totals only. Pending is a subset. Physical HOLD tags are tracked separately.'}));
+    const totals=[];
+    for(const [label,key] of [['By model',a=>modelLabel(a.p.modelId)],['By defect',a=>a.p.defect||catLabel(a.p.category)]]){
+      const map=new Map();
+      for(const a of rejects)map.set(key(a),(map.get(key(a))||0)+a.qty);
+      const list=el('details',{},el('summary',{text:label}));
+      for(const [name,n] of map){
+        list.append(line(raw(name),el('strong',{},raw(fmtN(n)))));
+        totals.push([tr(label),name,n]);
+      }
+      box.append(list);
+    }
+    const controls=line(button('Print',()=>window.print()),button('Export summary CSV',()=>{
+      const rows=[[tr(title),tr('Model'),tr('Quantity')],...totals];
+      const csv=rows.map(row=>row.map(x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n');
+      const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+      el('a',{href:url,download:'rejection-summary.csv'}).click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+    }));
+    const holdCount=el('span',{'aria-live':'polite'});
+    controls.append(button('Open HOLD tags',async()=>{
+      const session=S.session,visit=S.visit;
+      try{
+        const all=await call(deskPath,{session});
+        if(!box.isConnected||session!==S.session||visit!==S.visit)return;
+        if(!Array.isArray(all))throw Error();
+        holdCount.textContent=tr('All accessible open tags')+' · '+all.filter(r=>r.issue===8&&!r.finishedAt).length;
+      }catch{holdCount.textContent=tr('Unavailable');}
+    }),holdCount);
+    box.append(controls);
+    if(!verifier)return box;
+    const panel=el('details',{},el('summary',{text:'Verification queue'}));
+    const options=el('select',{'aria-label':'Status',onchange:show},
+      ['All','Pending','Rework','Returned','Verified'].map((s,i)=>el('option',{value:String(i),text:s})));
+    const search=el('input',{type:'search',placeholder:'Machine, maker, model or defect','aria-label':'Machine, maker, model or defect',oninput:show});
+    const deferred=new Set();
+    const area=el('div'), pick=line(), tally=el('p',{'aria-live':'polite'});
+    panel.append(line(options,search),pick,tally,area);box.append(panel);
+    function show(){
+      const chosen=new Set(), rows=[];
+      area.replaceChildren();pick.replaceChildren();
+      const query=search.value.toLocaleLowerCase().trim();
+      for(const a of valid){
+        if(![true,wait(a)&&a.status!=='Returned',rework(a),a.status==='Returned',a.status==='Verified'][Number(options.value)])continue;
+        const p=a.p, m=modelOf(p.modelId), e=a.e;
+        const text=[a.g.productionDate,a.g.shiftCode,a.g.stationCode,e.makerName,p.machineId?machineName(p.machineId):'—',modelLabel(p.modelId),
+          m?.dies?.find(d=>d.id===p.dieId)?.cavityNo,p.defect||p.reworkOperation||catLabel(p.category),entryNo(e)].filter(Boolean).join(' · ');
+        if(!text.toLocaleLowerCase().includes(query))continue;
+        const info=el('article',{class:'card',style:'overflow-wrap:anywhere'},line(el('strong',{},raw(text)),raw('× '+a.qty)),
+          el('p',{class:'meta'},raw(fmtTime(e.createdAt)),raw(' · '),raw(rework(a)?tr(a.outcome==='ReworkPass'?'OK · PASS':a.outcome==='ReworkFail'?'NG · FAIL':a.status==='Returned'?'Returned':'Pending disposition'):tr(e.statusText||e.status))));
+        if(a.kind==='Rejection' && twoLevel() && !isPlantQm() && selEligible(e) && entryKnown(e,a.g)){
+          const check=el('input',{type:'checkbox',onchange:()=>{if(check.checked)chosen.add(a);else chosen.delete(a);update();}});
+          check.disabled=deferred.has(a.id);
+          const defer=button(check.disabled?'Resume review':'Hold for review',()=>{
+            if(check.disabled)deferred.delete(a.id);
+            else {deferred.add(a.id);chosen.delete(a);check.checked=false;}
+            check.disabled=deferred.has(a.id);
+            defer.textContent=tr(check.disabled?'Resume review':'Hold for review');
+            note.hidden=!check.disabled;update();
+          });
+          const note=el('p',{class:'note warn',text:'Paused in this list until refresh. No physical HOLD or server decision.'});
+          note.hidden=!check.disabled;
+          info.append(defer,note,button('Send back',oneTap(()=>reviewDecide(e,'Return',a.g))));
+          rows.push({a,check});info.prepend(el('label',{class:'choice'},check,el('span',{text:'Forward for approval'})));
+        }
+        info.append(button('Review booking',()=>onOpen(a)));
+        area.append(info);
+      }
+      const forward=button('Forward for approval',async()=>{
+        const selected=[...chosen];if(!selected.length||selected.length>GROUP_MAX)return;
+        const entries=selected.map(a=>a.e), members=entries.map(e=>({submissionId:e.submissionId,version:e.version}));
+        forward.disabled=true;
+        const result=await groupDecide({...selected[0].g,entries,combined:true,origins:new Map(selected.map(a=>[a.id,a.g]))},'Verify',members);
+        if(!panel.isConnected)return;
+        if(result?.state==='cancelled'||result?.state==='notSent')update();
+        else go('review');
+      });
+      function update(){
+        tally.textContent=tr('Selected wheels')+' · '+sum([...chosen])+' ('+chosen.size+'/'+GROUP_MAX+')';
+        forward.disabled=!chosen.size||chosen.size>GROUP_MAX;
+      }
+      if(rows.length)pick.append(button('Select eligible rejections',()=>{
+        for(const {a,check} of rows){if(check.disabled)continue;check.checked=true;chosen.add(a);}update();
+      }),button('Clear selection',()=>{for(const {check} of rows)check.checked=false;chosen.clear();update();}),forward);
+      update();
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open&&!area.childElementCount)show();});
+    return box;
+  }
   function makerSummary(items, unread = 0, waiting = 0) {
     const by = new Map();
     for (const i of items) {
@@ -8936,6 +9280,8 @@
     panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Rejection management report' }),
       el('p', { class: 'mgMeta' }, raw([report.day || report.month, report.shift, ist(report.generatedUtc)].join(' · '))), say));
     const total = report.tables[0].rows[0];
+    const scoped131=S.ctx?.registerRole==='QualityManager' && S.ctx.shopManagementReport===true;
+    if(scoped131)panel.append(el('p',{class:'note warn',text:'Assigned shops only. This is not the consolidated plant report.'}));
     const formatted = (c, v) => v == null ? '—' : c.endsWith('%') && Number.isFinite(v) ? v.toFixed(2) + '%' : String(v);
     // R127: the official plant figures first, each from its own row of the stage-wise calculation
     const stageWise = report.tables.find(t => t.name === 'Stage-wise calculation');
@@ -8943,7 +9289,7 @@
       const at = name => stageWise.rows.find(r => r[1] === name) || [];
       const tiles = [['Casting production', at('Casting production')[2], at('Casting production')[6]],
         ...['Consolidated CR', 'Actual MR', 'Overall CRAM', 'Plant rejection'].map(n => [n + ' %', at(n)[4], at(n)[6]])];
-      panel.append(el('div', { class: 'mgStats mgPlant', role: 'group', 'aria-label': tr('Official plant figures') }, tiles.map(([name, value, state]) =>
+      panel.append(el('div', { class: 'mgStats mgPlant', role: 'group', 'aria-label': scoped131?tr('Assigned shops'):tr('Official plant figures') }, tiles.map(([name, value, state]) =>
         el('div', {}, el('span', { text: name }), el('strong', {}, raw(formatted(name, value))), state && state !== 'Recorded' ? el('small', { class: 'mgWarning', text: state }) : null))));
       panel.append(el('h3', { text: 'Machine Shop' }));
     }
@@ -9140,6 +9486,7 @@
     const q = S.q; q.sheetMonth = q.sheetMonth || q.morning.slice(0, 7);
     // B4 (Astra H5): the plant's sheets cover every shop: the plant QM reconciles; Management downloads and reads the runs
     const role = S.ctx.registerRole, canExport = role === 'PlantQualityManager' || role === 'Management' || (managementOnly && S.ctx.shopManagementReport === true && role === 'QualityManager'), canReconcile = isPlantQm();
+    const dashboardLinks=productionLinks131(null);if(dashboardLinks)body.append(dashboardLinks);
     const mid = nid('sm');
     body.append(el('section', { class: 'card' }, el('h2', { text: managementOnly ? 'Management report' : "The plant's DPR sheets" }),
       el('p', { class: 'muted', text: managementOnly ? 'Select a month and shifts to review approved figures and open exceptions.' : "The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept." }),

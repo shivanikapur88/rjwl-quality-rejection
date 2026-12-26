@@ -4,6 +4,9 @@
 // PRACTICE_MODEL and PRACTICE_CAVITY name another model of the page (its first cavity).
 // node r128-practice.cjs KIT-FOLDER [FOLDER FOR SCREENSHOTS] [all]      all: both languages at 390, 800 and 1280 px
 const { chromium } = require('playwright'), assert = require('node:assert/strict'), path = require('node:path'), fs = require('node:fs');
+// Explicit test transport for hosts that prohibit file navigation. Never claim file-mode coverage here.
+const loop = process.env.R131_TEST_TRANSPORT==='fixture' ? 'http://127.0.0.1:51787/' : null;
+console.log(loop?'IN-MEMORY synthetic page, no file navigation':'DIRECT file navigation');
 const kit = path.resolve(process.argv[2]), shots = process.argv[3]; if (shots) fs.mkdirSync(shots, { recursive: true });
 const model0 = process.env.PRACTICE_MODEL || 'SYN-MODEL-P83', cavity0 = process.env.PRACTICE_CAVITY || '1';
 const T = {
@@ -18,10 +21,11 @@ const T = {
       const context = await browser.newContext({ viewport: { width, height: 1100 }, timezoneId: 'Asia/Kolkata' }), outside = [], errors = [];
       await context.addInitScript(l => ['s87', 'private104'].forEach(k => localStorage.setItem(k + '.qr.register.lang', l)), lang);
       if (process.env.PRACTICE_AXE) await context.addInitScript({ path: process.env.PRACTICE_AXE });
-      const page = await context.newPage(); page.setDefaultTimeout(9000);
-      page.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) outside.push(r.url()); }); page.on('pageerror', e => errors.push(e.message));
+      const page = await context.newPage(); page.setDefaultTimeout(loop?30000:9000);
+      page.on('request', r => { if (r.url()!==loop && !/^(file|data|blob):/.test(r.url())) outside.push(r.url()); }); page.on('pageerror', e => errors.push(e.message));
       page.on('dialog', d => d.accept());
-      await page.goto('file://' + kit + '/01-TRY-IN-BROWSER.html');
+      if(loop)await page.route('**/*',r=>r.request().url()===loop?r.fulfill({path:kit+'/01-TRY-IN-BROWSER.html',contentType:'text/html'}):r.abort());
+      await page.goto(loop || 'file://' + kit + '/01-TRY-IN-BROWSER.html');
       const tr = s => page.evaluate(x => I18N.tr(x), s), named = async s => new RegExp('^' + (await tr(s)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'), app = page.locator('#app'), t = T[lang];
       const button = async (name, at = app) => { await at.getByRole('button', { name: await named(name) }).first().click(); await page.waitForTimeout(250); };
       const answer = async () => { await page.click('#dlgOk'); await page.waitForTimeout(400); };
@@ -127,7 +131,7 @@ const T = {
       await button('Handover & close'); await page.waitForTimeout(400); await shot('handover');
       assert.equal(await app.locator('nav.tabs button').count(), 6, 'a tab without a practice answer is offered');
       if (process.env.PRACTICE_AXE) for (const id of [9, 8, 7]) { if (id !== 9) await as(id); const found = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map(v => v.id + ' ' + v.nodes[0].target)); assert.deepEqual(found, []); }
-      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R130/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
+      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R131/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
 
       // Reset, and a plain reload, start again as the maker with nothing kept
       await page.click('#restartDemo'); await page.waitForFunction(() => document.querySelector('#roles [data-role="7"]')?.getAttribute('aria-pressed') === 'true'); await page.waitForTimeout(500);
@@ -136,6 +140,6 @@ const T = {
       console.log(`PASS ${lang} ${width}: book, verify, return, correct, approve, amend, reverse; reports only after approval; HOLD closed by approval; 0 outside requests`);
     };
     const runs = process.argv[4] === 'all' ? [['en', 800], ['hi', 390], ['en', 390], ['hi', 800], ['en', 1280], ['hi', 1280]] : [['en', 800], ['hi', 390], ['en', 1280], ['hi', 800]];
-    while (runs.length) await Promise.all(runs.splice(0, 2).map(([l, w]) => pass(l, w)));
+    while (runs.length) await Promise.all(runs.splice(0, loop?1:2).map(([l, w]) => pass(l, w)));
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -1,6 +1,10 @@
-# R130 engineering candidate | Isolated verification only
+# R131 engineering candidate | Isolated verification only
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
+
+## R131 boundary
+
+Read docs/register/R131_REVIEW.md first. Use synthetic databases only. Keep the register disabled and both approval levels configured in the release. Leave dashboard links and AndonSnapshot unset. A test upgrade from R130 has no new schema step. Back up all three disposable databases and Data Protection keys together before any rehearsal. Preserve the prior binaries and configuration. Stop writers, drain the test outbox and verify readiness and the new bundle after restart. Avoid mixed writers. Selection history is optional JSON. Older readers may discard it on edits. Validate rollback on a copy before resuming a test. The procedures below document earlier upgrade paths and grant no plant permission.
 
 ## R130 boundary
 
@@ -16,7 +20,7 @@ Use only on disposable test infrastructure. Read R130_REVIEW.md before using the
 
 Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. The package holds only the scripts meant for a plant database. The runbook also names a development-only script for placeholder machines, which is never run at the plant and is not supplied.
 
-R125 to R130 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
+R125 to R131 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–29 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 29 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.

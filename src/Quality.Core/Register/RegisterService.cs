@@ -201,7 +201,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false, bool SupervisedTrial = false, Func<int,string?>? TrialCustomer = null,
     TimeOnly? DailyAssignmentBy = null, bool AllowPreviousAllocation = false, bool CarryMissingCells = false,
     DateOnly[]? AllocationHolidays = null, AllocationJournal? Allocations = null, TimeOnly? AllocationStart = null,
-    int[]? AllocationPublishers = null, int? AllocationShopId = null, bool EnableAllocationPublishing = false, int[]? ShopReportManagers = null)
+    int[]? AllocationPublishers = null, int? AllocationShopId = null, bool EnableAllocationPublishing = false, int[]? ShopReportManagers = null, Func<int,SubmitRequest,DateTime,bool>? CheckSignal = null)
 {
     /// <summary>R112 (plant reply A3): the Section Incharge updates the day's cell, machine, model and cavity allocation between
     /// 09:00 and 10:00. Until this plant time on a production day, the previous day's allocation is accepted as well.</summary>
@@ -1460,6 +1460,9 @@ public sealed class RegisterService
             if (!r.IsReversal && (_options.AllowPreviousAllocation || _options.Allocations != null) && _options.Maker?.Check(_options, station.Stage, r.Kind,
                 r.Payload, r.ProductionDate, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, heldAt ?? now) is string issue)
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "maker_workflow", issue));
+            if (!amendment && r.Payload.SelectionTrace is {Source:not null} &&
+                (!_options.Synthetic || _options.CheckSignal?.Invoke(u.Id,r,now)!=true))
+                throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
             var s = new Submission
             {
                 SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
