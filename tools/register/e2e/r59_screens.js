@@ -271,6 +271,7 @@ async function axeAt(page, name, view) {
     await axe(vp, 'verifier summary by review group');
     await vp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(vp);
     await vp.getByLabel('Review group').selectOption('GDC+PO'); await settle(vp);
+    await vp.getByText(/Post-op fault 1/).first().waitFor({state:'visible',timeout:15000}).catch(()=>{});
     t = await appText(vp);
     check('verifier: GDC+PO shows the GDC and Post Operations bookings, including the unreadable cavity', /Rim Non Filling/.test(t) && /Post-op fault 1/.test(t) && /WARM|Warm/i.test(t));
     await shot(vp, 'r59_verifier_gdc_po_group', 'desktop', 'Verifier, review group GDC+PO: GDC (Warm-Up apart) and Post Operations bookings');
@@ -312,6 +313,7 @@ async function axeAt(page, name, view) {
     await checkBtn.waitFor({ state: 'visible', timeout: 15000 });
     check('verifier (browser): after a reload the pending group is still offered for checking', (await checkBtn.count()) === 1);
     await checkBtn.click(); await settle(vp);
+    await vp.getByText('Confirmed: this group of 2 bookings had been recorded.').first().waitFor({state:'visible',timeout:15000}).catch(()=>{});
     check('verifier (browser): the same group sent again is confirmed from the record (recorded once)', (await vp.getByText('Confirmed: this group of 2 bookings had been recorded.').count()) === 1 && (await checkBtn.count()) === 0);
     await vp.unroute('**/api/register/decisions/group');
     const gVerified = grouped(await listOf('qm.a', 'GDC', 'Verified'), 'Verify');

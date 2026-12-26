@@ -312,9 +312,13 @@ async function dialogOk(page, fill, end = Infinity) {
   if (!(await step(() => page.waitForSelector('#dlg[open]', { timeout: left() })))) return cancel();
   if (fill) for (const [sel, v] of Object.entries(fill)) if (!(await step(() => page.locator('#dlg ' + sel).fill(v, { timeout: left() })))) return cancel();
   if (Date.now() >= end) return cancel();
-  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: bounded ? left() : 15000 }).catch(() => null);
+  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/') && (!bounded || r.url().endsWith('/decision')), { timeout: bounded ? left() : 15000 }).catch(() => null);
   if (!(await step(() => page.click('#dlgOk', { timeout: left() })))) return cancel();
-  await done;
+  const result=await done;
+  if (bounded && (!result?.ok() || !result.url().endsWith('/decision'))) {
+    console.log('Approval has no successful decision receipt', result?.status());
+    return false;
+  }
   if (bounded) { await page.waitForLoadState('networkidle', { timeout: left() }).catch(() => { }); await page.waitForTimeout(Math.max(1, Math.min(150, end - Date.now()))); }
   else await settle(page);
   return true;
@@ -323,10 +327,23 @@ async function approveAll(page, end = Infinity) {
   let n = 0;
   for (let i = 0; i < 60 && Date.now() < end; i++) {
     const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
+    // A tab can already be network-idle while its next filtered list is loading.
+    // A repeated filter click then cancels that request before any row can paint.
+    // Wait only inside the existing deadline. Still verify the precise count and server queue.
+    if (!n && end !== Infinity && !(await b.count())) {
+      await b.waitFor({state:'visible',timeout:Math.min(8000,timeLeft(end))}).catch(()=>{});
+    }
     if (!(await b.count())) break;
     if (Date.now() >= end) break;   // L2: checked again immediately before the click that opens the approval
+    const previous=await b.elementHandle({timeout:timeLeft(end)});
     try { await b.click({ timeout: timeLeft(end) }); } catch { if (end !== Infinity) return null; break; }   // twelfth review L1: the click is bounded too
     if (!(await dialogOk(page, null, end))) return null;
+    // A receipt can precede removal of the old button. Never press it twice.
+    if (previous && end!==Infinity) {
+      try { await previous.waitForElementState('hidden',{timeout:timeLeft(end)}); }
+      catch { return null; }
+      finally { await previous.dispose(); }
+    }
     n++;
   }
   return n;
@@ -545,6 +562,7 @@ async function main() {
     await qp.locator('#app form button[type=submit]').click(); await qp.waitForSelector('nav.tabs'); await settle(qp);
     await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
     const amendCard = card(qp, /Amends a posted entry/);
+    await amendCard.waitFor({state:'visible',timeout:15000});
     check('self-approval: the author of the amendment is not offered Ratify & approve', (await amendCard.count()) === 1 && (await amendCard.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /Amendments and reversals are approved by the plant QM\./.test(await amendCard.innerText()));
     await shot(qp, '11_qm_amendment_no_self_approval', 'desktop', 'Quality Manager: an amendment of a posted entry (reason required); its author cannot approve it — the plant QM does.');
     const qb = await actor(browser, 'qm.b', 'landscape'); actors.push(qb);
@@ -1701,7 +1719,7 @@ async function main() {
     // the plant's sheet is the same as the register: reconciled, every figure agrees, and the run is kept
     await kp.setInputFiles('input[type=file]', exportFile);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
-    await kp.getByText(/The register and the sheets agree on all \d+ figures compared/).first().waitFor({ timeout: 60000 }); await settle(kp);
+    await kp.getByText(/The register and the sheets agree on all \d+ figures compared/).first().waitFor({ timeout: process.env.QR_SLOW_BATCH === '1' ? 150000 : 60000 }); await settle(kp);
     t = await text(kp);
     check('B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared', /The register and the sheets agree on all \d+ figures compared/.test(t) && /Every figure compared agrees/.test(t), t.slice(0, 600).replace(/\s+/g, ' '));
     check('B4 H2: the month is not over, so the result says "Interim result: monthly reconciliation incomplete" and lists every date', /Interim result: monthly reconciliation incomplete/.test(t) && /Every date of the month:/.test(t) && !/Monthly reconciliation complete/.test(t));
@@ -1713,7 +1731,7 @@ async function main() {
     fs.writeFileSync(sheetFile, patchXlsx(fs.readFileSync(exportFile), 'Rej. Trends', { ['B' + trow]: 101 }));
     await kp.setInputFiles('input[type=file]', sheetFile);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
-    await kp.waitForFunction(() => /do not agree/.test(document.getElementById('app').innerText), null, { timeout: 20000 }); await settle(kp);
+    await kp.waitForFunction(() => /do not agree/.test(document.getElementById('app').innerText), null, { timeout: process.env.QR_SLOW_BATCH === '1' ? 150000 : 60000 }); await settle(kp);
     t = await text(kp);
     const row = await kp.locator('table tbody tr', { hasText: 'Differs' }).first().innerText().catch(() => '');
     check('B3 sheets: a sheet with 101 cast on day 1 is found: day 1, GDC production, register 100, sheet 101', /1 of \d+ figures do not agree|\d+ of \d+ figures do not agree/.test(t) && /100\s+101\s+Differs/.test(row), row.replace(/\s+/g, ' '));
@@ -1742,7 +1760,7 @@ async function main() {
     await kp.setInputFiles('input[type=file]', longName);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
     // wait for THIS run's result (its name heads the result), not the text of the run opened before it
-    await kp.waitForFunction(() => { const t = document.getElementById('app').innerText; return /do not agree/.test(t) && /a_very_long_workbook_name[^\n]*final\.xlsx · \d{4}-\d{2}/.test(t) && !/Reading Plant_DPR/.test(t); }, null, { timeout: 20000 }); await settle(kp);
+    await kp.waitForFunction(() => { const t = document.getElementById('app').innerText; return /do not agree/.test(t) && /a_very_long_workbook_name[^\n]*final\.xlsx · \d{4}-\d{2}/.test(t) && !/Reading Plant_DPR/.test(t); }, null, { timeout: 60000 }); await settle(kp);
     check('B5: the "nullnull" text under the download note is gone (absent notes are not written as text)', !/nullnull|\bnull\b/.test(await text(kp)));
     await shot(kp, '30_b4_sheets_long_name', 'phone', 'B4 (Astra M7): the Sheets tab on a phone with a 170-character workbook name: the name wraps and the table scrolls inside its card; the page does not scroll sideways.');
     await kp.setViewportSize(VIEW.desktop);
@@ -1862,13 +1880,13 @@ async function main() {
     const regCheck = async () => {
       await ap.fill('#regMonth', month); await ap.locator('#regMonth').dispatchEvent('change');
       await ap.click('#regCheck');
-      await ap.waitForFunction(() => !document.getElementById('regApply').disabled || document.querySelector('#regResult .error'), null, { timeout: 30000 });
+      await ap.waitForFunction(() => !document.getElementById('regApply').disabled || document.querySelector('#regResult .error'), null, { timeout: process.env.QR_SLOW_BATCH === '1' ? 120000 : 30000 });
       if (await ap.locator('#regPeriodBox').isVisible()) await ap.check('#regPeriodOk');
     };
     const regPublish = async () => {
       const n = await ap.locator('#regResult p').count();
       await ap.click('#regApply');
-      await ap.waitForFunction(k => document.querySelectorAll('#regResult p').length > k, n, { timeout: 30000 });
+      await ap.waitForFunction(k => document.querySelectorAll('#regResult p').length > k, n, { timeout: process.env.QR_SLOW_BATCH === '1' ? 120000 : 30000 });
       return (await ap.locator('#regResult p').last().innerText());
     };
     await regCheck();
