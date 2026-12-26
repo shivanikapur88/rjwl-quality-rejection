@@ -18,7 +18,7 @@ for n in names:
 if wrong: sys.exit(f'{wrong} saved results were still there before the calculation. Nothing was compared.')
 book = openpyxl.load_workbook(src / 'empty-first-day_stage-wise-1.xlsx'); s = book['Rej. Trends']; s['I48'] = '=IF(N(B48)>0,K48/B48,"")'; s['H48'] = 4; s['I46'] = '=0.5'; book.save(stale / 'altered.xlsx')
 subprocess.run([os.environ.get('SOFFICE', 'soffice'), '--headless', '--norestore', f'-env:UserInstallation={(out / "profile").as_uri()}', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(out),
-                *[str(stale / n) for n in [*names, 'altered.xlsx']]], check=True, capture_output=True, timeout=170)
+                *[str(stale / n) for n in [*names, 'altered.xlsx']]], check=True, capture_output=True, timeout=int(os.environ.get('QR_OFFICE_SECONDS','170')))
 shutil.rmtree(out / 'profile', ignore_errors=True); shutil.rmtree(stale)
 
 def plain(v): return None if v in (None, '') else v
@@ -41,7 +41,10 @@ for n in names:
                 if x is None and y is None and f is None and g is None: continue
                 mine += 1; formulas += f is not None
                 if not same(x, y): bad.append(f'{at}: written {x!r}, calculated {y!r}')
-                if f != g: bad.append(f'{at}: formula written {f}, saved {g}')
+                def equivalent_sum(text):
+                    if not isinstance(text, str): return text
+                    return re.sub(r'(?i)\bSUM\((\$?[A-Z]+\$?[0-9]+):\1\)', r'SUM(\1)', text)
+                if equivalent_sum(f) != equivalent_sum(g): bad.append(f'{at}: formula written {f}, saved {g}')
                 if f and '%' in fa.cell(r, c).number_format and '%' not in fb.cell(r, c).number_format: bad.append(f'{at}: the percent format is gone')
     print(f'  {n}: {mine} filled cells'); cells += mine
     # the month with two working days has the fewest; every other one has nine or more

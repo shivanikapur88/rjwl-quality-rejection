@@ -806,7 +806,7 @@
   const confirmedRules = () => S.ctx?.confirmedRules === true;
   const autoDetect = () => S.ctx?.automaticDetection ?? traceRequired();
   const traceRequired = () => S.ctx?.stageTraceability === true;
-  const noMachineStage = s => !traceRequired() && ['PO','PT','FI'].includes(s);
+  const noMachineStage = s => ['PO','PT','FI'].includes(s);
   /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
   const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
   // Astra R82 (thirteenth review) L1: an operation the catalogue no longer lists is shown by its code, an identifier kept as stored
@@ -1203,6 +1203,14 @@
         const it = c.item, priorUnknown = c.priorUnknown; tok = c.token;
         changed = true; if (mine()) renderOutboxCount();
         let r;
+        // An uncertain receipt still needs server reconciliation. Never re-time or drop a known bad capture.
+        if (!priorUnknown && !it.everUncertain && it.clockAtSave < -CLOCK_BEHIND && it.payload?.detectionSource === 'tablet') {
+          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false,
+            clock: { ahead: it.clockAtSave }, code: 'detection_capture', refusedApp: APP_N,
+            lastError: 'Check the tablet clock and start the current shift before saving.' }));
+          if (mine()) toast('An entry was not accepted. Open it to correct it.');
+          continue;
+        }
         try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, savedAtUtc: it.savedAt || null, queued: !!it.offlineAtSave || it.attempts > 1 || Date.now()-Date.parse(it.savedAt)>60000,
           kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload, replacesSubmissionId: it.replaces || null, replacesAttemptId: it.attempt || null, attendanceId: it.visit || null, app: APP_N } }, SEND_TIMEOUT_MS); }
         catch {
@@ -1957,8 +1965,11 @@
       }
       if (held && !r.finishedAt && confirmedRules() && (reviewAge(r) || !navigator.onLine))
         box.append(el('p',{class:'note warn',text:'Review time is provisional. If overdue or delayed offline, ask Quality to check the tag and receipt. Do not release or book twice.'}));
-      if (held && reviewAge(r))
-        box.append(el('p',{class:'note bad',text:'Open over 24 hours. Check the booking and approval before escalation. Do not book twice.'}));
+      if (held && reviewAge(r)) {
+        const at = utcMs(r.holdCheckedAtUtc), due = utcMs(r.holdReviewAtUtc);
+        const next = Number.isFinite(at) && Number.isFinite(due) && plantMinute(new Date(at)).slice(0,10) > plantMinute(new Date(due)).slice(0,10);
+        box.append(el('p',{class:'note bad',text:next ? 'Escalate to the Plant Head for follow-up within two days. Do not book twice.' : 'Escalate to the HOD for clearance today. Do not book twice.'}));
+      }
       if (held && r.finishedAt) box.append(el('p',{class:'meta'},T('Closed at {0}',fmtShortAt(r.finishedAt)+' · '+fmtTime(r.finishedAt))));
       if (r.closurePending) box.append(el('p',{class:'note bad',text:'Approved booking found. Check the booking and close this HOLD. Do not book it again.'}));
       if(r.requiresReconciliation) box.append(el('p',{class:'note warn',text:'Booking changed after closure. Ask Quality to reconcile this HOLD.'}));
@@ -2594,7 +2605,7 @@
       // the SERVER takes the station's machines in service for the chosen day AND shift; the tablet sends none (its list is the
       // day's, which can hold a machine retired between shifts) and shows the set the server recorded (the open shift's machines)
       const machines = machinesAtStart() ? fd.getAll('machine').map(Number) : [];
-      const needs = machinesAtStart() && (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
+      const needs = machinesAtStart() && !noMachineStage(station.stage) && (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
       if (needs && !machines.length) { err.textContent = tr('Choose at least one machine you run this shift.'); err.hidden = false; return; }
       const v0 = S.visit, sess0 = S.session, same = () => S.visit === v0 && S.session === sess0;
       startBtn.disabled = true;
@@ -2906,7 +2917,7 @@
     // R54 (Astra M2): without a current server list the board counts only this tablet's own entries (rows of an older read are not
     // presented as figures)
     // Astra R82 M3: bookings that cannot be shown in full are counted in no figure, and the board and the summary say how many
-    const usable = i => !i.bad && !(traceRequired() && i.kind === "Rejection" && i.payload.machineId == null);
+    const usable = i => !i.bad && !(traceRequired() && !noMachineStage(station.stage) && i.kind === "Rejection" && i.payload.machineId == null);
     const unread = unknown ? 0 : mine.filter(i => !usable(i) && i.src !== "tablet").length, counted = mine.filter(usable);
     // Astra R82 (ninth review) M2: this tablet's entries awaiting a check of an ambiguous history (shown, counted in no figure)
     const waiting = mine.filter(i => i.bad && i.src === 'tablet').length;
@@ -3729,7 +3740,7 @@
     let legacyNote = makerFlow() && kind === 'Rework' && !opts.rebook && !!before0 &&
       ['machineId','modelId','dieId','castingDate','castingShift','castingCell'].every(key=>p0[key]==null);
     if (traceRequired() && kind === 'Rejection' && !opts.rebook && before0 &&
-        p0.machineId == null && ['PO','PT','FI'].includes(p0.detectionStage)) legacyNote = true;
+        p0.machineId == null && (!p0.detectedLocal || !p0.castingDate || !p0.castingShift || !p0.dieId) && ['PO','PT','FI'].includes(p0.detectionStage)) legacyNote = true;
     const detectionBase = before0 || (opts.replaceLocal && p0.deviceCapturedAt ? p0 : null);
     // H5: a correction of a refused tablet entry keeps the entry's own day and shift (never the shift open now)
     const k = opts.rebook ? { date: opts.rebook.date, shift: opts.rebook.shift } : opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode }
@@ -3939,7 +3950,7 @@
           if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (makerFlow() && isGdc) drawCell();
-          if (traceRequired()) fields.append(machinePick());
+          if (traceRequired() && !noMachineStage(station.stage)) fields.append(machinePick());
           if (traceRequired() || station.stage === 'PT' || station.stage === 'FI') {
             drawCasting();
           } else if (!noMachineStage(station.stage)) fields.append(machinePick());
@@ -4669,7 +4680,7 @@
     }
     if (traceRequired() && kind === 'Rejection') {
       if (!p.detectedLocal && !before) return DETECTION_TIME;
-      if (!p.machineId) return 'Choose the machine.';
+      if (!noMach && !p.machineId) return 'Choose the machine.';
       const kept = before && before.category === p.category && (before.castingDate || null) === (p.castingDate || null);
       if (!p.castingDate && !kept) return "Enter the wheel's casting date.";
       if (!p.castingShift && !(kept && !before.castingShift)) return 'Choose the casting shift.';
@@ -5086,7 +5097,7 @@
   const isPlantQm = () => S.ctx.registerRole === 'PlantQualityManager';
 
   const tabItems = () => isReviewer()
-    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets'], ['management','Management']] : [])]
+    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets'], ['management','Management']] : S.ctx.shopManagementReport === true ? [['management','Management']] : [])]
     : S.ctx.registerRole === 'Management' ? [['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ['sheets', 'Sheets'], ['management','Management']] : [];
   /** B4: a screen named in the address (#view=…, the dashboard's register tabs), if this role has it; otherwise none. */
   function hashView() {
@@ -8894,6 +8905,28 @@
       clone.querySelectorAll('.mgDrill').forEach(n=>n.replaceWith(raw(n.textContent)));
       clone.querySelectorAll('.mgNav,.mgCompare,.mgSay,.scroll-hint').forEach(n=>n.remove());
       clone.querySelectorAll('details').forEach(d => { d.open = true; });
+      clone.querySelectorAll('details').forEach(d => {
+        const heading = d.querySelector(':scope > summary');
+        if (!heading || heading.nextElementSibling?.tagName !== 'P') return;
+        heading.classList.add('mgLead');
+        const note = heading.nextElementSibling;
+        const span = document.createElement('span');
+        span.className = 'mgPrintNote'; span.textContent = note.textContent;
+        heading.append(span); note.remove();
+      });
+      // Keep the heading and first short table together even when a long breakdown follows.
+      clone.querySelectorAll('details > summary').forEach(heading => {
+        const first = heading.nextElementSibling;
+        if (!first?.classList.contains('mgShort')) return;
+        const head = first.querySelector('thead');
+        if (!head?.rows[0]) return;
+        const title = document.createElement('th');
+        title.colSpan = head.rows[0].cells.length;
+        title.style.cssText = 'font-size:11pt;white-space:normal;text-align:left;background:white;color:#173654';
+        title.append(...heading.childNodes);
+        heading.style.display = 'none';
+        head.insertRow(0).append(title);
+      });
       clone.classList.add('mgPrint');
       document.body.append(clone);
       try { window.print(); } finally { clone.remove(); }
@@ -9036,7 +9069,7 @@
       'Machine and cavity': 'Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
       'Plant Head review': 'Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.',
-      'Recorded rework decisions': 'Pass % covers recorded decisions, including earlier versions. Late results can update rework tables after month-end. Rejection rates stay unchanged.',
+      'Recorded rework decisions': 'Pass % covers recorded decisions, including earlier versions. Closed rework totals stay fixed. Check opening quantities physically.',
       'Open review': 'These bookings are outside the approved totals.',
       'Daily reconciliation': 'The calendar shows every day. A dash means no figure is available. Check missing counts by day, shift and model.'
     };
@@ -9106,13 +9139,13 @@
   async function renderSheets(body, managementOnly = false) {
     const q = S.q; q.sheetMonth = q.sheetMonth || q.morning.slice(0, 7);
     // B4 (Astra H5): the plant's sheets cover every shop: the plant QM reconciles; Management downloads and reads the runs
-    const role = S.ctx.registerRole, canExport = role === 'PlantQualityManager' || role === 'Management', canReconcile = isPlantQm();
+    const role = S.ctx.registerRole, canExport = role === 'PlantQualityManager' || role === 'Management' || (managementOnly && S.ctx.shopManagementReport === true && role === 'QualityManager'), canReconcile = isPlantQm();
     const mid = nid('sm');
     body.append(el('section', { class: 'card' }, el('h2', { text: managementOnly ? 'Management report' : "The plant's DPR sheets" }),
       el('p', { class: 'muted', text: managementOnly ? 'Select a month and shifts to review approved figures and open exceptions.' : "The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept." }),
       el('div', { class: 'filters' }, el('div', {}, el('label', { for: mid, text: 'Month' }), el('input', { id: mid, type: 'month', value: q.sheetMonth, onchange: e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { q.sheetMonth = e.target.value; go(managementOnly ? 'management' : 'sheets'); } } })))));
     if (canExport) {
-      if (!visitPreview()) {
+      if (role !== 'QualityManager' && !visitPreview()) {
         const checks=el('div',{role:'status'});
         const check=tool('Check trial configuration',async()=>{
           check.disabled=true;

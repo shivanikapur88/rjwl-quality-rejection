@@ -178,7 +178,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 Calculation => "Official figures. CR and plant rejection use casting production. MR and CRAM use gross machining less setting. Never add percentages.",
                 "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
                 "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
-                "Recorded rework decisions" => "Pass % covers recorded decisions, including earlier versions. Late results can update rework tables after month-end. Rejection rates stay unchanged.",
+                "Recorded rework decisions" => "Pass % covers recorded decisions, including earlier versions. Closed rework totals stay fixed. Check opening quantities physically.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Review production coverage before using this comparison. Changes include late approvals, amendments and reversals. Check the signed DPR.",
                 "Top five MR defects" => "Includes ties at fifth place. Cumulative share includes every defect through that row.",
@@ -247,7 +247,9 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         IReadOnlyList<PostedFact> current, IReadOnlyList<PostedFact> previous, IReadOnlyList<ModelInfo> models,
         IReadOnlyDictionary<int, string> machines, Func<int,string?> customer, IReadOnlyList<Submission> records,
         IReadOnlyList<PostedFact>? priorMonth = null, decimal? target = null,
-        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null, bool confirmedRules = false, DateOnly? only = null)
+        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null, bool confirmedRules = false, DateOnly? only = null,
+        DateTime? reworkFinalUtc = null, IReadOnlyList<Submission>? openingRework = null,
+        DateTime? openingUtc = null, IReadOnlyList<Submission>? scopedRework = null)
     {
         var tables = new List<ManagementTable>();
         ManagementTable Add(string title, params string[] columns)
@@ -434,10 +436,15 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         foreach (var g in records.Where(s => s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned && !settled.Contains(s.SubmissionId)).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
             queue.Rows.Add([g.Key, g.Count(s => s.Status == SubmissionStatus.Submitted), g.Count(s => s.Status == SubmissionStatus.Verified),
                 g.Count(s => s.Status == SubmissionStatus.Returned), Math.Max(0, (int)(now - g.Min(s => s.CreatedAt)).TotalHours)]);
+        // The confirmed profile closes at the start of production day three. Live callers
+        // supply the calendar boundary. Library-only builds use the 06:00 IST default.
+        var freeze = reworkFinalUtc ?? (confirmedRules ? first.AddMonths(1).AddDays(2)
+            .ToDateTime(new TimeOnly(0,30), DateTimeKind.Utc) : DateTime.MaxValue);
         var outcomes = Add("Recorded rework decisions", "Shift", "Pass", "Fail", "Pass %", "Current pass", "Current fail");
         var checks = outcomes.Detail("Rework checks", "Shift", "Awaiting result", "Reconciliation required");
-        var children = records.Where(x => x.AmendsSubmissionId.HasValue).ToLookup(x => x.AmendsSubmissionId!.Value);
-        foreach (var shiftRows in records.Where(s => s.Kind == RegisterKinds.Rework && s.AmendsSubmissionId == null).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
+        var reworkRecords = scopedRework ?? records;
+        var children = reworkRecords.Where(x => x.AmendsSubmissionId.HasValue).ToLookup(x => x.AmendsSubmissionId!.Value);
+        foreach (var shiftRows in reworkRecords.Where(s => s.Kind == RegisterKinds.Rework && s.AmendsSubmissionId == null).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
         {
             int pass = 0, fail = 0, currentPass = 0, currentFail = 0, unknown = 0, awaiting = 0;
             foreach (var root in shiftRows)
@@ -450,7 +457,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 var effective = chain.Skip(1).Where(x=>x.Status==SubmissionStatus.Approved && x.ApprovedAt.HasValue)
                     .OrderBy(x=>x.ApprovedAt).ThenBy(x=>x.ApprovalSeq).LastOrDefault() ?? root;
                 var active = !effective.IsReversal && root.Status is SubmissionStatus.Approved or SubmissionStatus.Verified or SubmissionStatus.Submitted;
-                var results = root.Decisions.Where(d=>Decisions.IsOutcome(d.Decision)).ToList();
+                var results = root.Decisions.Where(d=>Decisions.IsOutcome(d.Decision) && d.DecidedAt < freeze && d.DecidedAt <= now).ToList();
                 pass += results.Count(d=>d.Decision == Decisions.ReworkPass);
                 fail += results.Count(d=>d.Decision == Decisions.ReworkFail);
                 if (!active) continue;
@@ -466,6 +473,36 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             }
             outcomes.Rows.Add([shiftRows.Key, pass, fail, Rate(pass, pass+fail), currentPass, currentFail]);
             checks.Rows.Add([shiftRows.Key, awaiting, unknown]);
+        }
+        if (openingUtc is DateTime opened && opened <= now && openingRework is { Count: > 0 })
+        {
+            // This is an inspection list. A PASS/FAIL is never evidence of a physical stock count.
+            ManagementTable? carried = null;
+            var priorChildren = openingRework.ToLookup(x=>x.AmendsSubmissionId);
+            foreach (var root in openingRework.Where(x=>x.AmendsSubmissionId==null && x.Kind==RegisterKinds.Rework &&
+                x.Status==SubmissionStatus.Approved && x.ApprovedAt<opened).OrderBy(x=>x.SubmissionId))
+            {
+                var priorChain = new List<Submission>{root};
+                var seen = new HashSet<Guid>{root.SubmissionId};
+                for (int i=0; i<priorChain.Count; i++)
+                    foreach (var child in priorChildren[priorChain[i].SubmissionId])
+                        if (seen.Add(child.SubmissionId)) priorChain.Add(child);
+                var effective = priorChain.Where(x=>x.Status==SubmissionStatus.Approved && x.ApprovedAt<opened)
+                    .OrderBy(x=>x.ApprovedAt).ThenBy(x=>x.ApprovalSeq).Last();
+                if (effective.IsReversal) continue;
+                var results = root.Decisions.Where(d=>d.VersionNo==root.CurrentVersion && Decisions.IsOutcome(d.Decision)
+                    && d.DecidedAt<freeze && d.DecidedAt<=now).ToList();
+                bool Matches(SubmissionDecision d)
+                {
+                    var bound=RegisterService.BindResult(root,d,priorChain);
+                    return bound.Known && bound.Id==effective.SubmissionId && bound.Version==(effective.ApprovedVersion??effective.CurrentVersion);
+                }
+                if (results.Any(d=>d.DecidedAt<opened && Matches(d))) continue;
+                carried ??= outcomes.Detail("Opening rework for physical verification", "Day", "Shift", "Booking", "Quantity", "Pass", "Fail", "Awaiting result");
+                var late = results.Where(d=>d.DecidedAt>=opened && Matches(d)).ToArray();
+                carried.Rows.Add([root.ProductionDate.ToString("yyyy-MM-dd"),root.ShiftCode,root.SubmissionId.ToString(),
+                    effective.Current.Quantity, late.Count(d=>d.Decision==Decisions.ReworkPass),late.Count(d=>d.Decision==Decisions.ReworkFail),late.Length==0?1:0]);
+            }
         }
         var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables) { Day = only?.ToString("yyyy-MM-dd") };
         report.Analytics(first, through ?? current.Select(f => f.ProductionDate).DefaultIfEmpty(first).Max(),

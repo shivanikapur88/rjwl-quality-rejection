@@ -73,6 +73,16 @@ public class RegisterR129DprTests
         Assert.Equal(other, m.Checks.Open.Any(c => c.What.Contains("another workbook")));
     }
 
+    [Theory]
+    [InlineData("IF(B46>0,0.06,C46/B46)")]
+    [InlineData("C46/B46*0+0.06")]
+    [InlineData("IF(B46>999999,C46/B46,0.06)")]
+    public void R130_Cached_constant_is_not_proof(string formula)
+    {
+        var m = Read(With(New(), new Cell(Trends, "D46", 0.06, formula, "0.00%")));
+        Assert.Contains(m.Checks.Open, c => c.Where == Trends + "!D46" && c.Kind == DprControl.Unverified);
+    }
+
     [Theory]   // a condition that no cell can change: the other branch is never the one that is shown
     [InlineData("IF(TRUE,0.06,C46/B46)", true)]
     [InlineData("IF(1=1,0.06,C46/B46)", true)]

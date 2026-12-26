@@ -62,8 +62,7 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         if (old.Version!=request.Version) return Refusal("allocation_stale",409);
         var cal=await calendar.GetAsync();
         var day=request.Day;
-        if (cal.IsStale || cal.IsFallback || cal.Resolve(clock.GetUtcNow().UtcDateTime).ProductionDate!=day ||
-            options.AllocationHolidays?.Contains(day)==true) return Refusal("allocation_day");
+        if (cal.IsStale || cal.IsFallback || cal.Resolve(clock.GetUtcNow().UtcDateTime).ProductionDate!=day) return Refusal("allocation_day");
         if (string.IsNullOrWhiteSpace(request.Reason) ||
             request.Reason.Length>200 || request.Reason.Any(char.IsControl)) return Refusal("allocation_reason");
         var rows=request.Rows;
@@ -85,9 +84,14 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         var updated=rows.Select(r=>r.Cell).ToHashSet();
         if (options.CarryMissingCells && request.Restore==null)
             rows=[..rows,..prior.Where(r=>!updated.Contains(r.Cell))];
+        // Zero model AND die declares the machine idle for this day, never an output booking.
+        if (rows.GroupBy(x=>x.MachineId).Any(g=>g.Any(x=>x.ModelId==0 && x.DieId==0) && g.Count()!=1))
+            return Refusal("allocation_rows");
         var missing=options.CastingCells!.Except(rows.Select(r=>r.Cell)).ToArray();
         if (rows.Length>5000 || missing.Length>0 && !options.CarryMissingCells ||
-            rows.Any(x=>!roster.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)))) return Refusal("allocation_reference");
+            rows.Any(x=>!roster.Contains(x.MachineId) || !(x.ModelId==0 && x.DieId==0) && !pairs.Contains((x.ModelId,x.DieId)))) return Refusal("allocation_reference");
+        if (options.AllocationHolidays?.Contains(day)==true && rows.Any(r=>r.ModelId!=0 || r.DieId!=0))
+            return Refusal("allocation_day");
         var added=rows.Except(prior).ToArray();
         var removed=prior.Except(rows).ToArray();
         // Recomputed on both calls, including restores. Unrelated trial problems
@@ -96,7 +100,7 @@ public sealed class RegisterAllocationsController(RegisterService register, Regi
         var uncovered=inspection.MissingMachineIds;
         var gaps=inspection.AssignmentGaps;
         var rosterGaps=inspection.RosterGaps.Where(g=>g.Stage==Stages.Gdc).ToArray();
-        var blocked=options.SupervisedTrial && (inspection.InvalidLinks!=0 || uncovered.Length!=0 ||
+        var blocked=(options.SupervisedTrial || options.PublishedCarry) && (inspection.InvalidLinks!=0 || uncovered.Length!=0 ||
             gaps.Length!=0 || missing.Length!=0 || rosterGaps.Length!=0);
         if (blocked && request.Publish) return Conflict(new { code="allocation_coverage", uncovered,gaps,rosterGaps,blocked });
         if (added.Length+removed.Length==0 && !blocked) return Refusal("allocation_unchanged",409);

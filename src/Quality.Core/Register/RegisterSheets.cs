@@ -254,7 +254,8 @@ public sealed class RegisterSheetsService
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
         Func<int, string?> customer, decimal? target = null, string? day = null, bool workbook = true)
     {
-        if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        var shopReader = !MayReadAll(u) && _options.ConfirmedRules && RegisterService.RoleOf(u)==RegisterRoles.QualityManager && _options.ShopReportManagers?.Contains(u.Id) == true;
+        if (!MayReadAll(u) && !shopReader) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
         if (!TryMonth(month, out var first) || first.Year == 9999)
             return Fail<ManagementReport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
         if (shift is not ("S1" or "S2" or "S1+S2"))
@@ -268,23 +269,26 @@ public sealed class RegisterSheetsService
         }
         // R128 (W10 C): the shops, models, machines, stations and shift records are read once for the whole report
         var allShops = await _master.GetAllShopsAsync();
-        var shops = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
-        if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
+        // No reciprocal cover or query parameter can widen a report.
+        List<int>? authorised = shopReader ? (await _master.GetUserShopIdsAsync(u.Id)).Distinct().ToList() : null;
+        if (authorised is { Count: 0 }) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "No assigned shop.");
+        var shops = allShops.Where(s => s.ShopCode == ShopCodes.Cnc && (authorised == null || authorised.Contains(s.Id))).Select(s => s.Id).ToList();
+        if (!shopReader && shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
-        var scope = _options.StageTraceability ? null : shops;
+        var scope = authorised ?? (_options.StageTraceability ? null : shops);
         var wholeMonth = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
         var period = only is null ? wholeMonth : wholeMonth.Where(s => s.ProductionDate == only).ToList();
         bool Chosen(Submission s) => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift;
         var all = period.Where(s => shops.Contains(s.ShopId));
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
-        var allMachines = await _master.GetMachinesAsync(null, null, null); var models = await _store.GetModelsAsync();
+        var allMachines = (await _master.GetMachinesAsync(null, null, null)).Where(m=>authorised==null || authorised.Contains(m.ShopId)).ToArray(); var models = await _store.GetModelsAsync();
         var stageOf = _options.StageTraceability || _options.ConfirmedRules ? (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage) : [];
         var closes = new Dictionary<(int, DateOnly, string), ShiftClose?>();
         async Task<ShiftClose?> CloseOf(int shop, DateOnly on, string code) => closes.TryGetValue((shop, on, code), out var known) ? known : closes[(shop, on, code)] = await _store.GetShiftCloseAsync(shop, on, code);
         var machines = allMachines.Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
         var now = _time.GetUtcNow().UtcDateTime;
         var baseline = await _register.ReportBaselineAsync(first, now);
-        IReadOnlyList<Submission> prior = first.Year > 1
+        IReadOnlyList<Submission> prior = first.Year > 1 && shops.Count > 0
             ? await _store.ListAsync(new RegisterQuery(shops, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0)) : [];
         var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var today = await _register.ProductionDayAsync(now);
@@ -292,14 +296,25 @@ public sealed class RegisterSheetsService
         var history = new List<PostedFact>(PostedView.Resolve(previous));
         if (only is DateOnly d) history.AddRange(PostedView.Resolve(wholeMonth.Where(s => shops.Contains(s.ShopId) && Chosen(s)).ToList()).Where(f => f.ProductionDate < d && f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         // Fetch one earlier month at a time. Keep only the facts needed for the April comparison.
-        for (var start = ManagementReport.YearStart(first); start.AddMonths(1) < first; start = start.AddMonths(1))
+        for (var start = ManagementReport.YearStart(first); shops.Count > 0 && start.AddMonths(1) < first; start = start.AddMonths(1))
         {
             var past = await _store.ListAsync(new RegisterQuery(shops, start, start.AddMonths(1).AddDays(-1), null, null, null, 0));
             history.AddRange(PostedView.Resolve(past.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift))
                 .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         }
+        var scopedPeriod = period.Where(Chosen).ToArray();
+        // Rework belongs to every authorised station, including GDC. Do not add its
+        // rows to the machining totals or mix shops in the legacy summary.
+        var rework = scopedPeriod.Where(x=>x.Kind==RegisterKinds.Rework).ToArray();
+        var previousFinal = _options.FinalFrom(first.AddDays(-1));
+        DateTime? opening = previousFinal == null ? null : (await _register.WindowAsync(previousFinal.Value)).FromUtc;
+        IReadOnlyList<Submission> carried = [];
+        if (_options.ConfirmedRules && only == null && opening <= now && first.Year > 1)
+            carried = (await _store.ListAsync(new RegisterQuery(scope, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0, Kind: RegisterKinds.Rework))).Where(Chosen).ToList();
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), models, machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), models, machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules, only,
+            _options.ConfirmedRules && _options.FinalFrom(first) is DateOnly finalDay
+                ? (await _register.WindowAsync(finalDay)).FromUtc : null, carried, opening, _options.ConfirmedRules ? rework : null);
         if (_options.StageTraceability)
         {
             var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
@@ -325,7 +340,7 @@ public sealed class RegisterSheetsService
             late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
                 CloseOf, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
-        var holds = await _store.ReportHoldsAsync(shops, only ?? first, only?.AddDays(1) ?? end, shift);
+        var holds = await _store.ReportHoldsAsync(authorised ?? shops, only ?? first, only?.AddDays(1) ?? end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
         report.AddHolds(holds, now, await _store.ChainsAsync(links), _options.ConfirmedRules);
         report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),

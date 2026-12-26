@@ -396,7 +396,27 @@ async function dashboard(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, refused_change_can_go, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_right_again_before_sending, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, nothing_under_open, group_refusal_words, dashboard, words };
+async function drift(browser, base){
+ for(const delta of [-30,30,0]){
+ const t=await clockTablet(browser,base,0);
+ try{
+ await t.fill("SYN clock"); t.st.down=true; await t.setClock(delta);await t.save();
+ await until(async()=> (await t.rows()).length===1,'local entry');
+ const r=(await t.rows())[0];
+ await t.setClock(0);t.st.down=false;await t.page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await until(async()=> t.st.posts.length>0 || (await t.rows()).some(x=>x.state==='refused'),'settle');
+ await t.page.waitForTimeout(1500);
+ const final = await t.rows();
+ if (delta < 0) {
+   assert.equal(t.st.posts.length, 0); assert.equal(final[0].state, 'refused');
+   assert.equal(final[0].payload.detectedLocal, r.payload.detectedLocal);
+ } else if (delta === 0) {
+   assert.equal(t.st.taken.length, 1); assert.equal(final.length, 0);
+ } else assert.equal(t.st.taken.length, 0);
+ } finally { await t.context.close(); }
+ }
+}
+const checks = { drift, reused_entry_is_kept, reused_entry_looks_equal, reused_after_lost_answer, reused_rebook_is_kept, reused_change_is_kept, lost_change_is_kept, refused_change_can_go, switched_off_waits, clock_wrong_at_save, clock_refused_can_be_saved, clock_right_again_before_sending, clock_little_ahead_waits, casting_cell_first, count_awaiting_approval, save_and_next, open_in_sight, nothing_under_open, group_refusal_words, dashboard, words };
 module.exports = async function r128(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 if (require.main === module) {

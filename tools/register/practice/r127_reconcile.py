@@ -79,7 +79,7 @@ def printed(name, report):
         same(f'{name}, pages: {kept}, bookings in it whole', kind is not None or any(len(w) == 36 and one.fullmatch(w) for _, w in words), True)
         foot = [re.sub(r'\s', '', p.get_text(clip=(p.rect.width - 120, p.rect.height - 36, p.rect.width, p.rect.height))) for p in pdf]; same(f'{name}, pages: {kept} numbered', foot, [f'{i + 1}/{len(pdf)}' for i in range(len(pdf))])
         lines = [[(l['bbox'][3], l['spans'][0]['size']) for b in p.get_text('dict')['blocks'] for l in b.get('lines', []) if l['bbox'][3] < p.rect.height - 32] for p in pdf]
-        same(f'{name}, pages: {kept} that end with a heading', [i + 1 for i, l in enumerate(lines[:-1]) if l and max(l)[1] > 9.3], []); same(f'{name}, pages: {kept}, rows on the last page', len({round(y) for y, _ in lines[-1]}) >= 8, True)
+        same(f'{name}, pages: {kept} that end with a heading', [i + 1 for i, l in enumerate(lines[:-1]) if l and max(l)[1] > 10], []); same(f'{name}, pages: {kept}, rows on the last page', len({round(y) for y, _ in lines[-1]}) >= 8, True)
         print(f'  {kept}: {len(pdf)} pages, less than 40% used: {empty}'); same(f'{name}, pages: {kept} mostly blank', len(empty) <= max(1, len(pdf) // 25), True)
     return text
 

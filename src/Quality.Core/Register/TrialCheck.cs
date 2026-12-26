@@ -63,7 +63,7 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
         // A link to a retired cavity does not cover a machine. A combination
         // usable at one station need not be selectable at another.
         var usable = daily.Where(x => cells.Contains(x.Cell) && casting.Contains(x.MachineId) &&
-            pairs.Contains((x.ModelId,x.DieId))).ToArray();
+            (pairs.Contains((x.ModelId,x.DieId)) || x.ModelId==0 && x.DieId==0)).ToArray();
         var assigned = usable.Select(x => x.MachineId).ToHashSet();
         int invalid = daily.Length - usable.Length;
         int uncovered = casting.Except(assigned).Count();

@@ -38,6 +38,24 @@ public sealed partial class RegisterTests
             var refused = await Get(f.Mgmt, month + "&day=" + wrong);
             Assert.Equal((wrong, HttpStatusCode.BadRequest, "day_invalid"), (wrong, refused.Status, refused.Body.GetProperty("code").GetString()));
         }
-        Assert.Equal(HttpStatusCode.Forbidden, (await f.SupA.GetAsync(month + "&day=2036-09-08")).StatusCode);
+        // Confirmed shop quality readers have view and workbook access within their assigned shops.
+        var url = month + "&day=2036-09-08";
+        Assert.Equal(HttpStatusCode.Forbidden, (await f.SupA.GetAsync(url)).StatusCode);
+        var g = await F.CreateUserAsync("Supervisor", "GDC");
+        var (app, login) = await SameFloorAsync(f, new Dictionary<string,string?> {
+            ["Register:ShopReportManagers"] = $"{f.SupAId},{g.Id},{f.OpMId}" });
+        using var scoped = app;
+        using var manager = await login("SupA");
+        Assert.Equal("200", Punched((await Get(manager, url)).Body, "Production day"));
+        Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(url + "&excel=true")).StatusCode);
+        using var maker = await login("OpM");
+        Assert.Equal(HttpStatusCode.Forbidden, (await maker.GetAsync(url)).StatusCode);
+        using var casting = ClientFor(app, await F.LoginAsync(g.Username, g.Password));
+        var limited = await Get(casting, url);
+        Assert.Equal(HttpStatusCode.OK, limited.Status);
+        Assert.NotEqual("200", Punched(limited.Body, "Production day"));
+        Assert.DoesNotContain("SYN-M-R127D", limited.Body.GetRawText());
+        Assert.Equal(HttpStatusCode.Forbidden, (await f.OpM.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await f.OpM.GetAsync(url + "&excel=true")).StatusCode);
     }
 }

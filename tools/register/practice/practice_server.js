@@ -112,7 +112,7 @@ function createPracticeServer(data, opts) {
       : (p.cavityUnreadable === true || !(p.dieId > 0)) && !kept ? 'Keep the wheel on HOLD until the Section Incharge confirms the cavity.'
       : !p.castingDate && (!before || before.castingDate || before.category !== p.category) || !text(p.castingShift) && (!before || before.castingShift || before.castingDate !== p.castingDate || before.category !== p.category) ? 'Give the casting date and shift of the wheel.'
       : !before && !text(p.detectedLocal) ? 'Choose a detection time in this shift, no later than now.'
-      : !(p.machineId > 0) ? 'Choose the machine.' : !(p.modelId > 0) ? 'Choose the model.' : null;
+      : !['PO','PT','FI'].includes(p.detectionStage) && !(p.machineId > 0) ? 'Choose the machine.' : !(p.modelId > 0) ? 'Choose the model.' : null;
   }
   function listErrors(st, kind, p) {
     const e = [], all = catalogue[st.code] || [];
@@ -164,6 +164,7 @@ function createPracticeServer(data, opts) {
   function checkMachine(st, kind, id) {
     if (!['Production', 'Rejection', 'LeakTest'].includes(kind) && id == null) return;
     const downstream = ['PO', 'PT', 'FI'].includes(st.stage), here = st.machines.some(m => m.id === id);
+    if (downstream && kind === 'Rejection' && id == null) return;
     if (downstream && !here) no(BAD, 'machine_not_at_station', 'This machine does not work at this station.');
     if (id == null) no(BAD, 'machine_required', 'Choose the machine.');
     const at = stations.find(s => s.machines.some(m => m.id === id));

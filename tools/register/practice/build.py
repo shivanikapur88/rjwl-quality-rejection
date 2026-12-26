@@ -43,7 +43,7 @@ for script in scripts:
  # management report are the fixed examples at the top of the page, so their tabs are not offered.
  if 'const tabItems =' in script:
   for was,now in [("visitPreview() ? 'QM preview'","visitPreview() && !isReviewer() ? 'QM preview'"),
-    (""", ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets'], ['management','Management']] : [])]""","]"),
+    (""", ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets'], ['management','Management']] : S.ctx.shopManagementReport === true ? [['management','Management']] : [])]""","]"),
     ("morning: addDays(S.cal.productionDate, -1)","morning: S.cal.productionDate")]:
    if script.count(was)!=1: raise ValueError('The tablet screen changed: '+was)
    script=script.replace(was,now)

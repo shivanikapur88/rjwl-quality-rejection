@@ -165,6 +165,7 @@ public sealed partial record ManagementReport
     public void AddHolds(IEnumerable<ReportHold> holds, DateTime now, IReadOnlyDictionary<Guid,IReadOnlyList<Submission>> chains,
         bool confirmedRules = false)
     {
+        ManagementTable? escalations = null;
         foreach (var h in holds.OrderBy(h => h.Closed.HasValue).ThenBy(h => h.Created))
         {
             var link = "Unlinked";
@@ -176,6 +177,15 @@ public sealed partial record ManagementReport
                     ? "Matched" : "Review required";
             }
             int Hours(DateTime until) => Math.Max(0,(int)(until-h.Created).TotalHours);
+            // Read-only routing, recomputed from the durable HOLD. No extension to the booking window.
+            if (confirmedRules && h.Closed == null && now - h.Created > TimeSpan.FromDays(1))
+            {
+                var review = h.Created.AddDays(1).AddMinutes(330);
+                var next = now.AddMinutes(330).Date > review.Date;
+                escalations ??= Section("HOLD and ageing").Detail("Provisional escalation", "Day", "Station", "Hours", "Follow-up", "Booking");
+                escalations.Rows.Add([h.Day.ToString("yyyy-MM-dd"), h.Station, Hours(now),
+                    next ? "Plant Head" : "HOD", h.Booking?.ToString()]);
+            }
             Section("HOLD and ageing").Rows.Add([h.Day.ToString("yyyy-MM-dd"),h.Shift,h.Station,
                 h.Closed != null ? "Closed" : confirmedRules && now-h.Created > TimeSpan.FromDays(1) ? "Review age" : h.Resolved != null ? "Confirmed" : "Open",Hours(h.Closed ?? now),
                 h.Resolved is DateTime resolved ? Hours(resolved) : null,link]);

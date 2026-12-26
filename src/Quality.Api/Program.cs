@@ -61,12 +61,12 @@ builder.Services.AddScoped<Quality.Core.Register.IRegisterStore>(sp => sp.GetReq
 var approvalText = cfg["Register:ApprovalLevels"] ?? "2";
 if (approvalText is not ("1" or "2"))
     throw new InvalidOperationException("Register:ApprovalLevels must be 1 or 2. Confirmed rules require 2.");
-static int[] PublisherIds(string? text)
+static int[] PublisherIds(string? text, string setting = "AllocationPublishers")
 {
     if (string.IsNullOrWhiteSpace(text)) return [];
     return text.Split(',',StringSplitOptions.TrimEntries).Select(value =>
         int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id>0
-            ? id : throw new InvalidOperationException("Register:AllocationPublishers requires positive numeric IDs separated by commas.")).Distinct().ToArray();
+            ? id : throw new InvalidOperationException($"Register:{setting} requires positive numeric IDs separated by commas.")).Distinct().ToArray();
 }
 var registerOptions = new Quality.Core.Register.RegisterOptions(
     DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
@@ -122,6 +122,7 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     // R112 (plant reply A3): plant time (HH:mm) by which the Section Incharge has published the day's allocation (10:00 when not set)
     EnableAllocationPublishing: cfg.GetValue<bool>("Register:EnableAllocationPublishing"),
     AllocationShopId: cfg.GetValue<int?>("Register:AllocationShopId"),
+    ShopReportManagers: PublisherIds(cfg["Register:ShopReportManagers"], "ShopReportManagers"),
     AllocationPublishers: PublisherIds(cfg["Register:AllocationPublishers"]),
     CarryMissingCells: cfg.GetValue<bool>("Register:CarryMissingCells"),
     AllocationHolidays: (cfg["Register:AllocationHolidays"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)

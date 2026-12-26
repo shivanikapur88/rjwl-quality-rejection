@@ -45,7 +45,7 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.OK,(await Decide(signer,assigned.Id,1,Decisions.Approve)).Status);
             fl.Clock.Now=fl.Clock.Now.AddMinutes(1);
             var stale=await Decide(signer,note.Id,1,Decisions.Approve);
-            Assert.Equal((HttpStatusCode.Conflict,"approval_rules"),(stale.Status,stale.Code));
+            Assert.Equal((HttpStatusCode.Conflict,"approval_newer_change"),(stale.Status,stale.Code));
         }
         finally
         {

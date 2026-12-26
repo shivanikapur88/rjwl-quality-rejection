@@ -41,7 +41,7 @@ public sealed partial record ManagementReport
     // every table and the workbook. The casting reject only raises the question; it never enters the MR rate.
     internal static Func<PostedFact,bool> ExhaustedLookup(IEnumerable<PostedFact> stage)
     {
-        static (DateOnly,string,int?,int?) Key(PostedFact f) => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId);
+        static (DateOnly,int?,int?) Key(PostedFact f) => (f.ProductionDate,f.Payload.MachineId,f.Payload.ModelId);
         var keys = stage.GroupBy(Key).Where(g =>
         {
             var counts = g.Where(f => f.Kind == RegisterKinds.Production).ToArray();
@@ -66,8 +66,19 @@ public sealed partial record ManagementReport
         idleAt ??= IdleLookup(facts);
         var conflict = conflictAt != null ? facts.Any(conflictAt) : ConflictingCounts(facts, idleAt);
         bool missing = false, excess = false, zeroLoss = false, idle = false;
-        foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId)))
+        foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.Payload.MachineId,f.Payload.ModelId)))
         {
+            // Completeness is checked per shift. A missing source count cannot
+            // be turned into production just because a different shift ran.
+            foreach (var shift in cell.GroupBy(f => f.ShiftCode))
+            {
+                if (shift.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue))
+                {
+                    if (!shift.Any(f => f.Payload.Produced > 0) && shift.Any(f => f.Payload.Category is RejectCategory.MR or RejectCategory.Setting && f.Payload.Quantity > 0)) zeroLoss = true;
+                    continue;
+                }
+                if (idleAt(shift.First())) zeroLoss = true; else missing = true;
+            }
             long? actual = ProductionRules.Net(cell.Where(f => f.Kind == RegisterKinds.Production),cell);
             long lost = cell.Where(f => f.Payload.Category == RejectCategory.MR).Sum(f => (long)(f.Payload.Quantity ?? 0));
             bool setting = cell.Any(f => f.Payload.Category == RejectCategory.Setting && f.Payload.Quantity > 0);
@@ -137,10 +148,15 @@ public sealed partial record ManagementReport
     {
         bool conflict = ConflictingCounts(rows, idleAt), missing = false;
         bool excess = false, zeroLoss = false, idle = false, positive = false;
-        foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.CastingCell,
+        foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.Payload.CastingCell,
                      f.Payload.MachineId, f.Payload.ModelId, f.Payload.DieId)))
         {
             var counts = cell.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            foreach (var shift in cell.GroupBy(f => f.ShiftCode))
+            {
+                if (shift.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue)) continue;
+                if (idleAt(shift.First())) zeroLoss = true; else missing = true;
+            }
             if (counts.Length == 0 && idleAt(cell.First())) { zeroLoss = true; continue; }
             if (counts.Length == 0 || counts.Any(f => f.Payload.Produced == null)) { missing = true; continue; }
             long output = counts.Sum(f => (long)(f.Payload.Produced ?? 0));

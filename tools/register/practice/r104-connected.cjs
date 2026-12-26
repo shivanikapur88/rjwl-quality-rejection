@@ -34,8 +34,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   if(process.env.REQUIRE_REFERENCE_GAP) assert(check.issues.includes('Check the approved rework operations and causes'));
   for(const stage of ["PO","PT","FI"])for(const shift of ["S1","S2"]){
     const gap=check.rosterGaps.find(g=>g.stage===stage && g.shift===shift);
-    assert(gap && gap.station && !gap.available,stage+" "+shift+" should have no machines in this fixture");
-    await p.getByText([stage,gap.station,shift].join(" · "),{exact:true}).waitFor();
+    assert.equal(gap,undefined,stage+" "+shift+" must not require a machine");
   }
   await p.getByText('Review daily assignments and idle machines',{exact:true}).waitFor();
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -44,7 +43,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   let responseBody;
   await p.route('**/reports/trial-check',r=>r.fulfill({json:responseBody}));
   for(const delta of [{},{invalidLinks:1},{missingCustomers:1},{unassignedMachines:1},{assignments:0},
-      {choices:55},{operations:null},{missingCustomers:'0'},{assignmentGaps:undefined},{rosterGaps:check.rosterGaps}]){
+      {choices:55},{operations:null},{missingCustomers:'0'},{assignmentGaps:undefined},{rosterGaps:[{stage:"GDC",station:"GDC-CAST",shift:"S1",available:false}]}]){
     responseBody={...clean,...delta};
     await button('Check trial configuration').click();
     await p.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(

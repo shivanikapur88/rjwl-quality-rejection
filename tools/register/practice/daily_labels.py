@@ -35,6 +35,7 @@ def prepare(book, staged):
         if not values or None in values:
             raise ValueError('Incomplete review catalogue')
         items=sorted(set(label(str(v),'Reference') for v in values))
+        if i >= 3 and '0' not in items: items.append('0')
         for n,item in enumerate(items,2):
             choices.cell(n,i,item).number_format='@'
         name='ReviewList'+col
@@ -63,6 +64,7 @@ def prepare(book, staged):
             tab.column_dimensions[c.column_letter].width=35 if 'Model' in c.value else 22
     guide=book['Guide']
     for text in ['Alternatively, use Prepare by label. Select the four codes for one production date. Keep the ID sheet blank.',
+                 'For an idle machine select 0 for both model and cavity. Do not mix with active rows for that machine.',
                  'The dropdowns are separate lists. An approved active register reference must validate each complete combination.',
                  'Review choices are independent columns. The same row number does not link items across columns.',
                  'Send proposed rows for private validation. No sheet publishes assignments or supplies register IDs.']:
@@ -100,6 +102,7 @@ def convert(book, catalog, day):
         raise ValueError('Restore original label columns and filter')
     output=[','.join(HEADERS)]
     used=set()
+    declarations={}
     for i,row in enumerate(s.iter_rows(min_row=2),2):
         if all(c.value is None for c in row):
             continue
@@ -113,13 +116,23 @@ def convert(book, catalog, day):
             d=d.date()
         if d not in (day,day.isoformat()):
             raise ValueError(f'A{i} – check production day')
-        key=tuple(label(c.value,c.coordinate) for c in row[1:])
-        if key not in lookup or ',' in key[0] or len(key[0])>40:
+        idle = all(type(c.value) in (int,str) and str(c.value)=='0' for c in row[3:5])
+        key=tuple(label(c.value,c.coordinate) for c in row[1:3])+( (0,0) if idle else tuple(label(c.value,c.coordinate) for c in row[3:5]) )
+        if idle and (key[0],key[1],'0','0') in lookup:
+            raise ValueError(f'D{i}:E{i} – ambiguous zero in the reference list')
+        ids=lookup.get(key)
+        if idle:
+            match=next((v for k,v in lookup.items() if k[:2]==key[:2]),None)
+            ids=(match[0],0,0) if match else None
+        if ids is None or ',' in key[0] or len(key[0])>40:
             raise ValueError(f'B{i}:E{i} – combination absent or invalid')
         if key in used:
             raise ValueError(f'B{i}:E{i} – duplicate assignment')
+        if ids[0] in declarations and (idle or declarations[ids[0]]):
+            raise ValueError(f'C{i} – do not mix a zero with another row for this machine')
+        declarations[ids[0]]=idle
         used.add(key)
-        output.append(','.join([day.isoformat(),key[0],*map(str,lookup[key])]))
+        output.append(','.join([day.isoformat(),key[0],*map(str,ids)]))
     if not used:
         raise ValueError('No assignment rows')
     return '\n'.join(output)+'\n'

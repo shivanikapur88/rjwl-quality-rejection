@@ -18,7 +18,8 @@ public static class RegisterValidation
         (string.IsNullOrWhiteSpace(p.CastingShift) && (before == null || before.CastingShift != null ||
             before.CastingDate != p.CastingDate || before.Category != p.Category)) ? "Give the casting date and shift of the wheel." :
         before == null && string.IsNullOrWhiteSpace(p.DetectedLocal) ? "Choose a detection time in this shift, no later than now." :
-        p.MachineId is not > 0 && !HistoricalNote(p,before) ? "Choose the machine." :
+        p.MachineId is not > 0 && (!Stages.NoMachine(p.DetectionStage) ||
+            before != null && (before.MachineId != null || before.DetectedLocal == null || before.CastingDate == null || before.CastingShift == null)) && !HistoricalNote(p,before) ? "Choose the machine." :
         p.ModelId is not > 0 ? "Choose the model." : null;
 
     public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false, RegisterPayload? before = null)

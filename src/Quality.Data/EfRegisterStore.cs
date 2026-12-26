@@ -318,7 +318,7 @@ public sealed class EfRegisterStore : IRegisterStore
             SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = r.StationCode, ShopId = r.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
-            Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route)).ToList(),
+            Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(ReadVersion).ToList(),
             Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode, d.Id, d.EffectiveSubmissionId, d.EffectiveVersion)).ToList(),
         }).ToList();
     }
@@ -420,6 +420,25 @@ public sealed class EfRegisterStore : IRegisterStore
         return op;
     }
 
+    // The immutable first version owns the order. Old readers ignore the reserved JSON members.
+    private static string StoredPayload(SubmissionVersion v)
+    {
+        if (v.RequestOrder == 0) return v.Payload.ToJson();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(v.Payload.ToJson())!.AsObject();
+        json["_requestOrder"] = v.RequestOrder;
+        json["_approvedThrough"] = v.ApprovedThrough;
+        return json.ToJsonString();
+    }
+
+    private static SubmissionVersion ReadVersion(RegisterVersionRow v)
+    {
+        var version = new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route);
+        if (v.VersionNo != 1 || !v.Payload.Contains("\"_requestOrder\"")) return version;
+        using var doc = System.Text.Json.JsonDocument.Parse(v.Payload);
+        return version with { RequestOrder = doc.RootElement.GetProperty("_requestOrder").GetInt64(),
+            ApprovedThrough = doc.RootElement.GetProperty("_approvedThrough").GetInt64() };
+    }
+
     public async Task<bool> TryInsertAsync(Submission s)
     {
         await using var tx = await BeginAsync();
@@ -431,7 +450,7 @@ public sealed class EfRegisterStore : IRegisterStore
                 CreatedBy = s.CreatedBy, CreatedAt = s.CreatedAt, Status = s.Status, CurrentVersion = s.CurrentVersion, AmendsSubmissionId = s.AmendsSubmissionId, IsReversal = s.IsReversal, Reason = s.Reason,
             });
             foreach (var v in s.Versions)
-                _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = s.SubmissionId, VersionNo = v.VersionNo, Payload = v.Payload.ToJson(), SubmittedBy = v.SubmittedBy, SubmittedAt = v.SubmittedAt, Note = v.Note, Route = v.Route });
+                _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = s.SubmissionId, VersionNo = v.VersionNo, Payload = StoredPayload(v), SubmittedBy = v.SubmittedBy, SubmittedAt = v.SubmittedAt, Note = v.Note, Route = v.Route });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return true;

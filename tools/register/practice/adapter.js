@@ -206,9 +206,10 @@ function stageRates(idle, conflicts=conflictingMachines()){
    const st=data.stations.find(x=>x.code===s.stationCode), p=s.versions.at(-1).payload;
    if(st.stage==='MC' && s.kind==='Rejection' && !['MR','Setting'].includes(p.category))continue;
    const m=find(data.models,p.modelId), name=m?.modelName, cavity=m?.dies.find(x=>x.id===p.dieId)?.cavityNo;
-   const machine=find(st.machines,p.machineId).code;
+   const machine=find(st.machines,p.machineId)?.code;
    const customer=m?.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
    for(const [dimension,label] of [['Model',name],['Customer',customer],['Machine',machine],['Cavity',name+' / '+cavity]]){
+     if(dimension==='Machine'&&!machine)continue;
      if(!m && dimension!=='Machine')continue;
      if(dimension==='Cavity'&&!cavity)continue;
      const key=JSON.stringify([st.stage,dimension,label]);

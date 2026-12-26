@@ -24,7 +24,7 @@ const grid=require('./defects.cjs');
    const name=rework?(hi?'रीवर्क':'Rework'):(hi?'रिजेक्ट':'Reject');
    await p.getByRole('button',{name,exact:true}).first().click();
    if(!i)await p.selectOption('[name=castingCell]',{index:1});
-   if(!rework||!i||i===2)await pick('machineId');
+   if(!i||i===2)await pick('machineId');else assert.equal(await p.locator('[name=machineId]').count(),0);
    if(!rework&&(!i||i===2))await pick('category',i?'MR':'Casting');
    await p.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S2');
    if(rework){

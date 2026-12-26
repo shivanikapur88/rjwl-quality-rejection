@@ -54,6 +54,7 @@ public sealed class XlsxCalc(Xlsx.Book book)
         {
             Collect(p.Tree, sheet, f, refs);
             var v = One(Eval(p.Tree, sheet, f), row, col);
+            CheckLiveBranches(p.Tree);
             return new(v ?? 0d, null, refs, false, broken, p.Tree);
         }
         catch (Unknown e) { return new(null, e.Message, refs, false, broken, p.Tree); }
@@ -129,6 +130,26 @@ public sealed class XlsxCalc(Xlsx.Book book)
     /// <summary>One value of a result. A range stands for one value only where Excel would take the cell in the formula's own row or column; that is not guessed.</summary>
     private object? One(object? v, int row = -1, int col = -1) => v is Ref a ? a.One ? Saved(Grid(a.Sheet), a.Top, a.Left) : throw new Unknown("it uses a range as one value") : v;
 
+    // A cached value can agree by accident. Do not certify dead arithmetic or
+    // a rate that only uses its ratio in the fallback of a conditional.
+    private static void CheckLiveBranches(Node n)
+    {
+        switch (n)
+        {
+            case Binary { Op: "*", A: Num { V: 0 } } or Binary { Op: "*", B: Num { V: 0 } }:
+                throw new Unknown("a zero multiplier suppresses the input");
+            case Binary b:
+                CheckLiveBranches(b.A); CheckLiveBranches(b.B); break;
+            case Unary u: CheckLiveBranches(u.A); break;
+            case Call c:
+                if (c.Name == "IF" && c.Args.Count >= 2 &&
+                    (Fixed(c.Args[1]) && c.Args[1] is not (Num { V: 0 } or Str { V: "" }) && c.Args.Count == 3 && !Fixed(c.Args[2]) ||
+                     c.Args.Count == 3 && c.Args[2] is Num { V: not 0 } && !Fixed(c.Args[1])))
+                    throw new Unknown("the selected rate can be a fixed value");
+                foreach (var a in c.Args) CheckLiveBranches(a);
+                break;
+        }
+    }
     private static bool Fixed(Node n) => n switch { Area => false, Unary u => Fixed(u.A), Binary b => Fixed(b.A) && Fixed(b.B), Call c => c.Args.All(Fixed), _ => true };
     private object? Eval(Node n, string sheet, XlsxReadFormula f)
     {

@@ -91,8 +91,10 @@ script ${P}_Master "$SEED"; client "1: fresh installation" seed; client "1: fres
 api "$NEW" 200 restarted "${ON[@]}"; client "4: API restart" check
 
 echo "== 9 Least privilege"
-for s in "DELETE FROM qa.AuditLog" "UPDATE qa.AuditLog SET Action = 'x'" "DELETE FROM qa.RegisterVersions" "CREATE TABLE qa.T(i int)" "ALTER TABLE qa.Users ADD x int" "DROP TABLE qa.Users" "ALTER DATABASE [${P}_Master] SET ALLOW_SNAPSHOT_ISOLATION ON"; do
+for s in "DELETE FROM qa.AuditLog" "UPDATE qa.AuditLog SET Action = 'x'" "DELETE FROM qa.RegisterVersions" "CREATE TABLE qa.T(i int)" "ALTER TABLE qa.Users ADD x int" "DROP TABLE qa.Users"; do
   t=$(query ${P}_Master "EXECUTE AS LOGIN = '$APIUSER'; $s;" 2>&1); check "9: refused to the API's login for want of permission: ${s/${P}_Master/master}" grep -qiE "permission" <<< "$t"; done
+# Ask SQL for the effective ALTER right inside this disposable database. Never toggle an option to discover access.
+check "9: API login has no ALTER right on the disposable database" [ "$(query ${P}_Master "EXECUTE AS LOGIN = '$APIUSER'; SELECT CASE WHEN DB_NAME() = '${P}_Master' THEN HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'ALTER') END; REVERT;")" = 0 ]
 check "9: the API's login may delete or alter no entry, version, decision or audit row" [ "$(query ${P}_Master "EXECUTE AS LOGIN = '$APIUSER'; SELECT SUM(HAS_PERMS_BY_NAME(t, 'OBJECT', p)) FROM (VALUES ('qa.RegisterSubmissions'), ('qa.RegisterVersions'), ('qa.RegisterDecisions'), ('qa.AuditLog')) x(t) CROSS JOIN (VALUES ('DELETE'), ('ALTER'), ('CONTROL')) y(p);")" = 0 ]
 check "9: the API's login is in no server role and no database owner" [ "$(query ${P}_Master "SELECT (SELECT COUNT(*) FROM sys.server_role_members m JOIN sys.server_principals p ON p.principal_id = m.member_principal_id WHERE p.name = '$APIUSER') + (SELECT COUNT(*) FROM sys.database_role_members m JOIN sys.database_principals p ON p.principal_id = m.member_principal_id JOIN sys.database_principals r ON r.principal_id = m.role_principal_id WHERE p.name = '$APIUSER' AND r.name LIKE 'db[_]%')")" = 0 ]
 

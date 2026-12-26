@@ -19,8 +19,10 @@ public class RegisterR89Tests
             CastingShift = "S1", DetectedLocal = "2031-06-10T09:45"
         };
         Assert.Empty(RegisterValidation.Validate("Rejection", payload, true));
+        Assert.Equal(stage is "PO" or "PT" or "FI",
+            RegisterValidation.Validate("Rejection", payload with { MachineId = null }, true).Count == 0);
         foreach (var bad in new[] { payload with { CastingDate = null }, payload with { CastingShift = "" },
-            payload with { DieId = null }, payload with { CavityUnreadable = true }, payload with { MachineId = null },
+            payload with { DieId = null }, payload with { CavityUnreadable = true },
             payload with { DetectedLocal = null }, payload with { ModelId = null } })
             Assert.NotEmpty(RegisterValidation.Validate("Rejection", bad, true));
     }

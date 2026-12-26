@@ -111,7 +111,7 @@ public sealed partial record ManagementReport
                 bool unmapped=dimension=="Machine" && code is Stages.PostOps or Stages.PreTreatment or Stages.Final;
                 var dimensionalCounts = dimension is "Machine" or "Stage" ? prod : prod.Where(f => !IdleRow(f));
                 bool actual=(mc || downstream) && !cavity;
-                var entries=rejects.Concat(unmapped ? [] : dimensionalCounts).Concat(actual && !unmapped ? setup : []);
+                var entries=rejects.Where(f => !unmapped || f.Payload.MachineId != null).Concat(unmapped ? [] : dimensionalCounts).Concat(actual && !unmapped ? setup : []);
                 // Names need not be unique. A display label must never join two cavity or machine ids.
                 var grouped=entries.GroupBy(f=>(Label:Key(f), Id:dimension switch {
                     "Machine"=>f.Payload.MachineId, "Model" or "Cavity"=>f.Payload.ModelId, _=>null },
@@ -155,7 +155,7 @@ public sealed partial record ManagementReport
                     if(dimension=="Stage") stageStates[code]=check;
                     if(dimension=="Stage" && cramAtMc) part.Rows.Add([dimension,code,lost,d,rate,basis,check]);
                     else if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
-                    else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Machine link pending":mc?InputBasis(made):basis,check]);
+                    else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"No machine required":mc?InputBasis(made):basis,check]);
                 }
             }
         }
@@ -164,7 +164,7 @@ public sealed partial record ManagementReport
         var reconciliation=Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail;
         var mapping=reconciliation.Detail("Downstream link review","Stage","Machine","Production source","Quantity","Bookings","Check");
         foreach (var g in facts.Where(f=>f.Kind==RegisterKinds.Rejection &&
-            f.Payload.DetectionStage is Stages.PostOps or Stages.PreTreatment or Stages.Final &&
+            f.Payload.MachineId != null && f.Payload.DetectionStage is Stages.PostOps or Stages.PreTreatment or Stages.Final &&
             RejectCategory.CountsAsRejection(f.Payload.Category))
             .GroupBy(f=>(f.Payload.DetectionStage,f.Payload.MachineId)).OrderBy(g=>g.Key.DetectionStage).ThenBy(g=>g.Key.MachineId))
             mapping.Rows.Add([g.Key.DetectionStage, Machine(g.First().Payload),g.Key.DetectionStage==Stages.PostOps?"GDC":"MC",
@@ -172,6 +172,22 @@ public sealed partial record ManagementReport
         var follow=reconciliation.Detail("Later positive output in selection","Day","Shift","Stage","Machine","Model / cavity","Next day observed","Booking","Follow-up");
         var pending = reconciliation.Detail("Output exceptions",
             "Day","Shift","Stage","Cell","Machine","Model / cavity","Category","Quantity","Gross input","Setting in group","Check","Booking");
+        // One denominator per production day for the combined downstream loss.
+        var countsByDay = machining.ToLookup(x => x.ProductionDate);
+        var setupByDay = setup.ToLookup(x => x.ProductionDate);
+        ManagementTable? alert = null;
+        foreach (var day in facts.Where(f => f.Kind == RegisterKinds.Rejection &&
+            (f.Payload.DetectionStage == Stages.Machining && f.Payload.Category == RejectCategory.CRAM ||
+             f.Payload.DetectionStage is Stages.PreTreatment or Stages.Final && RejectCategory.CountsAsRejection(f.Payload.Category)))
+            .GroupBy(f => f.ProductionDate).OrderBy(g => g.Key))
+        {
+            var baseUnits = ProductionRules.Net(countsByDay[day.Key], setupByDay[day.Key]);
+            var dayLoss = Qty(day);
+            if (baseUnits is null || dayLoss <= baseUnits) continue;
+            alert ??= reconciliation.Detail("Daily CRAM excess", "Day", "Stage", "Quantity", "Actual production", "Excess", "Booking");
+            foreach (var f in day.OrderBy(x => x.SubmissionId))
+                alert.Rows.Add([day.Key.ToString("yyyy-MM-dd"), f.Payload.DetectionStage, f.Payload.Quantity, baseUnits, dayLoss-baseUnits, f.SubmissionId.ToString()]);
+        }
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {
             bool gdc = code == Stages.Gdc;
@@ -186,8 +202,8 @@ public sealed partial record ManagementReport
             var totals = output.GroupBy(Bucket).ToDictionary(g=>g.Key,g=>(
                 Gross:ProductionRules.Classify(g.Select(x=>x.Payload))==ProductionRules.Basis.Gross,
                 Input:g.Sum(x=>(long)(x.Payload.Produced??0))));
-            (DateOnly,string,int?,int?,string?,int?) Bucket(PostedFact f) =>
-                (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId,
+            (DateOnly,int?,int?,string?,int?) Bucket(PostedFact f) =>
+                (f.ProductionDate,f.Payload.MachineId,f.Payload.ModelId,
                     gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
             // Positive counts are observations only. Never allocate a loss across dates.
             var later = output.Where(f=>f.Payload.Produced>0 && f.Payload.ModelId!=null && f.Payload.MachineId!=null &&
@@ -200,7 +216,7 @@ public sealed partial record ManagementReport
                 .OrderBy(f=>f.ProductionDate).ThenBy(f=>f.ShiftCode).ThenBy(f=>f.SubmissionId))
             {
                 var k = Bucket(f);
-                var made = counts[k];
+                var made = counts[k].Where(x => x.ShiftCode == f.ShiftCode).ToArray();
                 var positive = made.Any(x=>x.Payload.Produced>0);
                 var total=totals.GetValueOrDefault(k);
                 var used=setting.GetValueOrDefault(k);

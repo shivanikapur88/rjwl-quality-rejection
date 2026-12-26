@@ -201,7 +201,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false, bool SupervisedTrial = false, Func<int,string?>? TrialCustomer = null,
     TimeOnly? DailyAssignmentBy = null, bool AllowPreviousAllocation = false, bool CarryMissingCells = false,
     DateOnly[]? AllocationHolidays = null, AllocationJournal? Allocations = null, TimeOnly? AllocationStart = null,
-    int[]? AllocationPublishers = null, int? AllocationShopId = null, bool EnableAllocationPublishing = false)
+    int[]? AllocationPublishers = null, int? AllocationShopId = null, bool EnableAllocationPublishing = false, int[]? ShopReportManagers = null)
 {
     /// <summary>R112 (plant reply A3): the Section Incharge updates the day's cell, machine, model and cavity allocation between
     /// 09:00 and 10:00. Until this plant time on a production day, the previous day's allocation is accepted as well.</summary>
@@ -212,7 +212,9 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
         (Synthetic || EnableAllocationPublishing && AllocationShopId==shop) &&
         (Synthetic && AllocationPublishers is not {Length:>0} || AllocationPublishers?.Contains(actor)==true);
 
-    public bool CarriesAllocation(DateOnly day, DateTime utc) => Synthetic && ConfirmedRules && AllowPreviousAllocation && day > DateOnly.MinValue &&
+    public bool PublishedCarry => !Synthetic && ConfirmedRules && EnableAllocationPublishing && RequireDailyAssignments
+        && Allocations != null && AllocationShopId is > 0 && AllocationPublishers is { Length: > 0 };
+    public bool CarriesAllocation(DateOnly day, DateTime utc) => (Synthetic || PublishedCarry) && ConfirmedRules && AllowPreviousAllocation && day > DateOnly.MinValue &&
         AllocationHolidays?.Contains(day) != true &&
         utc >= day.ToDateTime(AllocationStart ?? ShiftCalendar.Default(TimeZoneInfo.Utc).DayStart,DateTimeKind.Utc).AddMinutes(-330) &&
         utc < day.ToDateTime(DailyAssignmentDeadline, DateTimeKind.Utc).AddMinutes(-330);
@@ -237,7 +239,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// more (a negative value no longer means "off": leave it unset); HOD days need lock days and are at least as many.</summary>
     public string? MonthEndProblem() =>
         (CarryMissingCells || AllocationHolidays?.Length > 0) && !AllowPreviousAllocation ? "Allocation options require synthetic carry." :
-        AllowPreviousAllocation && !Synthetic ? "AllowPreviousAllocation requires synthetic data." :
+        AllowPreviousAllocation && !Synthetic && (!ConfirmedRules || !RequireDailyAssignments || !EnableAllocationPublishing || AllocationShopId is not > 0 || AllocationPublishers is not {Length: >0} || CarryMissingCells) ? "AllowPreviousAllocation requires synthetic data or authorised complete daily publication." :
         SupervisedTrial && (!Enabled || !Synthetic || !ConfirmedRules || !RequireDailyAssignments ||
             Maker == null || ApprovedMaker == null || Maker.SameSource(ApprovedMaker) || TrialCustomer == null || HistoricalFixture) ?
             "SupervisedTrial requires the isolated synthetic confirmed profile, daily assignments and an independent approved reference." :
@@ -556,7 +558,7 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
     bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
     CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null, bool DailyRequired = false, DateTime? PreviousAllocationUntilUtc = null, DateOnly? PreviousAllocationDay = null,
-    string[]? CarriedCells = null, int? AllocationVersion = null, bool AllocationPublishing = false, DateOnly[]? AllocationDays = null);
+    string[]? CarriedCells = null, int? AllocationVersion = null, bool AllocationPublishing = false, DateOnly[]? AllocationDays = null, bool ShopManagementReport = false);
 /// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
 /// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
 /// shifts in force on every date.</summary>
@@ -720,7 +722,7 @@ public sealed class RegisterService
     {
         // R63 (Astra R62 M6): the station's own rule first: a PO, PT or FI rejection names no machine, so with none named there is nothing
         // to check against the shift's hours (a historical FI rejection on a retired shift is not refused for hours it does not need)
-        var mayGoWithout = !_options.StageTraceability && kind == RegisterKinds.Rejection && station.Stage is Stages.PostOps or Stages.PreTreatment or Stages.Final;
+        var mayGoWithout = kind == RegisterKinds.Rejection && station.Stage is Stages.PostOps or Stages.PreTreatment or Stages.Final;
         if (machineId is null && (mayGoWithout || !StationMachines.NeedsMachine(kind))) return null;
         // R62 (Astra R61 M6): a retired shift whose hours the shift table cannot establish is flagged, not checked against the whole day.
         // R63 (Astra R62 M5): the hours are those of the schedule in force on the booking's date (see ShiftCalendar.HoursUnknown)
@@ -829,7 +831,7 @@ public sealed class RegisterService
                     (p.DetectionSource != (confirmedHold ? "hold" : "tablet") || !DateTimeOffset.TryParseExact(p.DeviceCapturedAt, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
                          System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var stamp) ||
                      stamp.UtcDateTime < instant || stamp.UtcDateTime >= instant.AddMinutes(1) || stamp.UtcDateTime > Now.AddMinutes(2) ||
-                     !confirmedHold && stamp.UtcDateTime < (queued ? Now.AddDays(-30) : Now.AddMinutes(-5))))
+                     !confirmedHold && stamp.UtcDateTime < (queued ? Now.AddDays(-2) : Now.AddMinutes(-5))))
                     return ("detection_capture", "Check the tablet clock and start the current shift before saving.", []);
             }
             if (!valid) return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
@@ -1415,10 +1417,20 @@ public sealed class RegisterService
                 return Fail<SubmitResult>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch);
             if (!amendment && !r.IsReversal && await LeakRetestLockedAsync(r.Kind, r.Payload, r.ReplacesSubmissionId, null, r.ReplacesAttemptId) is { } leakNow)
                 return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakNow);
+            long order = 0, through = 0;
+            if (amendment)
+            {
+                // All writers take the same root lock as approval, before any amended wheel lock.
+                var origin = await RootOfAsync(amendTarget!);
+                await _store.HoldKeyAsync(ChainKey(origin.SubmissionId));
+                var chain = await _store.ChainAsync(origin.SubmissionId);
+                order = checked(1 + chain.Select(RequestOrder).DefaultIfEmpty(0L).Max());
+                through = chain.Select(x => x.ApprovalSeq).DefaultIfEmpty(0L).Max();
+            }
             // R61 (Astra R60 H5): the same for an amendment, under the new wheel's lock
             // R65 (Astra R64 leak race): the booking in force is read under the chain's lock (approvals of the chain's amendments take it
             // first too), then the wheel's lock: one order, chain before wheel, everywhere
-            if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await HoldChainOfAsync(amendTarget!) && await InForceAsync(amendTarget!, null) is var (inForceB, ownB)
+            if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceB, ownB)
                 && await LeakRetestLockedAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceB, null, ownB) is { } leakAmend)
                 return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakAmend);
             if (!r.IsReversal && r.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, r.AmendsSubmissionId))
@@ -1438,6 +1450,8 @@ public sealed class RegisterService
             // after EVERY lock this write needs (shift, id, wheel, replaced ids), at the one instant the entry is stamped with: a punch
             // that waited across the lock point is refused (and the links written above are rolled back)
             var now = Now;
+            if (!amendment && r.Queued && r.SavedAtUtc is { } captured && captured.UtcDateTime < now.AddDays(-2))
+                throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "detection_capture", "Check the tablet clock and start the current shift before saving."));
             if (await MonthFinalAtAsync(r.ProductionDate, now)) throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate)));
             if (await MonthClosedAtAsync(r.ProductionDate, now) && !await LateOffline(now) && !(amendment && role == RegisterRoles.PlantQualityManager))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate)));
@@ -1450,7 +1464,7 @@ public sealed class RegisterService
             {
                 SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
                 CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason?.Trim(),
-                Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, null)],
+                Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, null) { RequestOrder = order, ApprovedThrough = amendment ? through : null }],
             };
             if (await _store.TryInsertAsync(s)) return ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false));
             throw new Abort(null);   // B10 (Astra M3): another request inserted this id first: nothing of this one is kept
@@ -2020,14 +2034,26 @@ public sealed class RegisterService
         return removed.Any(c => c.Decisions.LastOrDefault(d => d.Decision == Decisions.Void) is { } v && v.DuplicateOf == root.SubmissionId && v.DecidedAt > made)
             ? new ServiceError(ErrorKind.Conflict, "approval_copy_removed", CopyRemoved) : null;
     }
-    private static DateTime Made(Submission s) => s.Versions.Min(v => v.SubmittedAt);
+    private static SubmissionVersion FirstRequest(Submission s) => s.Versions.MinBy(v => v.VersionNo)!;
+    private static DateTime Made(Submission s) => FirstRequest(s).SubmittedAt;
+    private static long RequestOrder(Submission s) => FirstRequest(s).RequestOrder;
+    private static bool LaterRequest(Submission other, Submission pending)
+    {
+        var a = RequestOrder(other); var b = RequestOrder(pending);
+        if (a > 0 && b > 0) return a > b;
+        // Ambiguous legacy ties must not silently replace a posted value.
+        return Made(other) >= Made(pending);
+    }
+    private static bool ApprovedSince(Submission other, Submission pending) =>
+        FirstRequest(pending).ApprovedThrough is long seq && other.ApprovalSeq > 0
+            ? other.ApprovalSeq > seq : other.ApprovedAt > Made(pending);
     private static ServiceError? OvertakenBy(Submission change, IEnumerable<Submission> chain)
     {
-        var made = Made(change); var approved = chain.Where(c => c.SubmissionId != change.SubmissionId && c.AmendsSubmissionId is not null && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).ToList();
+        var approved = chain.Where(c => c.SubmissionId != change.SubmissionId && c.AmendsSubmissionId is not null && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).ToList();
         if (!change.IsReversal)
-            return approved.Any(c => c.IsReversal && c.ApprovedAt > made) ? new ServiceError(ErrorKind.Conflict, "approval_reversed_since", ReversedSince)
-                : approved.Any(c => !c.IsReversal && Made(c) > made) ? new ServiceError(ErrorKind.Conflict, "approval_newer_change", NewerChange) : null;
-        return approved.Any(c => c.IsReversal && c.ApprovedAt > made) && !approved.OrderBy(c => c.ApprovedAt).ThenBy(c => c.ApprovalSeq).Last().IsReversal
+            return approved.Any(c => c.IsReversal && ApprovedSince(c, change)) ? new ServiceError(ErrorKind.Conflict, "approval_reversed_since", ReversedSince)
+                : approved.Any(c => !c.IsReversal && LaterRequest(c, change)) ? new ServiceError(ErrorKind.Conflict, "approval_newer_change", NewerChange) : null;
+        return approved.Any(c => c.IsReversal && ApprovedSince(c, change)) && !approved.OrderBy(c => c.ApprovedAt).ThenBy(c => c.ApprovalSeq).Last().IsReversal
             ? new ServiceError(ErrorKind.Conflict, "approval_restored_since", RestoredSince) : null;
     }
     /// <summary>R129: the requests that were sent back and leave nobody anything to do: a cancellation (it was declined and the booking counts on;
@@ -2056,7 +2082,7 @@ public sealed class RegisterService
     {
         if (cur.IsReversal || cur.AmendsSubmissionId is not Guid up || await _store.GetAsync(up) is not { } target) return null;
         var inForceNow = await WeldBaseAsync(target, cur.SubmissionId);
-        if (_options.StageTraceability && cur.Kind == RegisterKinds.Rejection && cur.Current.MachineId == null &&
+        if (_options.StageTraceability && cur.Kind == RegisterKinds.Rejection && cur.Current.MachineId == null && !Stages.NoMachine(cur.Current.DetectionStage) &&
             !RegisterValidation.HistoricalNote(cur.Current,inForceNow))
             return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost);
         var errors = PunchRules.Check(_options, cur.Kind, cur.Current, inForceNow);
@@ -3021,7 +3047,7 @@ public sealed class RegisterService
                 var effective = mapped.FirstOrDefault(x=>x.Code==s.Code) ?? s;
                 IReadOnlyList<int> ids = _options.StageTraceability && IsDownstream(effective) && effective.Machines.Count==0
                     ? [] : StationMachines.AtStation(effective,mapped,available[s.ShopId].ToList());
-                rosters.Add(new(s.Code,s.Stage,shift,ids.Any()));
+                rosters.Add(new(s.Code,s.Stage,shift,IsDownstream(s) || ids.Any()));
                 if (s.Stage == Stages.Gdc) { casting.UnionWith(ids); castingRosters[(s.Code,shift)] = ids; }
                 if (s.Stage == Stages.Machining) machining.UnionWith(ids);
             }
@@ -3109,6 +3135,7 @@ public sealed class RegisterService
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
             CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow(), ConfirmedRules: _options.ConfirmedRules, CastingCells: _options.CastingCells,
+            ShopManagementReport: _options.ConfirmedRules && role == RegisterRoles.QualityManager && _options.ShopReportManagers?.Contains(u.Id) == true,
             MakerWorkflow: _options.Maker != null, DailyCells: allocated, AllocationDays: days, DailyRequired: _options.RequireDailyAssignments || _options.Allocations != null || !_options.Synthetic || history is {Length: >0},
             PreviousAllocationUntilUtc: carried.Length > 0
                 ? date.ToDateTime(_options.DailyAssignmentDeadline,DateTimeKind.Utc).AddMinutes(-330) : null,

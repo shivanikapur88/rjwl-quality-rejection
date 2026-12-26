@@ -59,7 +59,8 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
         return Operations.Select(x => x.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Operations.Length &&
             Stages.Detection.All(stage => Operations.Any(x => o.Points.Any(p => p.Stage == stage && p.Code == x.Point))) &&
             Assignments.All(x => x != null && x.Day != default && o.CastingCells?.Contains(x.Cell) == true &&
-                x.MachineId > 0 && x.ModelId > 0 && x.DieId > 0) && Assignments.Distinct().Count() == Assignments.Length;
+                x.MachineId > 0 && (x.ModelId > 0 && x.DieId > 0 || x.ModelId == 0 && x.DieId == 0)) && Assignments.Distinct().Count() == Assignments.Length &&
+            Assignments.GroupBy(a => (a.Day,a.MachineId)).All(g => g.Count()==1 || g.All(a=>a.ModelId>0));
     }
 
     public IEnumerable<DefectOption> Options(RegisterOptions o, string stage)

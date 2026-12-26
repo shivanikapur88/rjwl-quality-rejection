@@ -126,6 +126,7 @@ def daily(path):
         gap=None
         result=[]
         seen={}
+        declarations={}
         for number,r in enumerate(rows,2):
             if all(x is None for x in r):
                 if number==2: raise ValueError('Start the assignment list at row 2')
@@ -143,11 +144,15 @@ def daily(path):
                 if not isinstance(d,date): d=date.fromisoformat(str(d))
                 if d==date.min or (result and d.isoformat()!=result[0]['day']):
                     raise ValueError('Use one production day per workbook')
-                if not all(type(x) is int and 0<x<=2147483647 for x in (machine,model,die)):
+                idle = all(type(x) is int and x == 0 for x in (model,die))
+                if machine in declarations and (idle or declarations[machine]):
+                    raise ValueError('An idle machine needs exactly one row and no assignments')
+                if not all(type(x) is int and 0<x<=2147483647 for x in ((machine,) if idle else (machine,model,die))):
                     raise ValueError('Use positive register IDs up to 2147483647')
                 cell=clean(cell)
                 if len(cell)>40 or not cell.isprintable() or cell.startswith('='):
                     raise ValueError('Check the casting cell')
+                declarations[machine]=idle
                 key=(cell,machine,model,die)
                 if key in seen: raise ValueError(f'Duplicate of row {seen[key]}')
                 seen[key]=number
@@ -216,7 +221,12 @@ def main():
         ids.showErrorMessage=True
         ids.error='Use a positive register ID'
         s.add_data_validation(ids)
-        ids.add(f'C2:E{last}')
+        ids.add(f'C2:C{last}')
+        ids2=DataValidation(type='whole',operator='between',formula1='0',formula2='2147483647',allow_blank=False)
+        ids2.showErrorMessage=True
+        ids2.error='Use positive IDs or enter zero in both model and die for an idle machine'
+        s.add_data_validation(ids2)
+        ids2.add(f'D2:E{last}')
         from openpyxl.formatting.rule import FormulaRule
         from openpyxl.styles import Alignment
         s.page_setup.orientation='landscape'
@@ -252,6 +262,7 @@ def main():
             'Use a separate copy for one production day. Enter the date as YYYY-MM-DD.',
             'Use register IDs for machine, model and cavity. Do not substitute display numbers.',
             'One row represents one valid combination. Repeat a machine for each eligible model and cavity.',
+            'Idle machine: one row for the machine with model and cavity both 0. This is not an approved output count.',
             'Review missing cells, idle machines and changes separately. Do not overwrite an earlier day.',
             f'Start at row 2. This template covers {p.template_rows} rows. Request a larger template for longer lists.',
             'Amber marks incomplete entries, different dates or repeated combinations.',

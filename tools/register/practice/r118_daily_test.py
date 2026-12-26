@@ -27,6 +27,34 @@ class Daily(unittest.TestCase):
         self.s.append([self.day,*self.row])
         self.refs=[[*self.row,4,5,6]]
 
+    def test_r130_idle_declaration(self):
+        for n in (0, '0'):
+            self.s['D2']=n
+            self.s['E2']=n
+            self.assertIn('SYN-A,4,0,0',convert(self.w,self.refs,self.day))
+        self.s.append([self.day,*self.row])
+        with self.assertRaisesRegex(ValueError,'mix'):
+            convert(self.w,self.refs,self.day)
+
+    def test_r130_zero_is_atomic(self):
+        with TemporaryDirectory() as d:
+            path=Path(d)/'assignments.xlsx'
+            b=Workbook()
+            b.active.title=ID_TAB
+            b.active.append(HEADERS)
+            b.active.append([self.day,'SYN-A',4,0,0])
+            b.save(path)
+            self.assertEqual(0,daily(path)[0]['dieId'])
+            b.active['E2']=6
+            b.save(path)
+            with self.assertRaises(ValueError):
+                daily(path)
+            b.active['E2']=0
+            b.active.append([self.day,'SYN-A',4,5,6])
+            b.save(path)
+            with self.assertRaises(ValueError):
+                daily(path)
+
     def test_r119_symmetric_guards(self):
         with TemporaryDirectory() as d:
             path=Path(d)/'assignments.xlsx'

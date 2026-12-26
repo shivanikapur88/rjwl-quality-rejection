@@ -30,7 +30,7 @@ const assert=require('node:assert/strict');
    await send();} await button('Reject');
    if(stage==='GDC')await p.selectOption('[name=castingCell]','SYN-CELL-1');
    if(stage==='GDC'||stage==='MC')await check('category',stage==='MC'?'MR':'Casting');
-   await check('machineId');await check('defect');await model();await check('dieId');
+   if(direct)await check('machineId');else assert.equal(await p.locator('[name=machineId]').count(),0);await check('defect');await model();await check('dieId');
    assert.equal(await p.locator('[name=cavityUnreadable]').count(),0);
    await p.fill('[name=castingDate]','2026-12-10')
    await send();await p.locator('form .error:visible').waitFor();
@@ -41,7 +41,7 @@ const assert=require('node:assert/strict');
    await send();
    await p.waitForFunction(n=>document.querySelectorAll('#ledger tr').length===n,direct?3:2);
    const rows=await p.locator('#rates tr').evaluateAll(rs=>rs.map(r=>Array.from(r.cells,c=>c.textContent)));
-   assert.equal(rows.length,5);
+   assert.equal(rows.length,direct?5:4); if(!direct)assert.deepEqual(rows.slice(1).map(r=>r[1]).sort(),['Cavity','Customer','Model']);
    assert.equal(rows.filter(r=>r[5]==='2.00%').length,stage==='GDC'?4:direct?3:0);
    assert.match(await p.locator('#ledger').textContent(),/S22026-12-14 08:45/);
    await p.locator('#sheet > summary').click();

@@ -178,4 +178,47 @@ public class RegisterR124Tests
         Assert.False((options with { AllowPreviousAllocation = false }).CarriesAllocation(new DateOnly(2036, 3, 1), utc));   // the plant profile: never
         Assert.False((options with { Synthetic = false }).CarriesAllocation(new DateOnly(2036, 3, 1), utc));
     }
+
+    [Fact]
+    public void R130_Check_the_day_without_hiding_an_absent_shift()
+    {
+        var r=Build(Mc(20),Mc(80,shift:"S2"),Loss("MC","MR",25),Loss("MC","MR",5,shift:"S2"));
+        Assert.Empty(Table(r,"Output exceptions"));
+        var row=StageRow(r,"MC");
+        Assert.Equal(30m,row[4]);
+        Assert.DoesNotContain("Check deductions",row[5]?.ToString() ?? "");
+        var absent=Build(Mc(20),Loss("MC","MR",1,shift:"S2"));
+        Assert.Contains("Missing production",StageRow(absent,"MC")[5]?.ToString() ?? "");
+    }
+
+    [Fact]
+    public void R130_Cram_above_day_net_keeps_each_source_booking()
+    {
+        var r=Build(Mc(100),Loss("MC","Setting",5),Loss("PT","CRAM",49),Loss("FI","CRAM",49));
+        var excess=Table(r,"Daily CRAM excess");
+        Assert.Equal(2,excess.Count);
+        Assert.Equal(2,excess.Select(row=>row[^1]).Distinct().Count());
+        Assert.All(excess,row=>Assert.Equal(3L,Convert.ToInt64(row[4])));
+        Assert.Empty(Table(r,"Downstream link review"));
+    }
+
+    [Fact]
+    public void R130_Final_rework_remains_open_in_original_period_and_resolves_in_next()
+    {
+        var id = Guid.NewGuid(); var at = new DateTime(2036,9,20,1,0,0,DateTimeKind.Utc);
+        var final = new DateTime(2036,10,3,0,30,0,DateTimeKind.Utc);
+        var original = new Submission { SubmissionId=id, ShopId=1, StationCode="SYN",
+            ProductionDate=Day(20), ShiftCode="S1", Kind=RegisterKinds.Rework, CurrentVersion=1,
+            ApprovedVersion=1, ApprovedAt=at, Status=SubmissionStatus.Approved,
+            Versions=[new(1,new RegisterPayload {Quantity=1},1,at,null)],
+            Decisions=[new(1,Decisions.Approve,3,at,null,null,null,Seq:1),
+            new(1,Decisions.ReworkFail,2,final,null,null,null,Seq:2,EffectiveId:id,EffectiveVersion:1)] };
+        var prior=ManagementReport.Build("2036-09","S1+S2",true,at,final.AddDays(1),[],[],Models,Machines,_=>null,[original],confirmedRules:true);
+        Assert.Equal(0,Table(prior,"Recorded rework decisions").Single()[2]);
+        Assert.Equal(1,Table(prior,"Rework checks").Single()[1]);
+        var next=ManagementReport.Build("2036-10","S1+S2",true,final,final.AddDays(1),[],[],Models,Machines,_=>null,[],
+            confirmedRules:true,openingRework:[original],openingUtc:final);
+        var entry=Assert.Single(Table(next,"Opening rework for physical verification"));
+        Assert.Equal(1,entry[3]); Assert.Equal(1,entry[5]); Assert.Equal(0,entry[6]);
+    }
 }

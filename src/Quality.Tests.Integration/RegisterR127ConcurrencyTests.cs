@@ -270,7 +270,7 @@ public sealed partial class RegisterTests
             }
             e.Final = $"8 times one signature; selection first {whole}, alone first {alone}";
         });
-        await r.Case(13, "A reversal approved while a change is approved", ["approval_rules", "already_decided", "amends_changed", "approval_superseded"], async e =>
+        await r.Case(13, "A reversal approved while a change is approved", ["approval_reversed_since"], async e =>
         {
             int back = 0, kept = 0;
             for (var k = 0; k < 6; k++)
@@ -278,9 +278,21 @@ public sealed partial class RegisterTests
                 var root = await t.Posted(f, f.OpM, "MC-LINE", d, RegisterKinds.Rejection, MrOf(f, d)); var change = await Change(f.SupA, "MC-LINE", d, RegisterKinds.Rejection, MrOf(f, d) with { Remarks = "checked" }, root); var undo = await Change(f.SupB, "MC-LINE", d, RegisterKinds.Rejection, new(), root, true);
                 var (first, second) = k % 2 == 0 ? (change, undo) : (undo, change); var answers = new List<Task<Res>>();
                 Is(HttpStatusCode.OK, null, await r.AtWrite(e, "first approver", () => Decide(f.Pqm, first, 1, Decisions.Approve), answers, ("second approver", () => Decide(hod2, second, 1, Decisions.Approve))), "first");
-                if (answers[0].Result.Status == HttpStatusCode.OK) { if (second == undo) back++; else kept++; }
+                if (first == undo)
+                {
+                    Is(HttpStatusCode.Conflict, "approval_reversed_since", answers[0].Result, "stale change");
+                    Assert.Equal(0, await Approvals(change));
+                    kept++;
+                }
+                else
+                {
+                    Is(HttpStatusCode.OK, null, answers[0].Result, "reversal after change");
+                    Assert.Equal(1, await Approvals(change));
+                    back++;
+                }
+                Assert.Equal(1, await Approvals(undo));
             }
-            e.Final = $"6 bookings; the later approval is in force: removed {back}, kept {kept}";
+            e.Final = $"6 reversals; change approved first {back}, stale change refused {kept}";
         });
         await r.Case(14, "The final approval given twice", Decided, async e =>
         {
