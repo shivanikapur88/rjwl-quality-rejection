@@ -185,11 +185,11 @@ public sealed partial record ManagementReport
             var dayLoss = Qty(day);
             if (baseUnits is null || dayLoss <= baseUnits) continue;
             alert ??= reconciliation.Detail("Daily CRAM excess", "Day", "Stage", "Quantity", "Actual production", "Excess", "Coverage", "Booking");
-            var incomplete = reconciliation.Breakdown.Where(t=>t.Name=="Production checks").SelectMany(t=>t.Rows).Any(r=>
-                Equals(r[0],day.Key.ToString("yyyy-MM-dd")) && r[^1] is string label &&
-                label.Contains("Missing production",StringComparison.Ordinal));
+            var dayKey = day.Key.ToString("yyyy-MM-dd");
+            var coverage = reconciliation.Rows.FirstOrDefault(row => Equals(row[0], dayKey))?[^1] as string
+                ?? "Missing production";
             foreach (var f in day.OrderBy(x => x.SubmissionId))
-                alert.Rows.Add([day.Key.ToString("yyyy-MM-dd"), f.Payload.DetectionStage, f.Payload.Quantity, baseUnits, dayLoss-baseUnits, incomplete?"Missing production":"Recorded", f.SubmissionId.ToString()]);
+                alert.Rows.Add([day.Key.ToString("yyyy-MM-dd"), f.Payload.DetectionStage, f.Payload.Quantity, baseUnits, dayLoss-baseUnits, coverage, f.SubmissionId.ToString()]);
         }
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {
