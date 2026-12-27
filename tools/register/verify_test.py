@@ -21,6 +21,19 @@ def refused(r): return isinstance(r, SystemExit) and r.code not in (0, None)
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp) / 'out'; out.mkdir()
     def args(*names, **k): return types.SimpleNamespace(**{'out': out, 'names': list(names), 'label': '', 'seed': 7, 'workers': 2, 'part': 25, 'require': None, 'repeat': 2, 'resume': False, 'allow_resumed': False, 'port': 0, 'private': None, **k})
+    dpr_dir = out / 'dpr'
+    dpr_dir.mkdir()
+    marker = dpr_dir / 'first.xlsx'
+    marker.touch()
+    class Resumed:
+        kept = set(v.DPR_STEPS)
+        def forget(self, names): self.kept.difference_update(names)
+    saved = Resumed()
+    v.fresh_outputs(saved, dpr_dir, *v.DPR_STEPS)
+    ok(marker.exists() and len(saved.kept) == 5, 'a complete DPR group retains the workbooks and all results')
+    saved.kept.remove('DPR calculated again, cell by cell')
+    v.fresh_outputs(saved, dpr_dir, *v.DPR_STEPS)
+    ok(not marker.exists() and not saved.kept, 'a failed DPR conversion reruns the producer and all four checks')
     names = {v.UNIT: ['Quality.Tests.Unit.Alpha.one', 'Quality.Tests.Unit.Alpha.two'], v.SQL: ['Quality.Tests.Integration.Beta.three']}
     real = v.listed, v.run_part; ran = []
     v.listed = lambda dll: names[dll]

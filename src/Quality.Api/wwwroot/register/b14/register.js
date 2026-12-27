@@ -5198,7 +5198,19 @@
         }
         case 'draft': toast(res.blocked); again(); return;
         case 'busy': toast(BUSY); again(); return;
-        case 'left': say(T('An entry is still on this tablet. Check its status before closing your shift.')); redraw(); return;
+        case 'left': {
+          say(T('An entry is still on this tablet. Check its status before closing your shift.'));
+          // The local transaction has already refused Close. Do not wait for
+          // another context and handover request to explain the disabled button.
+          if (onCard()) {
+            const note = takeCloseNote();
+            if (note) {
+              card.querySelector('#closeNote')?.remove();
+              card.insertBefore(note, card.children[2] || null);
+            }
+          }
+          redraw(); return;
+        }
         case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
         case 'pending': say('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.', 'bad', res.mark); redraw(); return;
         case 'unavailable': toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); again(); return;

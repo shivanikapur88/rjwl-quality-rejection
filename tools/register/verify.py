@@ -343,6 +343,19 @@ def walk(a):
     return s.close()
 
 
+DPR_STEPS = ('DPR in both layouts', 'DPR calculated again, cell by cell',
+             'layout before a dashboard, dpr', 'layout before a dashboard, recalculated',
+             'DPR read back after the calculation')
+
+
+def fresh_outputs(s, path, *steps):
+    # A generation and every check of its files form a single resume unit.
+    if not path.is_dir() or not set(steps) <= s.kept:
+        s.forget(steps)
+        shutil.rmtree(path, ignore_errors=True)
+        path.mkdir()
+
+
 def kit(a):
     if not a.names: sys.exit('kit: name the demo.json of a walkthrough (files/catalogue.*/demo.json). The kit has not been built.')
     if len(a.names) > 1: os.environ['PRACTICE_AXE'] = str(Path(a.names[1]).resolve())
@@ -352,7 +365,7 @@ def kit(a):
     if a.resume and not (k / 'demo.json').is_file(): sys.exit('--resume: the folder of the kit is gone. Nothing has run.')
     if not a.resume: shutil.rmtree(k, ignore_errors=True); (k / 'screens').mkdir(parents=True); shutil.copy(a.names[0], k / 'demo.json')
     def fresh(path, *steps):
-        if not set(steps) <= s.kept: s.forget(steps); shutil.rmtree(path, ignore_errors=True); path.mkdir()
+        fresh_outputs(s, path, *steps)
     def step(name, cmd, cwd=ROOT, **env):
         if name in s.kept: return True
         t = time.time(); r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors='replace', env={**os.environ, **env}); text = clean(r.stdout + r.stderr)
@@ -372,12 +385,12 @@ def kit(a):
         for f in ('Worked-shift', 'Machine-master-blank', 'Management-review', 'Approval-movements'): step(f'workbook audit {f}', [py, f'{here}/workbook_audit.py', str(k / f'{f}.xlsx')])
         month = a.out / 'month'; fresh(month, 'synthetic month', 'month in Excel and PDF')
         if step('synthetic month', ['dotnet', str(UNIT), '-noColor', '-class', '*R124Month*'], R124_MONTH_DIR=str(month)): step('month in Excel and PDF', [py, f'{here}/r124_month.py', str(month), str(k)])
-        examples = a.out / 'examples'; fresh(examples, 'daily, monthly and DPR examples', 'every output against a second calculation', 'a long table in the short print')   # R127: one month through every output, worked out a second time
+        examples = a.out / 'examples'; fresh(examples, 'daily, monthly and DPR examples', 'every output against a second calculation', 'a long table in the short print', 'Morning, Period, Management and dashboard cards')   # R127: one month through every output, worked out a second time
         if step('daily, monthly and DPR examples', ['dotnet', str(UNIT), '-noColor', '-class', '*R127Examples*'], R127_EXAMPLES_DIR=str(examples)):
             step('every output against a second calculation', [py, f'{here}/r127_reconcile.py', str(examples), str(k), str(examples / 'result.json')])
             step('a long table in the short print', ['node', f'{here}/r127-long.cjs', str(examples / 'monthly.json')])
             step('Morning, Period, Management and dashboard cards', ['node', f'{here}/r128-reports.cjs', str(examples / 'monthly.json')])
-        dpr = a.out / 'dpr'; shutil.rmtree(dpr, ignore_errors=True); dpr.mkdir()   # R128: both DPR layouts written, calculated again by LibreOffice, compared cell by cell and read back
+        dpr = a.out / 'dpr'; fresh(dpr, *DPR_STEPS)   # R128: both DPR layouts written, calculated again by LibreOffice, compared cell by cell and read back
         if step('DPR in both layouts', ['dotnet', str(UNIT), '-noColor', '-class', '*R128DprLayoutTests'], R128_DPR_DIR=str(dpr)) and step('DPR calculated again, cell by cell', [py, f'{here}/r128_dpr_roundtrip.py', str(dpr)]):
             for d in (dpr, dpr / 'recalculated'): step(f'layout before a dashboard, {d.name}', ['node', 'tools/register/e2e/dpr_layout.js', '--check', str(d)])
             step('DPR read back after the calculation', ['dotnet', str(UNIT), '-noColor', '-class', '*R128DprLayoutTests'], R128_DPR_READ=str(dpr / 'recalculated'))
