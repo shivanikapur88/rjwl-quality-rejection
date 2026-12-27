@@ -64,6 +64,12 @@ public static class RegisterModelConfig
 /// and version), then the appended version or decision row. Zero rows updated means someone else decided first.</summary>
 public sealed class EfRegisterStore : IRegisterStore
 {
+    // SQL text only. Approval signatures still use the canonical payload JSON.
+    private static readonly System.Text.Json.JsonSerializerOptions StorageJson = new(RegisterPayload.Json)
+    {
+        Encoder=System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.BasicLatin,
+            System.Text.Unicode.UnicodeRanges.Devanagari)
+    };
     private readonly MasterDbContext _db;
     public Task<RegisterHold?> FindHoldAsync(int shop, string tag, Guid? root) =>
         _db.RegisterIssues.AsNoTracking().Where(i => i.ShopId == shop && i.Issue == 8 && i.Ref != null &&
@@ -423,11 +429,11 @@ public sealed class EfRegisterStore : IRegisterStore
     // The immutable first version owns the order. Old readers ignore the reserved JSON members.
     private static string StoredPayload(SubmissionVersion v)
     {
-        if (v.RequestOrder == 0) return v.Payload.ToJson();
+        if (v.RequestOrder == 0) return System.Text.Json.JsonSerializer.Serialize(v.Payload, StorageJson);
         var json = System.Text.Json.Nodes.JsonNode.Parse(v.Payload.ToJson())!.AsObject();
         json["_requestOrder"] = v.RequestOrder;
         json["_approvedThrough"] = v.ApprovedThrough;
-        return json.ToJsonString();
+        return json.ToJsonString(StorageJson);
     }
 
     private static SubmissionVersion ReadVersion(RegisterVersionRow v)
@@ -469,7 +475,7 @@ public sealed class EfRegisterStore : IRegisterStore
         var n = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.CurrentVersion, next.VersionNo).SetProperty(x => x.Status, SubmissionStatus.Submitted));
         if (n != 1) { await tx.RollbackAsync(); return false; }
-        _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = id, VersionNo = next.VersionNo, Payload = next.Payload.ToJson(), SubmittedBy = next.SubmittedBy, SubmittedAt = next.SubmittedAt, Note = next.Note, Route = next.Route });
+        _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = id, VersionNo = next.VersionNo, Payload = System.Text.Json.JsonSerializer.Serialize(next.Payload, StorageJson), SubmittedBy = next.SubmittedBy, SubmittedAt = next.SubmittedAt, Note = next.Note, Route = next.Route });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         await tx.CommitAsync();
         return true;

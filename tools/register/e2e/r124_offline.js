@@ -86,7 +86,13 @@ async function fault_storm(browser, base) {
   const context = await tablet(browser, m);
   try {
     let healed = false; const used = {};
-    m.fault = k => { if (healed || k !== 'submit') return null; const x = r(), f = x < .25 ? 'lost' : x < .5 ? 'reply' : x < .65 ? 'busy' : x < .8 ? 'slow' : null; used[f] = (used[f] || 0) + 1; return f; };
+    // The fault order must not consume the random stream used for tablet actions.
+    const cycle=['lost','reply','busy','slow',null,'lost',null,'reply',null];
+    let attempt=0;
+    m.fault = k => {
+      if (healed || k !== 'submit') return null;
+      const f=cycle[attempt++ % cycle.length]; used[f]=(used[f]||0)+1; return f;
+    };
     const tabs = [await tab(context, base), await tab(context, base)];
     for (let i = 1; i <= n; i++) {
       const t = r() < .5 ? 0 : 1, x = r();

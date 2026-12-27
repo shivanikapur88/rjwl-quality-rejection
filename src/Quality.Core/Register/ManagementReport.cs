@@ -17,11 +17,12 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
 {
     /// <summary>R127: the one production day of a daily report (yyyy-MM-dd). Null: the whole month.</summary>
     public string? Day { get; private init; }
-    private string PeriodName => Day ?? Month;
+    public bool AssignedShops { get; internal set; }
+    private string PeriodName => (Day ?? Month) + (AssignedShops ? " • Assigned shops only" : "");
     public void AddExceptions(IReadOnlyList<Submission> selected, (int Open, int Confirmed) issues, int unclosed)
     {
         var exceptions = Tables.Single(t => t.Name == "Open review").Detail("Exception summary", "Check", "Count");
-        exceptions.Rows.Add(["Missing machine counts", Tables.Single(t => t.Name == "Daily reconciliation").Breakdown.Single(x => x.Name == "Production checks")
+        exceptions.Rows.Add(["Missing machine counts (MC)", Tables.Single(t => t.Name == "Daily reconciliation").Breakdown.Single(x => x.Name == "Production checks")
             .Rows.Count(x => x[^1] is string label && label.Contains("Missing production",StringComparison.Ordinal))]);
         var settled = RegisterService.Settled(selected);
         foreach (var status in new[] { SubmissionStatus.Submitted, SubmissionStatus.Verified, SubmissionStatus.Returned })
@@ -501,12 +502,12 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 carried ??= outcomes.Detail("Opening rework for physical verification", "Day", "Shift", "Booking", "Quantity", "Pass", "Fail", "Awaiting result");
                 var late = results.Where(d=>d.DecidedAt>=opened && Matches(d)).ToArray();
                 carried.Rows.Add([root.ProductionDate.ToString("yyyy-MM-dd"),root.ShiftCode,root.SubmissionId.ToString(),
-                    effective.Current.Quantity, late.Count(d=>d.Decision==Decisions.ReworkPass),late.Count(d=>d.Decision==Decisions.ReworkFail),late.Length==0?1:0]);
+                    effective.Current.Operations ?? effective.Current.Quantity, late.Count(d=>d.Decision==Decisions.ReworkPass),late.Count(d=>d.Decision==Decisions.ReworkFail),late.Length==0?1:0]);
             }
         }
         var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables) { Day = only?.ToString("yyyy-MM-dd") };
         report.Analytics(first, through ?? current.Select(f => f.ProductionDate).DefaultIfEmpty(first).Max(),
-            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target, confirmedRules, from0);
+            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target, confirmedRules, from0, scopedRework == null ? current : PostedView.Resolve(scopedRework));
         return report;
     }
 }

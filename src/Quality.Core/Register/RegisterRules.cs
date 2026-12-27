@@ -29,9 +29,29 @@ public static class RegisterValidation
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
         // R128: no text without a limit (the form's own limits). A longer text already stored may stay when another field is corrected.
         Need(!(p.Remarks?.Length > 500) || p.Remarks == before?.Remarks, "Keep the remarks to 500 characters.");
-        Need(new[] { p.Category, p.DetectionStage, p.SourceStage, p.Defect, p.CastingCell, p.ProductionStage, p.WheelId, p.CastingShift, p.LeakResult, p.ReworkStage, p.ReworkOperation, p.FromLocation,
-            p.ToLocation, p.Direction, p.WipLocation, p.WipBoundary, p.DeviceCapturedAt, p.DetectionSource, p.DetectionShift, p.DetectedLocal, p.BookingPoint, p.WorkLocation }
-            .All(t => t is null || t.Length <= 200) || before is not null, "One of the texts is too long.");
+        Need(p.Category is not { Length: > 200 } || p.Category == before?.Category, "Category is limited to 200 characters.");
+        Need(p.DetectionStage is not { Length: > 200 } || p.DetectionStage == before?.DetectionStage, "Detection stage is limited to 200 characters.");
+        Need(p.SourceStage is not { Length: > 200 } || p.SourceStage == before?.SourceStage, "Source stage is limited to 200 characters.");
+        Need(p.Defect is not { Length: > 200 } || p.Defect == before?.Defect, "Defect is limited to 200 characters.");
+        Need(p.CastingCell is not { Length: > 200 } || p.CastingCell == before?.CastingCell, "Casting cell is limited to 200 characters.");
+        Need(p.ProductionStage is not { Length: > 200 } || p.ProductionStage == before?.ProductionStage, "Production stage is limited to 200 characters.");
+        Need(p.WheelId is not { Length: > 200 } || p.WheelId == before?.WheelId, "Wheel ID is limited to 200 characters.");
+        Need(p.CastingShift is not { Length: > 200 } || p.CastingShift == before?.CastingShift, "Casting shift is limited to 200 characters.");
+        Need(p.LeakResult is not { Length: > 200 } || p.LeakResult == before?.LeakResult, "Leak result is limited to 200 characters.");
+        Need(p.ReworkStage is not { Length: > 200 } || p.ReworkStage == before?.ReworkStage, "Rework stage is limited to 200 characters.");
+        Need(p.ReworkOperation is not { Length: > 200 } || p.ReworkOperation == before?.ReworkOperation, "Rework operation is limited to 200 characters.");
+        Need(p.FromLocation is not { Length: > 200 } || p.FromLocation == before?.FromLocation, "From location is limited to 200 characters.");
+        Need(p.ToLocation is not { Length: > 200 } || p.ToLocation == before?.ToLocation, "To location is limited to 200 characters.");
+        Need(p.Direction is not { Length: > 200 } || p.Direction == before?.Direction, "Direction is limited to 200 characters.");
+        Need(p.WipLocation is not { Length: > 200 } || p.WipLocation == before?.WipLocation, "Wip location is limited to 200 characters.");
+        Need(p.WipBoundary is not { Length: > 200 } || p.WipBoundary == before?.WipBoundary, "Wip boundary is limited to 200 characters.");
+        Need(p.DeviceCapturedAt is not { Length: > 200 } || p.DeviceCapturedAt == before?.DeviceCapturedAt, "Device captured at is limited to 200 characters.");
+        Need(p.DetectionSource is not { Length: > 200 } || p.DetectionSource == before?.DetectionSource, "Detection source is limited to 200 characters.");
+        Need(p.DetectionShift is not { Length: > 200 } || p.DetectionShift == before?.DetectionShift, "Detection shift is limited to 200 characters.");
+        Need(p.DetectedLocal is not { Length: > 200 } || p.DetectedLocal == before?.DetectedLocal, "Detected local is limited to 200 characters.");
+        Need(p.BookingPoint is not { Length: > 200 } || p.BookingPoint == before?.BookingPoint, "Booking point is limited to 200 characters.");
+        Need(p.WorkLocation is not { Length: > 200 } || p.WorkLocation == before?.WorkLocation, "Work location is limited to 200 characters.");
+        Need(p.SelectionTrace?.Proof is not { Length: > 4096 }, "The machine reading proof is too long.");
         static bool Pos(int? n, int max = 99999) => n is > 0 && n <= max;
         switch (kind)
         {
@@ -103,6 +123,7 @@ public static class RegisterValidation
             default: e.Add("Unknown action."); break;
         }
         if (p.SelectionTrace is { } a && (a.Method is not ("qr" or "selection" or "repeat") ||
+            a.Source==null && (a.SuggestedModel!=null || a.SuggestedDie!=null || a.Proof!=null || a.Changed) ||
             a.Machine != p.MachineId || a.Source is not (null or "GDC" or "LTM" or "VMC" or "SYN-LTM") ||
             a.Counter is < 0 or > 99999 || (a.Observed == null) != (a.Counter == null) ||
             (a.Source == null) != (a.Counter == null) ||

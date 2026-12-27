@@ -170,6 +170,7 @@ public sealed record RegisterPayload
         var list = new List<FieldChange>();
         foreach (var n in names)
         {
+            if (n=="selectionTrace") continue; // immutable observation, never a corrected input
             var va = ja.TryGetProperty(n, out var x) ? x.ToString() : null; var vb = jb.TryGetProperty(n, out var y) ? y.ToString() : null;
             if (va != vb) list.Add(new FieldChange(n, va, vb));
         }

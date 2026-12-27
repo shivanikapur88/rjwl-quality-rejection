@@ -192,6 +192,13 @@ public class RegisterR124Tests
     }
 
     [Fact]
+    public void R132_Cram_excess_keeps_missing_production_visible()
+    {
+        var r=Build(Mc(2),Loss("MC","MR",1,machine:2),Loss("PT","CRAM",3));
+        Assert.Contains("Missing production", Assert.Single(Table(r,"Daily CRAM excess"))[5]?.ToString() ?? "");
+    }
+
+    [Fact]
     public void R130_Cram_above_day_net_keeps_each_source_booking()
     {
         var r=Build(Mc(100),Loss("MC","Setting",5),Loss("PT","CRAM",49),Loss("FI","CRAM",49));

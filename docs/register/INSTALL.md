@@ -1,4 +1,10 @@
-# R131 engineering candidate | Isolated verification only
+# R132 engineering candidate | Isolated verification only
+
+Read docs/register/R132_REVIEW.md. No schema change from R131. The register remains disabled with two levels. Leave assistance off, with no source or dashboard configured. No plant use.
+
+For a disposable upgrade, drain or reconcile every pending entry on its original build first. Preserve the original directory, identity and protected key ring. The R132 Data Protection application name is Quality.Register. Use a dedicated key ring shared only between authorised copies of this service. Moving an R132 installation must preserve both the name and key access. The former directory discriminator makes earlier proofs and previews incompatible even with the same keys. Do not strip evidence or reset capture times to force acceptance. Finish outstanding work in the original isolation boundary or stop for review. Recreate previews after an upgrade. On return, restore the matching directory, identity, keys, settings and databases together.
+
+## R131 engineering candidate | Isolated verification only
 
 **Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
 
@@ -20,7 +26,7 @@ Use only on disposable test infrastructure. Read R130_REVIEW.md before using the
 
 Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. The package holds only the scripts meant for a plant database. The runbook also names a development-only script for placeholder machines, which is never run at the plant and is not supplied.
 
-R125 to R131 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
+R125 to R132 add no script: an R124 database needs none of them again. R124 adds no tables or columns over R112. It adds script 29, one index on the bookings table. Script 27 changes one thing in the listing: with snapshot reading off it now takes its three read locks once, at the start. Run it again also when upgrading from R123. Script 15 gives one more read right (see "R124 database version check").
 
 * Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–29 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
 * Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 29 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.

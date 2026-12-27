@@ -275,7 +275,7 @@ public sealed class RegisterSheetsService
         var shops = allShops.Where(s => s.ShopCode == ShopCodes.Cnc && (authorised == null || authorised.Contains(s.Id))).Select(s => s.Id).ToList();
         if (!shopReader && shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
-        var scope = authorised ?? (_options.StageTraceability ? null : shops);
+        var scope = authorised ?? (_options.StageTraceability || _options.ConfirmedRules ? null : shops);
         var wholeMonth = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
         var period = only is null ? wholeMonth : wholeMonth.Where(s => s.ProductionDate == only).ToList();
         bool Chosen(Submission s) => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift;
@@ -322,28 +322,28 @@ public sealed class RegisterSheetsService
                 x => stageOf.GetValueOrDefault(x.StationCode, "")), models,
                 allMachines.ToDictionary(m => m.Id, m => m.MachineCode), customer);
         }
+        report.AssignedShops=shopReader;
+        IReadOnlyList<Submission> exceptionRows = _options.ConfirmedRules ? scopedPeriod : selected;
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
         // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
-        foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
+        foreach (var k in exceptionRows.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
             var status = (await CloseOf(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
         if (_options.ConfirmedRules)
         {
-            // Second review M-C: late rejections are listed for every shop (a GDC one changes a closed shift's totals too),
-            // while the unclosed-shift list above stays the Machine Shop's.
             var names = allShops.ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
-            var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, only ?? first, only ?? end.AddDays(-1), null, null, null, 0));
+            var wide = period;
             var late = report.Tables.Single(t => t.Name == "Open review")
                 .Detail("Received after shift close", "Day", "Shift", "Shop", "Station", "Received IST", "Status", "Booking");
             late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
                 CloseOf, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
-        var holds = await _store.ReportHoldsAsync(authorised ?? shops, only ?? first, only?.AddDays(1) ?? end, shift);
+        var holds = await _store.ReportHoldsAsync(authorised ?? (_options.ConfirmedRules ? allShops.Select(s=>s.Id).ToList() : shops), only ?? first, only?.AddDays(1) ?? end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
         report.AddHolds(holds, now, await _store.ChainsAsync(links), _options.ConfirmedRules);
-        report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
+        report.AddExceptions(exceptionRows, (holds.Count(h => h.Closed == null && h.Resolved == null),
             holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
         if (_options.ConfirmedRules)
         {

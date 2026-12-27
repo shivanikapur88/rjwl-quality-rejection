@@ -479,3 +479,9 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   /* A short table may move intact. Carry its section title onto the same page. */
   .mgPrint details:has(> .mgShort):not(:has(.mgScroll:not(.mgShort))) { break-inside:avoid }
 }
+
+/* Indicators remain visible when the register's summary layout uses flex. */
+:is(#verification131,#maker131,.scan132) details > summary::before,
+details.scan132 > summary::before { content:"▸"; margin-inline-end:.45rem }
+:is(#verification131,#maker131) details[open] > summary::before,
+details.scan132[open] > summary::before { content:"▾" }
