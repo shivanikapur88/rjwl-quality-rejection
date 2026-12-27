@@ -73,10 +73,11 @@ function createPracticeServer(data, opts) {
       ...d,binding:'booking',boundId:s.submissionId,boundVersion:d.versionNo,reason:null
     }));
   }
-  function view(s) {
+  function view(s, detail=false) {
     const prev = s.versions.find(v => v.versionNo === s.currentVersion - 1)?.payload, cur = current(s), shown = v => v === undefined ? null : v === true ? 'True' : v === false ? 'False' : String(v);
     const names = prev ? [...new Set([...Object.keys(prev), ...Object.keys(cur)])].sort() : [];
-    return { outcomes:dispositions(s),outcome:dispositions(s).at(-1)??null, submission: JSON.parse(JSON.stringify({ ...s, current: cur, approvedPayload: approvedPayload(s) })), statusText: statusText(s), awaiting: awaitingOf(s),
+    const outcomes=detail===true&&s.kind==="Rework"&&!s.amendsSubmissionId?dispositions(s):null;
+    return { outcomes,outcome:outcomes?.filter(x=>x.versionNo===s.currentVersion).at(-1)??null, submission: JSON.parse(JSON.stringify({ ...s, current: cur, approvedPayload: approvedPayload(s) })), statusText: statusText(s), awaiting: awaitingOf(s),
       changesFromPrevious: names.map(field => ({ field, before: shown(prev[field]), after: shown(cur[field]) })).filter(c => c.before !== c.after) };
   }
 
@@ -549,10 +550,10 @@ function createPracticeServer(data, opts) {
       const prior=dispositions(s).find(d=>d.versionNo===b.version);
       if(prior){
         if(prior.decision!==b.decision||prior.decidedBy!==u.id||prior.note!==note)no(CONFLICT,'outcome_recorded','Result already recorded.');
-        return view(s);
+        return view(s,true);
       }
       s.decisions.push({versionNo:b.version,decision:b.decision,decidedBy:u.id,decidedAt:now(),note,signature:null,duplicateOf:null,reasonCode:null});
-      opts.changed?.(b.decision,s);return view(s);
+      opts.changed?.(b.decision,s);return view(s,true);
     }
     const status = checkDecision(u, s, b), old = status === 'Approved' && s.amendsSubmissionId && overtaken(s); if (old) no(CONFLICT, ...old);
     if (status === 'Approved' && s.amendsSubmissionId && !s.isReversal) {
@@ -789,7 +790,7 @@ function createPracticeServer(data, opts) {
     if (p === 'submissions/counts') return countRows(filtered(u, q));
     if (p === 'submissions/behind') return [];
     if (p === 'submissions/watermark') return String(++seq);
-    if (/^submissions\/[^/]+$/.test(p)) { const s = get(id); return s && mayRead(u, s) ? view(s) : no(MISSING, 'not_found', 'Entry not found.'); }
+    if (/^submissions\/[^/]+$/.test(p)) { const s = get(id); return s && mayRead(u, s) ? view(s,true) : no(MISSING, 'not_found', 'Entry not found.'); }
     if (p === 'review/rows') return reviewRows(u, q);
     if (p === 'review/summary') return reviewSummary(u, q);
     if (/^decisions\/group\/[^/]+$/.test(p)) return settle(u, p.split('/')[2].toLowerCase(), false);

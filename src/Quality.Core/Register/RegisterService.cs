@@ -827,6 +827,10 @@ public sealed class RegisterService
                 // Absolute capture and the plant-local minute must agree, including overnight.
                 // An offline receipt can arrive much later. It cannot attest to device authenticity.
                 var confirmedHold = _options.ConfirmedRules && Tag(p) != "";
+                if (valid && before==null && queued && !confirmedHold && DateTimeOffset.TryParseExact(p.DeviceCapturedAt,
+                    "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal,out var originalStamp) && originalStamp.UtcDateTime<Now.AddDays(-2))
+                    return ("offline_expired",OfflineExpired,[]);
                 if (valid && before == null && (_options.AutomaticDetection || p.DeviceCapturedAt != null || p.DetectionSource != null) &&
                     (p.DetectionSource != (confirmedHold ? "hold" : "tablet") || !DateTimeOffset.TryParseExact(p.DeviceCapturedAt, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
                          System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var stamp) ||
@@ -1451,7 +1455,7 @@ public sealed class RegisterService
             // that waited across the lock point is refused (and the links written above are rolled back)
             var now = Now;
             if (!amendment && r.Queued && r.SavedAtUtc is { } captured && captured.UtcDateTime < now.AddDays(-2))
-                throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "detection_capture", "Check the tablet clock and start the current shift before saving."));
+                throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "offline_expired", OfflineExpired));
             if (await MonthFinalAtAsync(r.ProductionDate, now)) throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate)));
             if (await MonthClosedAtAsync(r.ProductionDate, now) && !await LateOffline(now) && !(amendment && role == RegisterRoles.PlantQualityManager))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate)));
@@ -1460,14 +1464,14 @@ public sealed class RegisterService
             if (!r.IsReversal && (_options.AllowPreviousAllocation || _options.Allocations != null) && _options.Maker?.Check(_options, station.Stage, r.Kind,
                 r.Payload, r.ProductionDate, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, heldAt ?? now) is string issue)
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "maker_workflow", issue));
-            if (!amendment && r.Payload.SelectionTrace is {Source:not null} &&
-                (!_options.Synthetic || _options.CheckSignal?.Invoke(u.Id,r,now)!=true))
+            if (r.Payload.SelectionTrace is { } trace && (amendment || r.IsReversal ||
+                trace.Source != null && (!_options.Synthetic || _options.CheckSignal?.Invoke(u.Id,r,now)!=true)))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
             var s = new Submission
             {
                 SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
                 CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason?.Trim(),
-                Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, null) { RequestOrder = order, ApprovedThrough = amendment ? through : null }],
+                Versions = [new SubmissionVersion(1, WithoutProof(r.Payload), u.Id, now, null) { RequestOrder = order, ApprovedThrough = amendment ? through : null }],
             };
             if (await _store.TryInsertAsync(s)) return ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false));
             throw new Abort(null);   // B10 (Astra M3): another request inserted this id first: nothing of this one is kept
@@ -1500,6 +1504,10 @@ public sealed class RegisterService
     /// Not compared, because they describe the delivery and not the action: the app version, the queue flag and the time the tablet kept
     /// the entry; and everything the server adds (times, status, decisions, later versions). The detection time, its source and the
     /// device time are part of the values. A reason is stored trimmed, and an empty one is no reason.</summary>
+    // Proof is transport-only. The observation remains part of the signed action.
+    private static RegisterPayload WithoutProof(RegisterPayload payload) =>
+        payload.SelectionTrace is { Proof: not null } t ? payload with { SelectionTrace=t with { Proof=null } } : payload;
+    private const string OfflineExpired = "Not accepted. The two-day offline limit has passed. The original entry remains on this tablet.";
     private static bool SameAction(Submission stored, CurrentUser u, SubmitRequest r)
     {
         static string Said(string? reason) => reason?.Trim() ?? "";
@@ -1507,7 +1515,7 @@ public sealed class RegisterService
         return stored.CreatedBy == u.Id && stored.Kind == r.Kind && stored.StationCode == r.StationCode && stored.ProductionDate == r.ProductionDate && stored.ShiftCode == r.ShiftCode
             && stored.AmendsSubmissionId == r.AmendsSubmissionId && stored.IsReversal == r.IsReversal
             && string.Equals(Said(stored.Reason), Said(r.Reason), StringComparison.Ordinal)
-            && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload);
+            && ApprovalSignature.PayloadHash(WithoutProof(first.Payload)) == ApprovalSignature.PayloadHash(WithoutProof(r.Payload));
     }
 
     /// <summary>A retry of the same punch (same id, same person, same content) gets the same answer; anything else is refused.
@@ -1695,6 +1703,16 @@ public sealed class RegisterService
         // R129: said when the maker presses Save, not only when the HOD tries to approve it, and before the values are checked
         if (s.AmendsSubmissionId is not null && await OvertakenAsync(s, await RootOfAsync(s)) is { } overtaken)
             return overtaken.Code == "approval_reversed_since" ? Fail<SubmissionView>(ErrorKind.Conflict, "correction_reversed_since", CorrectionReversedSince) : Fail<SubmissionView>(ErrorKind.Conflict, "correction_overtaken", CorrectionOvertaken);
+        if (r.Payload.SelectionTrace != null && r.Payload.SelectionTrace != s.Current.SelectionTrace)
+            return Fail<SubmissionView>(ErrorKind.Validation,"machine_observation","Check the machine selection again.");
+        // Only the server may carry the original observation forward. A changed
+        // machine leaves the reading in version history, never on the new machine.
+        var kept = WithoutProof(s.Current).SelectionTrace;
+        if (kept != null && (kept.Machine!=r.Payload.MachineId || s.IsReversal)) kept=null;
+        if (kept != null && (s.Current.ModelId!=r.Payload.ModelId || s.Current.DieId!=r.Payload.DieId ||
+            s.Current.CastingCell!=r.Payload.CastingCell || s.Current.Produced!=r.Payload.Produced))
+            kept=kept with {Changed=true, UsedCount=false};
+        r=r with {Payload=r.Payload with {SelectionTrace=kept}};
         string? correctionStage = null;
         if (!s.IsReversal)
         {
@@ -1790,6 +1808,8 @@ public sealed class RegisterService
         // entry leaves and the day it goes to: its answer is month_final, never month_closed (whose text offers an HOD amendment)
         // R84 (Astra R83 follow-up L1): BOTH days are checked for a final month before EITHER is checked for a closed one, so a final
         // destination month is never hidden behind the source month's closure
+        if (r.Payload.SelectionTrace != null)
+            return Fail<SubmissionView>(ErrorKind.Validation,"machine_observation","Check the machine selection again.");
         var rebookDays = new[] { s.ProductionDate, r.ProductionDate };
         var checkAt = Now;
         foreach (var day in rebookDays)
@@ -1884,7 +1904,7 @@ public sealed class RegisterService
         if (!(IsRebooked(s) && s.Decisions.Last(d => d.Decision == Decisions.Void) is { } link && link.DuplicateOf == already.SubmissionId)) return null;
         var first = already.Versions.OrderBy(v => v.VersionNo).First();
         var same = link.VersionNo == r.ExpectedVersion && already.StationCode == r.StationCode && already.ProductionDate == r.ProductionDate && already.ShiftCode == r.ShiftCode
-                   && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload)
+                   && ApprovalSignature.PayloadHash(WithoutProof(first.Payload)) == ApprovalSignature.PayloadHash(WithoutProof(r.Payload))
                    && string.Equals(first.Note is { Length: > 0 } fn ? fn : null, note, StringComparison.Ordinal);
         return same ? ServiceResult<SubmissionView>.Ok(V(already)) : RebookedElsewhere("rebook_differs", already,
             "This entry was already booked again at {0} · {1} · shift {2} (entry {3}). Your change was not made. To change it, correct that entry.");

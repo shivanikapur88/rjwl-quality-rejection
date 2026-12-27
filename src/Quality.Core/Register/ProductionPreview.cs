@@ -9,8 +9,14 @@ public sealed record SelectionTrace(string Method, int Machine, int? SuggestedMo
 // A row represents a gross shift total for one uninterrupted model run. Never sum counters.
 public sealed record ProductionSignal(int MachineId, int ModelId, [property: System.Text.Json.Serialization.JsonRequired] int Actual, DateTimeOffset At,
     string Shift, DateOnly Day, string Source, string Run, string? Cell, int? DieId, string? Customer);
-public sealed record ProductionPreview(string State, ProductionSignal? Signal = null, string? Proof = null)
+public sealed record ProductionPreview(string State, ProductionSignal? Signal = null, string? Proof = null, int? ModelOnly = null)
 {
+    private static bool InShift(ProductionSignal row)
+    {
+        var local=row.At.ToOffset(TimeSpan.FromMinutes(330));
+        return DateOnly.FromDateTime(local.DateTime.AddHours(-6))==row.Day &&
+            (local.Hour is >=6 and <18 ? "S1" : "S2")==row.Shift;
+    }
     public static ProductionPreview Read(string? path, RegisterContext context, int machine, DateTimeOffset now)
     {
         if (!context.Synthetic || string.IsNullOrWhiteSpace(path)) return new("off");
@@ -27,20 +33,35 @@ public sealed record ProductionPreview(string State, ProductionSignal? Signal = 
             if (rows == null || rows.Any(x => x == null)) return new("invalid");
             var selected = rows.Where(x => x.MachineId == machine && x.Shift == shift.ShiftCode &&
                 x.Day == shift.ProductionDate).ToArray();
+            // Multiple allocated cavities can establish the model, never the wheel
+            // or a per-cavity output. Require independent, fresh rows for the set.
+            if (station.Stage=="GDC" && selected.Length>0)
+            {
+                var first=selected[0];
+                var dies=(context.DailyCells ?? []).Where(c=>c.Day==first.Day && c.MachineId==machine &&
+                    c.ModelId==first.ModelId && c.Cell==first.Cell && c.DieId>0).Select(c=>c.DieId).ToHashSet();
+                if (dies.Count>1 && selected.Any(x=>x.DieId is int die && dies.Contains(die)))
+                {
+                    if (selected.Length!=dies.Count || selected.Any(x=>x.DieId is not int die || !dies.Remove(die) ||
+                        x.ModelId!=first.ModelId || x.Cell!=first.Cell || x.Run!=first.Run || x.Source!="GDC" ||
+                        string.IsNullOrWhiteSpace(x.Run) || x.Run.Length>80 || x.Actual is <0 or >99999 ||
+                        x.At>now || now-x.At>TimeSpan.FromMinutes(5) || !InShift(x))) return new("ambiguous");
+                    return new("current", ModelOnly:first.ModelId);
+                }
+            }
             if (selected.Length != 1) return new(selected.Length == 0 ? "missing" : "ambiguous");
             var s = selected[0];
             if (s.Actual is < 0 or > 99999 || s.ModelId <= 0 || s.At > now || string.IsNullOrWhiteSpace(s.Run)
                 || s.Run.Length > 80 || (station.Stage=="MC" && (s.DieId!=null || s.Cell!=null)) || (station.Stage == "GDC" ? s.Source != "GDC" : s.Source is not ("LTM" or "VMC")))
                 return new("invalid");
-            var local = s.At.ToOffset(TimeSpan.FromMinutes(330));
-            if (DateOnly.FromDateTime(local.DateTime.AddHours(-6)) != s.Day ||
-                (local.Hour is >= 6 and < 18 ? "S1" : "S2") != s.Shift) return new("calendar");
+            if (!InShift(s)) return new("calendar");
             if (now - s.At > TimeSpan.FromMinutes(5)) return new("stale");
             if (station.Stage == "GDC" && !(context.DailyCells ?? []).Any(c => c.Day == s.Day &&
                 c.MachineId == machine && c.Cell == s.Cell && c.ModelId == s.ModelId && c.DieId == s.DieId))
                 return new("allocation", s);
             return new("current", s);
         }
+        catch (ArgumentOutOfRangeException) { return new("invalid"); }
         catch (JsonException) { return new("invalid"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return new("unavailable"); }
@@ -63,10 +84,13 @@ public sealed record SignalEvidence(int Owner, Guid Attendance, string Station, 
             a.UsedCount && (p.Produced!=s.Actual || request.Kind!=RegisterKinds.Production)) return false;
         var different=p.ModelId!=s.ModelId || (s.Source=="GDC" && (p.DieId!=s.DieId || p.CastingCell!=s.Cell));
         if (different && (!a.Changed || a.UsedCount) || a.Changed && string.IsNullOrWhiteSpace(p.Remarks)) return false;
-        var at=request.Queued ? request.SavedAtUtc?.UtcDateTime : utc;
-        if (at==null || at>utc.AddMinutes(1) || at<s.At.UtcDateTime || at>s.At.UtcDateTime.AddMinutes(5))return false;
-        if(request.Queued)return true;
-        if(string.IsNullOrWhiteSpace(path))return false;
+        // A client flag never waives validation. A signed historical observation
+        // is eligible only if fresh at capture and independently old at receipt.
+        var saved=request.SavedAtUtc?.UtcDateTime;
+        var seen=s.At.UtcDateTime;
+        if (seen>utc || (request.Queued && (saved==null || saved>utc.AddMinutes(2) || saved<seen.AddMinutes(-2)))) return false;
+        var historical=request.Queued && utc>seen.AddMinutes(5) && saved<=seen.AddMinutes(5) && saved<utc.AddMinutes(-5);
+        if(string.IsNullOrWhiteSpace(path))return historical;
         try
         {
             using var f=File.OpenRead(path);
@@ -74,10 +98,12 @@ public sealed record SignalEvidence(int Owner, Guid Attendance, string Station, 
             var rows=JsonSerializer.Deserialize<ProductionSignal[]>(f,new JsonSerializerOptions(JsonSerializerDefaults.Web){AllowDuplicateProperties=false});
             if(rows==null || rows.Any(x=>x==null))return false;
             var matches=rows.Where(x=>x.Day==s.Day && x.Shift==s.Shift && x.MachineId==s.MachineId).ToArray();
+            if(matches.Length==0)return historical;
             if(matches.Length!=1)return false;
             var latest=matches[0];
             return latest.At>=s.At && latest.At.UtcDateTime<=utc && latest.Actual>=s.Actual && latest.Actual<=99999 &&
-                (request.Kind!=RegisterKinds.Production || latest.Actual==s.Actual) &&
+                (latest.Actual==s.Actual || latest.At>s.At) &&
+                (historical || latest.At.UtcDateTime>=utc.AddMinutes(-5)) &&
                 (latest with {At=s.At,Actual=s.Actual})==s;
         }
         catch(Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException){return false;}

@@ -27,5 +27,9 @@ class Check(unittest.TestCase):
         for left,right,want in [(a,b,'matched'),(a,[],'no register count'),([],b,'no dashboard count'),(a,b*2,'conflict'),
                                 (a,[b[0]|dict(produced=199)],'difference'),([a[0]|dict(actual=0)],[b[0]|dict(produced=0)],'matched zero')]:
             self.assertEqual(next(reconcile(left,right))['status'],want)
+        self.assertEqual(a[0]['actual'],200)
+        changed=transform(self.doc,[self.row|dict(S2Actual='201')])
+        self.assertEqual(changed[0]['actual'],201)
+        self.assertEqual(next(reconcile(changed,b))['status'],'difference')
         self.assertEqual(round(6/(a[0]['actual']-4)*100,2),3.06)
 if __name__=='__main__':unittest.main()

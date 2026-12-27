@@ -37,6 +37,7 @@ jwt.Key = cfg["Jwt:Key"]!;
 
 builder.Services.Configure<JwtSettings>(cfg.GetSection("Jwt"));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddDataProtection().SetApplicationName("Quality.Register");
 builder.Services.AddDbContext<MasterDbContext>(o => o.UseSqlServer(masterCs));
 builder.Services.AddScoped<IMasterData, EfMasterData>();
 builder.Services.AddScoped<IEntryStoreRouter>(_ => new EntryStoreRouter(entryStores));

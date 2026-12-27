@@ -155,7 +155,7 @@ public sealed partial record ManagementReport
                     if(dimension=="Stage") stageStates[code]=check;
                     if(dimension=="Stage" && cramAtMc) part.Rows.Add([dimension,code,lost,d,rate,basis,check]);
                     else if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
-                    else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"No machine required":mc?InputBasis(made):basis,check]);
+                    else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Mapping pending":mc?InputBasis(made):basis,check]);
                 }
             }
         }
@@ -184,9 +184,12 @@ public sealed partial record ManagementReport
             var baseUnits = ProductionRules.Net(countsByDay[day.Key], setupByDay[day.Key]);
             var dayLoss = Qty(day);
             if (baseUnits is null || dayLoss <= baseUnits) continue;
-            alert ??= reconciliation.Detail("Daily CRAM excess", "Day", "Stage", "Quantity", "Actual production", "Excess", "Booking");
+            alert ??= reconciliation.Detail("Daily CRAM excess", "Day", "Stage", "Quantity", "Actual production", "Excess", "Coverage", "Booking");
+            var incomplete = reconciliation.Breakdown.Where(t=>t.Name=="Production checks").SelectMany(t=>t.Rows).Any(r=>
+                Equals(r[0],day.Key.ToString("yyyy-MM-dd")) && r[^1] is string label &&
+                label.Contains("Missing production",StringComparison.Ordinal));
             foreach (var f in day.OrderBy(x => x.SubmissionId))
-                alert.Rows.Add([day.Key.ToString("yyyy-MM-dd"), f.Payload.DetectionStage, f.Payload.Quantity, baseUnits, dayLoss-baseUnits, f.SubmissionId.ToString()]);
+                alert.Rows.Add([day.Key.ToString("yyyy-MM-dd"), f.Payload.DetectionStage, f.Payload.Quantity, baseUnits, dayLoss-baseUnits, incomplete?"Missing production":"Recorded", f.SubmissionId.ToString()]);
         }
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {

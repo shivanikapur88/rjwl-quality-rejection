@@ -8,7 +8,7 @@
   verify.py browser                   the browser checks that need no database (one at a time: they measure waiting)
   verify.py walk [AXE.js]             the connected walkthrough on a real API and disposable databases (needs SQLCMD and QR_SQL, see e2e/run.sh)
   verify.py connected                 only the walkthrough's last group: the confirmed profile, casting cell first (needs SQLCMD and QR_SQL)
-  verify.py rehearsal NEW R127 R126   installs, upgrades, interrupts and rolls back the three unpacked releases (tools/register/e2e/install_rehearsal.sh)
+  verify.py rehearsal NEW R131 R130   installs, upgrades, interrupts and rolls back the three unpacked releases (tools/register/e2e/install_rehearsal.sh)
   verify.py kit DEMO.json [AXE.js]    builds the practice page from a walkthrough's demo.json and runs every check on it; the kit stays in <out>/kit
   verify.py perf                      the 20,000-booking measurement, alone
   verify.py package FOLDER            builds a release folder from the committed source: the API, the plant's database scripts and the guides
@@ -39,6 +39,7 @@ UNIT, SQL = (ROOT / f'src/Quality.Tests.{n}/bin/Debug/net10.0/Quality.Tests.{n}.
 HEAVY = ('R79_M2_', 'R63_M7_', 'R67_M2_', 'R123_review_helpers', 'R123_listing_runs', 'R124_no_step', 'R77_', 'R78_M3', 'R76_H2')
 CALC = ('R127', 'R126', 'R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R109', 'R107', 'R106', 'R105', 'R104', 'WorkedShift', 'AnalysisCalc')
 BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
+    ('assisted receipt','node tools/register/e2e/r132-receipt.cjs'),
     ('production adapter','python3 tools/register/andon_check.py'),
     ('wording', 'node tools/register/i18n_check.js'), ('hindi ids', 'node tools/register/hindi_review.js'), ('bundle', 'node tools/register/bundle.js --check'), ('this runner', 'python3 tools/register/verify_test.py'),
     ('stage masters', 'python3 tools/register/stage_masters_check.py'), ('masters', 'python3 tools/register/practice/r104_masters_test.py'),
@@ -310,7 +311,7 @@ def script(s, cmd):
 
 def rehearsal(a):
     """W12: fresh installation, both upgrades, both rollbacks and the interrupted cases, with the released files."""
-    if len(a.names) != 3: sys.exit('rehearsal: give the unpacked new release, R127 and R126. Nothing has run.')
+    if len(a.names) != 3: sys.exit('rehearsal: give the unpacked new release, R131 and R130. Nothing has run.')
     s = Suite(a.out, 'rehearsal', a.label); t = time.time(); code, log = script(s, ['bash', 'tools/register/e2e/install_rehearsal.sh', *a.names, str(s.log / 'files')])
     steps = re.findall(r'^(PASS|FAIL): (.+)$', log, re.M); points = {n for k, x in steps for n in re.findall(r'\b(\d+)\b', x.split(':')[0])}; lost = [str(n) for n in range(1, 11) if str(n) not in points]
     s.add('installation', sum(k == 'PASS' for k, _ in steps), sum(k == 'FAIL' for k, _ in steps) + len(lost), 0, time.time() - t, [x for k, x in steps if k == 'FAIL'] + [f'point {n} of the rehearsal said nothing' for n in lost])
@@ -450,9 +451,9 @@ def fresh_program():
     with tempfile.TemporaryDirectory() as tmp:
         _, said = publish(Path(tmp), Path(tmp) / 'api'); return (None, said) if said else (shipped(Path(tmp) / 'api'), '')
 
-RELEASE = 'R131'
+RELEASE = 'R132'
 GUIDES = ('BUILD_AND_DEPLOY.md', 'WINDOWS_IIS_GUIDE.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', 'R131_REVIEW.md', 'R130_REVIEW.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R132_REVIEW.md', 'R131_REVIEW.md', 'R130_REVIEW.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')

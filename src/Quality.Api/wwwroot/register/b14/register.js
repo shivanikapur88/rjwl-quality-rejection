@@ -481,6 +481,7 @@
     approval_weld_count: 'Nothing was approved: this amendment books {0} welding operations, but the booking in force now records {1}. An earlier several-weld booking keeps the count in force or is corrected to 1. Return this amendment, or record a new one from the booking in force.',
     // R84 (Astra R83 follow-up M1): a rejection amendment that no longer keeps its booking rules against the booking in force now
     casting_window: 'Choose a casting shift that had started by the detection time.',
+    offline_expired: 'Not accepted. The two-day offline limit has passed. The original entry remains on this tablet.',
     detection_capture: 'Check the tablet clock and start the current shift before saving.',
     detection_locked: 'Keep the original detection time when correcting a booking.',
     hold_mismatch: 'Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.',
@@ -845,7 +846,7 @@
     const lines = [];
     if(p.selectionTrace){
       const a=p.selectionTrace;
-      lines.push([tr('Selection history'),a.method,a.source,a.observed&&fmtTime(a.observed),a.counter,a.changed?tr('Changed'):null].filter(x=>x!=null).join(' · '));
+      lines.push([tr('Selection history'),tr(a.method==='qr'?'QR scan':a.method==='repeat'?'Repeated entry':'Machine selection'),a.source,a.observed&&fmtTime(a.observed),a.counter,a.changed?tr('Changed'):null].filter(x=>x!=null).join(' · '));
     }
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
@@ -1042,7 +1043,16 @@
   }
 
   /** The payload with empty fields left out and keys in order, to compare what was sent with what the server holds. */
-  const canon = p => JSON.stringify(Object.keys(p || {}).filter(k => p[k] !== null && p[k] !== undefined && p[k] !== '' && p[k] !== false).sort().reduce((o, k) => (o[k] = p[k], o), {}));
+  const canon = p => {
+    function ordered(v,trace=false){
+      if(Array.isArray(v))return v.map(x=>ordered(x));
+      if(!v || typeof v!=='object')return v;
+      const fields=Object.keys(v).sort().filter(k=>!(trace && k==='proof') &&
+        v[k]!=null && v[k]!=='' && v[k]!==false);
+      return Object.fromEntries(fields.map(k=>[k,ordered(v[k],k==='selectionTrace')]));
+    }
+    return JSON.stringify(ordered(p||{}));
+  };
   /** Astra R82 (eighth review) M1, M2: ONE assessment of the server's history of an entry, used by the send's receipt, the look-up
    *  (reconcile), the settlement (retire) and the operator's refresh alike: exactly one original record (version 1) and exactly one
    *  record of the current version, each with a payload. Anything else (two originals, two current versions, no current version
@@ -2951,7 +2961,7 @@
     if(summary && confirmedRules()) left.append(summary131(counted.map(i=>({
       id:i.id,kind:i.kind,p:i.payload,status:i.src==='tablet'?'Local':i.v.submission.status,
       qty:i.kind==='Rework'?i.payload.operations:i.payload.quantity
-    })),!!(unread||waiting||capped||S.totals>listed),false));
+    })),!!(unread||waiting||capped||S.totals>listed),false,null,[k.date,k.shift,station.code,station.shopId]));
     if(confirmedRules()&&!unknown){
       const cmp=comparisons131(counted.map(i=>({kind:i.kind,p:i.payload,day:k.date,shift:k.shift,status:i.src==='tablet'?'Local':i.v.submission.status})),!!(unread||waiting||capped||S.totals>listed));
       if(cmp)left.append(cmp);
@@ -3085,7 +3095,10 @@
       if (item.o.state === 'refused') {
         // B7 (Astra H1): the server retired this entry's number, so no earlier send of it can still arrive
         if (item.o.retired) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
-        if (item.o.code === 'stint_changed') {
+        if (item.o.code === 'offline_expired') {
+          // No correction can change the original capture time. Keep the local record.
+          li.append(el('p',{class:'note warn',text:'Keep this entry for review. Do not enter it again.'}));
+        } else if (item.o.code === 'stint_changed') {
           li.append(el('p',{class:'note warn',text:'This attendance ended. Check this entry with the Quality Manager before entering it again or discarding it.'}));
         } else if (mismatch) {
           // R128: never a one-press "Correct and send again" here: a new number could book the wheel a second time
@@ -3860,6 +3873,7 @@
     let revision131=0, pending131=null, signal131=null, suggested131=null, status131='';
     let method131=opts.repeated?'repeat':'selection', scanned131=false, used131=false;
     const autoBox=el('div',{'aria-live':'polite'});
+    const runLabel=(model,die)=>[modelLabel(model),die && (dieCavity(model,die)||dieName(die))].filter(Boolean).join(' / ');
     function paint131(){
       autoBox.replaceChildren();
       if(status131)autoBox.append(el('p',{class:'hint',text:status131}));
@@ -3867,7 +3881,7 @@
       if(!s||s.machineId!==v.machineId)return;
       autoBox.append(el('p',{class:'note'},raw([s.source,fmtTime(s.at),modelLabel(s.modelId),s.customer,tr('Shift output'),fmtN(s.actual)].filter(x=>x!=null).join(' · '))));
       if(s.conflict){
-        autoBox.append(el('p',{class:'note warn'},raw(T('Published allocation: {0}. Dashboard: {1}. Check the wheel and choose the model. If it is outside the allocation, ask the Section Incharge to update it.',s.assigned,modelLabel(s.modelId)))));
+        autoBox.append(el('p',{class:'note warn'},raw(T('Published allocation: {0}. Dashboard: {1}. Check the wheel and choose the model. If it is outside the allocation, ask the Section Incharge to update it.',s.assigned,runLabel(s.modelId,s.dieId)))));
         return;
       }
       if(s.modelId!==v.modelId || (isGdc && s.dieId!==v.dieId)){
@@ -3882,6 +3896,7 @@
         if(s.actual>0 && s.actual<=QTY_MAX)autoBox.append(el('button',{type:'button',class:'btn',text:'Use displayed count',onclick:()=>{
           if(signal131!==s||busy)return;
           used131=true;v.produced=s.actual;wasZero=false;v.noRejectsConfirmed=null;draw();
+          form.querySelector('[name=produced]')?.focus();
           form.querySelector('[name=produced]')?.dispatchEvent(new Event('input',{bubbles:true}));
         }}));
       }
@@ -3917,12 +3932,18 @@
       try {
         const res=await readSignal(id);
         if(!current())return;
+        if(isGdc && (res.modelOnly || (res.state==='ambiguous' && v.modelId && !v.dieId))){
+          status131='Choose the allocated cavity. A machine total cannot be used for one cavity.';paint131();return;
+        }
         if(!['current','allocation'].includes(res.state)||!res.signal||res.signal.machineId!==id)throw Error();
         const s=res.signal;
         if(s.day!==k.date||s.shift!==k.shift||!modelOf(s.modelId)?.isActive)throw Error();
+        if(isGdc && res.state==='current' && assigned.filter(a=>a.machineId===id&&a.cell===s.cell&&a.modelId===s.modelId).length>1){
+          status131='Choose the allocated cavity. A machine total cannot be used for one cavity.';paint131();return;
+        }
         signal131={...s,proof:res.proof};
         if(isGdc && (res.state==='allocation'||s.cell!==v.castingCell||(v.modelId&&s.modelId!==v.modelId)||(v.dieId&&s.dieId!==v.dieId))){
-          const names=[...new Set(assigned.filter(a=>a.machineId===id&&a.modelId>0).map(a=>modelLabel(a.modelId)))];
+          const names=[...new Set(assigned.filter(a=>a.machineId===id&&a.modelId>0).map(a=>runLabel(a.modelId,a.dieId)))];
           signal131.conflict=true;
           signal131.assigned=names.join(', ');
           suggested131={modelId:s.modelId,dieId:s.dieId};
@@ -3932,19 +3953,23 @@
         if(s.modelId!==v.modelId || (isGdc&&s.dieId!==v.dieId))suggested131={modelId:s.modelId,dieId:s.dieId};
         draw();
       }catch{if(current()){status131='No reliable dashboard reading. Check the entry manually.';paint131();}}
-      finally{if(pending131===rev)pending131=null;}
+      finally{
+        if(pending131===rev)pending131=null;
+        if(current() && method131==='qr' && document.activeElement===document.body)
+          fields.querySelector('[name=machineId]:checked')?.focus();
+      }
     }
     function scan131(available){
       const scan=el('input',{type:'text',autocomplete:'off',placeholder:'Machine QR label','aria-label':'Machine QR label'});
       function pick(){
-        const hit=/^RJWLQR:M:([1-9][0-9]{0,8})$/.exec(scan.value.trim());
+        const hit=/^RJWLQR:M:([1-9][0-9]{0,8})(?::[^:]*)?$/i.exec(scan.value.trim());
         const m=hit&&available.find(x=>x.id===Number(hit[1]));
         if(!m){toast('Machine unavailable for this shift or cell.');return;}
         const radio=fields.querySelector('input[name=machineId][value="'+m.id+'"]');
-        if(radio&&!radio.disabled){scanned131=true;try{radio.click();}finally{scanned131=false;}}
+        if(radio&&!radio.disabled){scanned131=true;try{radio.click();fields.querySelector('[name=machineId]:checked')?.focus();}finally{scanned131=false;}}
       }
       scan.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();pick();}});
-      return el('details',{},el('summary',{text:'Machine QR label'}),scan,el('button',{type:'button',class:'btn',text:'Choose machine',onclick:pick}));
+      return el('details',{class:'scan132'},el('summary',{text:'Machine QR label'}),scan,el('button',{type:'button',class:'btn',text:'Choose machine',onclick:pick}));
     }
     function machinePick(legend) {
       const available = assist&&filtered&&!v.castingCell ?
@@ -3967,6 +3992,8 @@
       const box = el('div');
       const models = S.models.filter(m => (m.isActive || m.id === v.modelId) && (allowed(v.machineId,m.id)||(signal131?.conflict&&signal131.modelId===m.id)));
       if (filtered && !v.machineId) return el('p',{class:'hint',text:'Choose the cell and machine first.'});
+      if(!models.length && filtered && assigned.some(a=>a.machineId===v.machineId && !a.modelId && !a.dieId))
+        return el('p',{class:'hint',text:'Machine marked idle in the allocation. Check with the Section Incharge.'});
       if (!models.length) return el('p', { class: 'note bad', text: 'The model and die list is empty. Ask the administrator to load it.' });
       const sel = el('select', { name: 'modelId', onchange: e => { clearImportedCount(); v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; revision131++; status131=""; drawDie(); paint131(); } },
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
@@ -4414,21 +4441,23 @@
       if(signal131 && navigator.onLine && !S.offline && (suggested131||kind==='Production')){
         const prev=signal131, rev=revision131, snapshot=JSON.stringify(v);
         busy=true; submit.disabled=true;
-        let fresh;
-        try{fresh=(await readSignal(prev.machineId))?.signal;}catch{fresh=null;}
+        let fresh,reply;
+        try{reply=await readSignal(prev.machineId);fresh=reply?.signal;}catch{fresh=null;}
         finally{busy=false;submit.disabled=false;}
         if(!live()||who!==S.session||seen!==S.visit)return;
         if(snapshot!==JSON.stringify(v)||rev!==revision131){showEntryError(FORM_MOVED);return;}
         if(!fresh || Date.parse(fresh.at)<Date.parse(prev.at) || ['run','day','shift','machineId','modelId','dieId','source','cell'].some(x=>prev[x]!==fresh[x]) ||
-          fresh.actual<prev.actual || (kind==='Production'&&fresh.actual!==prev.actual)){
+          fresh.actual<prev.actual || (fresh.actual!==prev.actual && Date.parse(fresh.at)===Date.parse(prev.at))){
           signal131=suggested131=null;status131='Run changed or unavailable. Check the machine and wheel again.';
-          v.modelId=v.dieId=null;if(kind==='Production')v.produced=null;
+          v.modelId=v.dieId=null;if(used131 && v.produced===prev.actual)v.produced=null;used131=false;
           draw();showEntryError(status131);return;
         }
+        // Refresh only identical observations. A moving counter keeps the value the maker used.
+        if(fresh.actual===prev.actual && reply.proof)signal131={...prev,at:fresh.at,proof:reply.proof};
       }
       const payload = legacyNote ? {...p0, remarks: (v.remarks || '').trim() || null} : clean(kind, v);
-      if(assist && payload.machineId && (signal131||suggested131||method131==='qr')){
-        const sig=signal131, hint=suggested131||(sig?{modelId:sig.modelId,dieId:sig.dieId}:null);
+      if(assist && payload.machineId && (signal131||method131==='qr')){
+        const sig=signal131, hint=sig?{modelId:sig.modelId,dieId:sig.dieId}:null;
         payload.selectionTrace={proof:sig?.proof??null,method:method131,machine:payload.machineId,suggestedModel:hint?.modelId??null,
           suggestedDie:hint?.dieId??null,source:sig?.source??null,observed:sig?.at??null,counter:sig?.actual??null,
           usedCount:!!(used131&&sig&&payload.produced===sig.actual),changed:!!(sig?.conflict||(hint&&hint.modelId!==payload.modelId)||
@@ -5320,7 +5349,7 @@
         content.append(gaps,list('Published rows',current.rows),
           el('details',{},el('summary',{text:'Version, time, rows, reviewer and reason'}),history),
           el('label',{for:'allocationSource',text:'Upload or restore a version'}),source,
-          el('label',{for:'allocationFile',text:'CSV file with these five columns'}), el('p',{},raw(header)),file,
+          el('label',{for:'allocationFile',text:'CSV file with these five columns'}), el('p',{},raw(header)),el('p',{class:'hint',text:'For an idle machine enter 0 for both model and cavity.'}),file,
           el('label',{for:'allocationReason',text:'Reason for the change'}),reason, preview, changes, publish);
         let plan;
         function invalidate() {
@@ -5834,6 +5863,7 @@
     body.append(card);
     if (hod) { await hodResolutionsWaiting(body); await amendmentsWaiting(body, r.watermark); }
     else if (S.ctx.registerRole === 'QualityManager') await reworkAwaitingOutcome(body);
+    const heldForReview=new Set();
     const cols = hod ? [['total', 'Total'], ['verified', 'Verified'], ['approved', 'Approved'], ['awaitingApproval', 'Pending approval'], ['returned', 'Returned']]
       : [['total', 'Total entries'], ['verified', 'Verified OK'], ['returned', 'Returned NG'], ['pendingVerification', 'Pending']];
     function draw() {
@@ -5858,7 +5888,7 @@
         card.append(summary131(data,incomplete,true,a=>{
           q.rOpen=a.g.key; q.rFocus='card-'+a.id;draw();
           document.getElementById(q.rFocus||'card-'+a.id)?.scrollIntoView({block:'center'});
-        }));
+        },[q.rFrom+' – '+q.rTo,q.rShift||tr('All'),[...new Set(groupRows.map(g=>g.stationCode))].join(' / ')||tr('All'),q.shopId||tr('All')],heldForReview));
         if(!r.partial&&[...groupRows,...productions].some(g=>pageOf(g).more)){
           const load=el('button',{type:'button',class:'btn',text:'Load all for verification',onclick:async()=>{
             load.disabled=true;
@@ -8442,7 +8472,7 @@
     if(S.offline)return null;
     const links=(S.ctx.productionLinks||[]).filter(l=>!shop||l.shop===Number(shop));
     if(!links.length)return null;
-    return el('div',{class:'row'},links.map(l=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',class:'btn'},raw(tr('Production dashboard')+' · '+l.source))));
+    return el('div',{class:'row'},links.map(l=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',class:'btn'},raw(tr('Production dashboard')+' · '+l.source+' · '+tr('Shop')+' '+l.shop))));
   }
   // Use the snapshot attached to each count. Never combine a moving live counter with a signed figure.
   function comparisons131(items,incomplete){
@@ -8468,7 +8498,7 @@
     }
     return section;
   }
-  function summary131(records, partial, verifier, onOpen) {
+  function summary131(records, partial, verifier, onOpen, scope, deferred) {
     const box = el('section',{class:'card', id:verifier?'verification131':'maker131'});
     const line = (...children)=>el('div',{class:'row'},...children);
     const button = (text,onclick)=>el('button',{type:'button',class:'btn',text,onclick});
@@ -8515,14 +8545,25 @@
       }
       box.append(list);
     }
-    const controls=line(button('Print',()=>window.print()),button('Export summary CSV',()=>{
-      const rows=[[tr(title),tr('Model'),tr('Quantity')],...totals];
+    const print=()=>{
+      const copy=box.cloneNode(true);
+      copy.removeAttribute('id');copy.classList.add('mgPrint');
+      copy.querySelectorAll('input,select,button').forEach(e=>e.remove());
+      copy.querySelectorAll('details').forEach(e=>e.open=true);
+      copy.querySelectorAll('details').forEach(e=>{if(e.querySelector('article')||e.querySelector('[aria-live]'))e.remove();});
+      copy.prepend(el('p',{},raw(scope.join(' · '))));
+      document.body.append(copy);
+      try{window.print();}finally{copy.remove();}
+    };
+    const controls=line(button('Print',print),button('Export summary CSV',()=>{
+      const rows=[[tr('Date'),tr('Shift'),tr('Station'),tr('Shop'),tr(title),tr('Model or defect'),tr('Quantity')],
+        ...(totals.length?totals:[['','','']]).map(row=>[...scope,...row])];
       const csv=rows.map(row=>row.map(x=>'"'+String(x).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n');
       const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
       el('a',{href:url,download:'rejection-summary.csv'}).click();setTimeout(()=>URL.revokeObjectURL(url),5000);
     }));
     const holdCount=el('span',{'aria-live':'polite'});
-    controls.append(button('Open HOLD tags',async()=>{
+    controls.append(button('Count open HOLD tags',async()=>{
       const session=S.session,visit=S.visit;
       try{
         const all=await call(deskPath,{session});
@@ -8537,7 +8578,7 @@
     const options=el('select',{'aria-label':'Status',onchange:show},
       ['All','Pending','Rework','Returned','Verified'].map((s,i)=>el('option',{value:String(i),text:s})));
     const search=el('input',{type:'search',placeholder:'Machine, maker, model or defect','aria-label':'Machine, maker, model or defect',oninput:show});
-    const deferred=new Set();
+
     const area=el('div'), pick=line(), tally=el('p',{'aria-live':'polite'});
     panel.append(line(options,search),pick,tally,area);box.append(panel);
     function show(){
@@ -8560,6 +8601,7 @@
             else {deferred.add(a.id);chosen.delete(a);check.checked=false;}
             check.disabled=deferred.has(a.id);
             defer.textContent=tr(check.disabled?'Resume review':'Hold for review');
+            defer.setAttribute('aria-label',defer.textContent+' · '+a.id);
             note.hidden=!check.disabled;update();
           });
           const note=el('p',{class:'note warn',text:'Paused in this list until refresh. No physical HOLD or server decision.'});
@@ -8568,6 +8610,9 @@
           rows.push({a,check});info.prepend(el('label',{class:'choice'},check,el('span',{text:'Forward for approval'})));
         }
         info.append(button('Review booking',()=>onOpen(a)));
+        for(const control of info.querySelectorAll('input,button')){
+          control.setAttribute('aria-label',(control.tagName==='INPUT'?tr('Forward for approval'):control.textContent)+' · '+a.id);
+        }
         area.append(info);
       }
       const forward=button('Forward for approval',async()=>{

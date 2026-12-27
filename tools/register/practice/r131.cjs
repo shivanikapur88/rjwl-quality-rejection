@@ -16,7 +16,17 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  const pick=(key,val)=>p.locator('#app input[name='+key+']'+(val?'[value="'+val+'"]':'')).first().check();
  const submit=()=>p.locator('#app form button[type=submit]').first().click();
  const named=async name=>p.evaluate(x=>I18N.tr(x),name);
- const btn=async name=>p.getByRole('button',{name:await named(name),exact:true}).first().click();
+ const btn=async name=>{
+   let label=await named(name);
+   if(['Hold for review','Resume review'].includes(name)){
+     const action=p.locator('#verification131 article button').filter({hasText:label}).first();
+     const accessible=await action.getAttribute('aria-label');
+     assert.ok(accessible.startsWith(label+' · '));
+     assert.match(accessible.slice(label.length+3),/^[0-9a-f-]{36}$/i);
+     label=accessible;
+   }
+   await p.getByRole('button',{name:label,exact:true}).first().click();
+ };
  try{
  await p.goto(url+'?andon=demo');
  assert.equal(await p.evaluate(()=>I18N.get()),lang);

@@ -676,12 +676,16 @@ public sealed class RegisterController : ApiControllerBase
     // The station and attendance come from the signed-in user. No caller-supplied upstream URL.
     [HttpGet("production-preview"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> ProductionPreview([FromQuery] int machine, [FromQuery] DateOnly day,
-        [FromServices] IConfiguration config)
+        [FromServices] IConfiguration config, [FromServices] TimeProvider clock)
     {
         var context = await _svc.ContextAsync(Me, day);
+        var models = context.Value == null ? null : (await _svc.ModelsAsync(Me)).Value;
         return Map(context, x => {
             var path=config.GetValue<bool>("Register:EnableMachineAssist") ? config["Register:AndonSnapshot"] : null;
-            var preview=Quality.Core.Register.ProductionPreview.Read(path, x, machine, DateTimeOffset.UtcNow);
+            var preview=Quality.Core.Register.ProductionPreview.Read(path, x, machine, clock.GetUtcNow());
+            if ((preview.Signal?.ModelId ?? preview.ModelOnly) is int model &&
+                models?.Any(m=>m.Id==model && m.IsActive)!=true)
+                return Ok(new Quality.Core.Register.ProductionPreview("invalid"));
             if(preview.Signal is { } s && x.OpenShift is {StationCode:not null} shift){
                 var protector=HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("Register.ProductionObservation.v1");
                 var evidence=new Quality.Core.Register.SignalEvidence(x.UserId,shift.Id,shift.StationCode,s);
@@ -934,7 +938,7 @@ public sealed class RegisterController : ApiControllerBase
         // R128 (W10 C): lists=on-demand is how the screen opens the report; without it every row is in the answer
         if (result.IsSuccess && !excel && lists == "on-demand") return Ok(result.Value!.ForScreen());
         if (!result.IsSuccess || !excel) return Map(result);
-        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{result.Value!.Day ?? month}_{shift}.xlsx");
+        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{(result.Value!.AssignedShops ? "Assigned_shops_only_" : "")}{result.Value!.Day ?? month}_{shift}.xlsx");
     }
 
     [HttpGet("export/machining-review")]

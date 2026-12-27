@@ -52,5 +52,5 @@ async function seed() {
   const cal = ok(await call(admin, 'GET', '/api/reports/calendar'), 'calendar');
   return { shops, ids, machineIds, cal, admin };
 }
-module.exports = { seed, call, login, ok, PW, BASE, USERS };
+module.exports = { ADMIN, seed, call, login, ok, PW, BASE, USERS };
 if (require.main === module) seed().then(r => console.log(JSON.stringify({ day: r.cal.productionDate, shift: r.cal.currentShift, machines: r.machineIds }))).catch(e => { console.error(e); process.exit(1); });

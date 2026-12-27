@@ -1,0 +1,13 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const js=fs.readFileSync('src/Quality.Api/wwwroot/register/b14/register.js','utf8');
+const canon=vm.runInNewContext(js.slice(js.indexOf('  const canon = p'),js.indexOf('  /** Astra R82 (eighth review)'))+'\ncanon');
+const t={method:'selection',machine:1,counter:127,source:'VMC',usedCount:true,changed:false};
+const a={produced:127,selectionTrace:{...t,proof:'synthetic'}};
+const b={produced:127,selectionTrace:Object.fromEntries(Object.entries(a.selectionTrace).reverse())};
+assert.equal(canon(a),canon(b));
+delete b.selectionTrace.proof;
+assert.equal(canon(a),canon(b));
+for(const changed of [{counter:128},{usedCount:false},{changed:true},{source:'LTM'}]){
+ assert.notEqual(canon(a),canon({...b,selectionTrace:{...t,...changed}}));
+}
+console.log('PASS receipt order, transport proof and four substantive changes');

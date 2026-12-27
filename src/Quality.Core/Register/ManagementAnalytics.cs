@@ -13,7 +13,7 @@ public sealed partial record ManagementReport
     private void Analytics(DateOnly first, DateOnly through, IReadOnlyList<PostedFact> current,
         IReadOnlyList<PostedFact> previous, IReadOnlyList<PostedFact> history, IReadOnlyList<Submission> records,
         Func<PostedFact,string> machine, Func<int,string> model, Func<PostedFact,string> defect,
-        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target, bool confirmedRules, DateOnly start)
+        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target, bool confirmedRules, DateOnly start, IReadOnlyList<PostedFact> reworkFacts)
     {
         ManagementTable Add(string title, params string[] columns)
         {
@@ -158,7 +158,7 @@ public sealed partial record ManagementReport
             ["Cost","Approved losses","Unit cost pending","Unavailable"],
             ["Year to date","Recorded MR","Recorded units","April provisional"]]);
         var ops = Section("Recorded rework decisions").Detail("Approved operations","Shift","Operations","Bookings");
-        foreach (var g in current.Where(f => f.Kind == RegisterKinds.Rework).GroupBy(f => f.ShiftCode).OrderBy(g => g.Key))
+        foreach (var g in reworkFacts.Where(f => f.Kind == RegisterKinds.Rework).GroupBy(f => f.ShiftCode).OrderBy(g => g.Key))
             ops.Rows.Add([g.Key,g.Sum(f => (long)(f.Payload.Operations ?? 0)),g.Count()]);
     }
 

@@ -1,3 +1,7 @@
+## R132 engineering review
+
+Read [R130](R130_REVIEW.md), [R131](R131_REVIEW.md), [R132](R132_REVIEW.md) and the [rehearsal guide](INSTALL.md). The register and assistance remain off in the release. In the synthetic allocation upload an idle machine has model 0 and cavity 0 together. Do not omit the machine or use only one zero. A machine total cannot be distributed among cavities.
+
 # Paperless shop-floor register (Stages B1 to B11)
 
 ## Round R129
