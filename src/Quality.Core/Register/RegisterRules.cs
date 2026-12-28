@@ -123,7 +123,8 @@ public static class RegisterValidation
             default: e.Add("Unknown action."); break;
         }
         if (p.SelectionTrace is { } a && (a.Method is not ("qr" or "selection" or "repeat") ||
-            a.Source==null && (a.SuggestedModel!=null || a.SuggestedDie!=null || a.Proof!=null || a.Changed) ||
+            a.Source==null && (a.SuggestedModel!=null || a.SuggestedDie!=null || a.Proof!=null || a.Changed || a.RunRef!=null ||
+                a.Origin!=null || a.MappingRevision!=null || a.PhysicalTool!=null) ||
             a.Machine != p.MachineId || a.Source is not (null or "GDC" or "LTM" or "VMC" or "SYN-LTM") ||
             a.Counter is < 0 or > 99999 || (a.Observed == null) != (a.Counter == null) ||
             (a.Source == null) != (a.Counter == null) ||

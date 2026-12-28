@@ -133,7 +133,13 @@ function changed(what,s,n){
   :({Verify:msg('Verified in practice','अभ्यास में जाँच पूरी'),Approve:msg('Approved in practice','अभ्यास में स्वीकृत'),Return:msg('Returned in practice','अभ्यास में लौटाई गई'),Void:msg('Voided in practice','अभ्यास में निरस्त')})[what]+(n>1?' · '+n:'')+msg(' · No data sent',' · डेटा नहीं भेजा गया');
 }
 const current=s=>s.versions.at(-1).payload;
-const demoAssist=new URLSearchParams(location.search).get('andon')==='demo';
+const assistedExample=null;
+if(assistedExample){
+ c.dailyRequired=true;
+ c.dailyCells=assistedExample.assignments;
+ $('reviewProfile').textContent=msg('Simulated dashboard · S1 only · Try SYN-G1 or SYN-M1. Check the wheel before saving.','अभ्यास डैशबोर्ड · केवल S1 · SYN-G1 या SYN-M1 चुनें। सेव करने से पहले व्हील जाँचें।');
+}
+const demoAssist=!!assistedExample||new URLSearchParams(location.search).get('andon')==='demo';
 const base={context:c,calendar:data.calendar,machineAssist:demoAssist,andonPreview:demoAssist},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
@@ -395,6 +401,11 @@ window.fetch=async (url,o={})=>{
  const b=o.method==='POST'?JSON.parse(o.body||'{}'):null;
  if(p.endsWith('/production-preview')&&base.andonPreview){
    const a=c.openShift,m=Number(u.searchParams.get('machine')),st=data.stations.find(x=>x.code===a?.stationCode);
+   if(assistedExample){
+     const s=assistedExample.signals.find(r=>r.machineId===m && r.shift===a?.shiftCode && r.day===a?.productionDate);
+     return s && me.role==='Operator' && a.machineIds.includes(m) ?
+       ok({state:'current',signal:{...s,at:new Date().toISOString()}}):ok({state:'missing'});
+   }
    const model=data.models.find(x=>x.isActive&&x.modelName==='SYN-MODEL-P83');
    if(me.role!=='Operator'||!model||st?.stage!=='MC'||!a.machineIds.includes(m))return ok({state:'missing'});
    return ok({state:'current',signal:{source:'SYN-LTM',run:'demo',at:new Date().toISOString(),modelId:model.id,

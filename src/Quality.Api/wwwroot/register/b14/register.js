@@ -847,7 +847,7 @@
     const lines = [];
     if(p.selectionTrace){
       const a=p.selectionTrace;
-      lines.push([tr('Selection history'),tr(a.method==='qr'?'QR scan':a.method==='repeat'?'Repeated entry':'Machine selection'),a.source,a.observed&&fmtTime(a.observed),a.counter,a.changed?tr('Changed'):null].filter(x=>x!=null).join(' · '));
+      lines.push([tr('Selection history'),tr(a.method==='qr'?'QR scan':a.method==='repeat'?'Repeated entry':'Machine selection'),a.origin||a.source,a.physicalTool&&T('Physical die {0}',a.physicalTool),a.mappingRevision&&T('Mapping {0}',a.mappingRevision),a.observed&&fmtTime(a.observed),a.counter,a.changed?tr('Changed'):null].filter(x=>x!=null).join(' · '));
     }
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
@@ -3922,6 +3922,12 @@
       const s=signal131;
       if(!s||s.machineId!==v.machineId)return;
       autoBox.append(el('p',{class:'note'},raw([s.source,fmtTime(s.at),modelLabel(s.modelId),s.customer,tr('Shift output'),fmtN(s.actual)].filter(x=>x!=null).join(' · '))));
+      if(s.origin){
+        const age=Math.max(0,Math.floor((Date.now()-Date.parse(s.at))/1000));
+        autoBox.append(el('p',{class:'hint'},raw([s.origin,T('Reading age at display: {0} s',age),
+          T('Mapping {0}',s.mappingRevision),s.physicalTool?T('Physical die {0}',s.physicalTool):tr('Physical die not supplied'),
+          tr('Check the assignment against the wheel.')].join(' · '))));
+      }
       if(s.conflict){
         autoBox.append(el('p',{class:'note warn'},raw(T('Published allocation: {0}. Dashboard: {1}. Check the wheel and choose the model. If it is outside the allocation, ask the Section Incharge to update it.',s.assigned,runLabel(s.modelId,s.dieId)))));
         return;
@@ -3935,12 +3941,23 @@
         refresh();autoBox.append(compare);
         const count=fields.querySelector('[name=produced]');
         if(count)count.onchange=refresh;
-        if(s.actual>0 && s.actual<=QTY_MAX)autoBox.append(el('button',{type:'button',class:'btn',text:'Use displayed count',onclick:()=>{
-          if(signal131!==s||busy)return;
-          used131=true;v.produced=s.actual;wasZero=false;v.noRejectsConfirmed=null;draw();
-          form.querySelector('[name=produced]')?.focus();
-          form.querySelector('[name=produced]')?.dispatchEvent(new Event('input',{bubbles:true}));
-        }}));
+        if(s.actual>0 && s.actual<=QTY_MAX){
+          const applyCount=save=>{
+            if(signal131!==s || busy || !live())return;
+            if(save && (pending131!==null || !count || count.value!=='' || v.produced!=null || submit.disabled || !navigator.onLine || S.offline))return;
+            used131=true;v.produced=s.actual;wasZero=false;draw();
+            const input=form.querySelector('[name=produced]');
+            input?.focus();
+            input?.dispatchEvent(new Event('input',{bubbles:true}));
+            if(save){ next=false;refreshSaid(form);form.requestSubmit(); }
+          };
+          autoBox.append(el('button',{type:'button',class:'btn',text:'Use displayed count',onclick:()=>applyCount(false)}));
+          if(s.origin && s.mappingRevision && !opts.rebook && v.produced==null && !S.offline && navigator.onLine){
+            const confirmCount=el('button',{type:'button',class:'btn',text:T('Confirm {0} gross wheels and save',fmtN(s.actual)),onclick:()=>applyCount(true)});
+            count?.addEventListener('input',()=>{confirmCount.hidden=count.value!=='';});
+            autoBox.append(confirmCount);
+          }
+        }
       }
     }
     const readSignal=id=>call('/api/register/production-preview?machine='+id+'&day='+encodeURIComponent(k.date),{live});
@@ -3974,6 +3991,7 @@
       try {
         const res=await readSignal(id);
         if(!current())return;
+        if(res.state==='stale'){status131='Reading is over five minutes old. Check manually.';paint131();return;}
         if(isGdc && (res.modelOnly || (res.state==='ambiguous' && v.modelId && !v.dieId))){
           status131='Choose the allocated cavity. A machine total cannot be used for one cavity.';paint131();return;
         }
@@ -4488,7 +4506,7 @@
         finally{busy=false;submit.disabled=false;}
         if(!live()||who!==S.session||seen!==S.visit)return;
         if(snapshot!==JSON.stringify(v)||rev!==revision131){showEntryError(FORM_MOVED);return;}
-        if(!fresh || Date.parse(fresh.at)<Date.parse(prev.at) || ['run','day','shift','machineId','modelId','dieId','source','cell'].some(x=>prev[x]!==fresh[x]) ||
+        if(!fresh || Date.parse(fresh.at)<Date.parse(prev.at) || ['run','day','shift','machineId','modelId','dieId','source','cell','physicalTool','mappingRevision','origin'].some(x=>prev[x]!==fresh[x]) ||
           fresh.actual<prev.actual || (fresh.actual!==prev.actual && Date.parse(fresh.at)===Date.parse(prev.at))){
           signal131=suggested131=null;status131='Run changed or unavailable. Check the machine and wheel again.';
           v.modelId=v.dieId=null;if(used131 && v.produced===prev.actual)v.produced=null;used131=false;
@@ -4500,7 +4518,7 @@
       const payload = legacyNote ? {...p0, remarks: (v.remarks || '').trim() || null} : clean(kind, v);
       if(assist && payload.machineId && (signal131||method131==='qr')){
         const sig=signal131, hint=sig?{modelId:sig.modelId,dieId:sig.dieId}:null;
-        payload.selectionTrace={proof:sig?.proof??null,method:method131,machine:payload.machineId,suggestedModel:hint?.modelId??null,
+        payload.selectionTrace={...(sig?.origin?{origin:sig.origin,physicalTool:sig.physicalTool??null,mappingRevision:sig.mappingRevision,runRef:sig.run}:{}),proof:sig?.proof??null,method:method131,machine:payload.machineId,suggestedModel:hint?.modelId??null,
           suggestedDie:hint?.dieId??null,source:sig?.source??null,observed:sig?.at??null,counter:sig?.actual??null,
           usedCount:!!(used131&&sig&&payload.produced===sig.actual),changed:!!(sig?.conflict||(hint&&hint.modelId!==payload.modelId)||
           (hint?.dieId&&hint.dieId!==payload.dieId)||(used131&&sig&&sig.actual!==payload.produced))};

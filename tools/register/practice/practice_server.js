@@ -426,14 +426,23 @@ function createPracticeServer(data, opts) {
     });
   }
   const openStint = u => stints.filter(a => a.userId === u.id && !a.endedAt && !a.handoverAt).at(-1) || null;
+  function sameReversal(a,b) {
+    return !!a && !!b && same({...a,selectionTrace:null},{...b,selectionTrace:null}) &&
+      same({...a.selectionTrace,proof:null},{...b.selectionTrace,proof:null});
+  }
   function submit(u, b) {
     const id = String(b.submissionId).toLowerCase(), old = get(id);
     if (old) {
-      if (old.createdBy !== u.id || old.kind !== b.kind || old.stationCode !== b.stationCode || old.productionDate !== b.productionDate || old.shiftCode !== b.shiftCode || !same(old.versions[0].payload, b.payload) || (old.amendsSubmissionId ?? null) !== (b.amendsSubmissionId ?? null) || old.isReversal !== !!b.isReversal)
+      const original=old.versions[0].payload;
+      const empty=old.isReversal && b.isReversal && same(b.payload,{});
+      const target=old.amendsSubmissionId && get(old.amendsSubmissionId);
+      const traced=old.isReversal && b.isReversal && b.payload?.selectionTrace && target &&
+        sameReversal(inForce(target,id).payload,b.payload) && same(original,{...b.payload,selectionTrace:null});
+      if ((old.reason||'').trim()!==(b.reason||'').trim() || old.createdBy !== u.id || old.kind !== b.kind || old.stationCode !== b.stationCode || old.productionDate !== b.productionDate || old.shiftCode !== b.shiftCode || (!empty && !traced && !same(original, b.payload)) || (old.amendsSubmissionId ?? null) !== (b.amendsSubmissionId ?? null) || old.isReversal !== !!b.isReversal)
         no(CONFLICT, 'submission_id_reused', 'This submission id was already used for a different entry. The phone must make a new one.');
       return { status: 200, body: { submission: view(old).submission, alreadySubmitted: true } };
     }
-    const st = stationOf(b.stationCode), p = plain(b.payload); if (!st) no(MISSING, 'station_not_found', 'Station not found.');
+    const st = stationOf(b.stationCode); let p = plain(b.payload); if (!st) no(MISSING, 'station_not_found', 'Station not found.');
     let target = null, before = null;
     if (b.amendsSubmissionId) {
       if (!reviews(u)) no(FORBIDDEN, 'amend_not_allowed', 'Only a Quality Manager records an amendment.');
@@ -452,6 +461,12 @@ function createPracticeServer(data, opts) {
     if (!target && isFinal(closeOf(st.shopId, b.productionDate, b.shiftCode))) no(CONFLICT, 'shift_closed', 'This shift is closed. A late entry needs the Quality Manager: the plant QM reopens the shift, or it is recorded as an amendment.');
     if (b.kind === 'Rejection' && !holdOk(st, b.productionDate, b.shiftCode, p, target, !!b.isReversal)) no(CONFLICT, 'hold_mismatch', HOLD_TEXT);
     if (!b.isReversal && b.kind === 'Production' && clash(st.shopId, b.productionDate, b.shiftCode, p, id, b.amendsSubmissionId)) no(CONFLICT, 'production_already_recorded', CLASH);
+    if (b.isReversal) {
+      const effective=target && inForce(target).payload;
+      if (!effective || (p.selectionTrace && !sameReversal(effective,p)))
+        no(BAD,'machine_observation','Check the machine selection again.');
+      p=plain({...effective,selectionTrace:null});
+    }
     const at = now(), s = { submissionId: id, kind: b.kind, stationCode: st.code, shopId: st.shopId, productionDate: b.productionDate, shiftCode: b.shiftCode, createdBy: u.id, createdAt: at, status: 'Submitted', currentVersion: 1,
       approvedVersion: null, approvedBy: null, approvedAt: null, signature: null, amendsSubmissionId: b.amendsSubmissionId ?? null, isReversal: !!b.isReversal, reason: b.reason?.trim() ?? null,
       versions: [{ versionNo: 1, payload: p, submittedBy: u.id, submittedAt: at, note: null, route: null }], decisions: [] };

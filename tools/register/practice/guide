@@ -1,4 +1,4 @@
-R133    |    QUALITY REGISTER    |    REVIEW GUIDE
+R134    |    QUALITY REGISTER    |    REVIEW GUIDE
 
 Extract the ZIP and open 01-TRY-IN-BROWSER.html in Chrome or Edge.
 No installation or login is needed. If your organisation blocks local HTML,
@@ -9,6 +9,18 @@ reloading the page or using Reset clears practice entries. Use invented
 values only. The roles, dashboard readings and handover are simulated.
 There is no production dashboard connection, live sync or actual shift close.
 Continue using the existing sheets and DPR.
+
+NEW IN R134    |    DASHBOARD PRACTICE
+
+Open 03-Dashboard-Practice.html for the simulated production feed.
+Start GDC on S1. Choose production and SYN-G1. Check the suggested cell,
+model, cavity and physical die. Use Confirm and save for the sample quantity, or use the
+displayed count to review it before saving. For machining use SYN-M1. The casting cavity of a rejected
+wheel still needs to be identified. The practice reading time is simulated.
+
+Open 04-Production-Review.html for a fixed example. Compare the two usable
+readings with the missing S1 assignment on SYN-G2 and the two-wheel
+difference on SYN-M2. This page does not post counts or follow practice edits.
 
 QUICK REVIEW    |    ABOUT 10 MINUTES
 
