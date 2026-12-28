@@ -324,12 +324,13 @@ public sealed class RegisterSheetsService
         }
         report.AssignedShops=shopReader;
         IReadOnlyList<Submission> exceptionRows = _options.ConfirmedRules ? scopedPeriod : selected;
-        var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
+        var shopLabels = allShops.ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
+        var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Shop", "Day", "Shift", "State");
         // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
         foreach (var k in exceptionRows.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
             var status = (await CloseOf(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
-            if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
+            if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([shopLabels.GetValueOrDefault(k.ShopId, k.ShopId.ToString()),k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
         if (_options.ConfirmedRules)
         {

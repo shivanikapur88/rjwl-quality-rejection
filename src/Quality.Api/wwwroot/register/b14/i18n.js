@@ -10,6 +10,8 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.": "समय सीमा पार कर चुकी एंट्रियाँ समीक्षा के लिए यहीं रहेंगी। इन्हें फिर नहीं भेजा जाएगा। इनके नंबर गुणवत्ता प्रबंधक को दिखाएँ।",
+    "The machine reading is temporarily unavailable.": "मशीन की रीडिंग अभी उपलब्ध नहीं है।",
     "Assigned shops only. This is not the consolidated plant report.": "केवल निर्धारित शॉप। यह पूरे प्लांट की रिपोर्ट नहीं है।",
     "Snapshot at entry. These are individual counts, not posted totals.": "प्रविष्टि के समय के आँकड़े। ये अलग-अलग गिनतियाँ हैं, स्वीकृत कुल नहीं।",
     "Production comparison": "उत्पादन तुलना",

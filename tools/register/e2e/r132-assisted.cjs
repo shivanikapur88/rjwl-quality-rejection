@@ -26,7 +26,11 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  assert.equal(daily.filter(a=>a.cell==='SYN-2').length,1);
  const failures=[];
  async function scenario(name,f){
-   try{await f();console.log('PASS',name);}
+   try{
+     await f();
+     if(process.env.R133_SHOTS && b.contexts().length)await b.contexts()[0].pages()[0].screenshot({path:process.env.R133_SHOTS+'/'+name.split(' ')[0]+'.png'});
+     console.log('PASS',name);
+   }
    catch(e){failures.push(name);console.error('FAIL',name,e.message.slice(0,180));}
    finally{for(const c of b.contexts()) await c.close();}
  }
@@ -34,12 +38,14 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  const g=M['SYN-G2'];
  const cast=(dieId,actual=150)=>row(g,actual,1,{source:'GDC',cell:'SYN-2',dieId});
  const output=async p=>p.getByText('Shift output').first().waitFor();
+ let assisted;
  const dispatch=async p=>{
    const [result]=await Promise.all([
      p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/submissions')),save(p)]);
    assert.ok(result.request().postDataJSON().payload.selectionTrace.proof);
    assert.ok(!(await result.text()).includes(result.request().postDataJSON().payload.selectionTrace.proof));
    assert.equal(result.status(),201);
+   assisted??=result.request().postDataJSON();
    await p.locator('#toast').filter({hasText:'Sent for verification.'}).waitFor();
    await p.waitForSelector('.shiftWork');
    await p.waitForFunction(()=>document.querySelector('#maker131')&&!document.body.innerText.includes('Sending…'));
@@ -109,9 +115,98 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    await click(v.getByRole('button',{name:'Select eligible rejections'}));
    assert.equal(await rows.locator('input:checked').count(),2);
    await click(v.getByRole('button',{name:'Forward for approval',exact:true}));
-   await click(q.locator('#dlgOk'));
+   assert.ok(labels.every(x=>!/[0-9a-f]{8}-[0-9a-f-]{27}/i.test(x)&&x.split(' · ').length>4));
+   const [forwarded]=await Promise.all([q.waitForResponse(r=>r.url().endsWith('/decisions/group')&&r.request().method()==='POST'),click(q.locator('#dlgOk'))]);
+   assert.ok(forwarded.ok());assert.ok((await forwarded.text()).includes(assisted.submissionId));
    console.log('Verifier forward batch from open queue',actions);
    assert.equal(actions,4);
+ });
+ // Exercise the same API and identity as the signed-in page, without saving tokens in evidence.
+ const {login}=require('./seed.js');
+ async function post(p,user,path,data){
+   const res=await p.request.post(base+'/api/register/'+path,{headers:{Authorization:'Bearer '+await login(user)},data});
+   const body=await res.json();
+   assert.ok(res.ok(),path+' '+res.status()+' '+body.code);
+   return body;
+ }
+ await scenario('N1 approve and reverse assisted booking',async()=>{
+   const q=await open2('qm.a');
+   const id=assisted.submissionId;
+   await post(q,'pqm','submissions/'+id+'/decision',{version:1,decision:'Approve'});
+   const rev=await post(q,'qm.a','submissions',{submissionId:require('crypto').randomUUID(),kind:'Rejection',
+     productionDate:assisted.productionDate,shiftCode:assisted.shiftCode,stationCode:assisted.stationCode,
+     amendsSubmissionId:id,payload:{...assisted.payload,selectionTrace:null},isReversal:true,reason:'duplicate'});
+   assert.ok(!JSON.stringify(rev).includes('"proof":"'));
+ });
+ async function mc(p){
+   rows();
+   await kind(p,'Rejection');
+   await p.check('[name=category][value=MR]');
+   await p.getByText('Machine QR label').first().click();
+   const t=p.getByPlaceholder('Machine QR label');await t.fill('RJWLQR:M:'+M['SYN-M1']);await t.press('Enter');
+   await p.waitForFunction(()=>document.querySelector('[name=machineId]:checked'));
+   await p.locator('[name=defect]').first().check();
+   await p.selectOption('[name=modelId]',{index:1});
+   await p.locator('[name=dieId]').first().check();
+   await p.fill('[name=castingDate]',seed.day);
+   await p.check('[name=castingShift][value='+seed.shift+']');
+ }
+ const posted=p=>p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/submissions'));
+ await scenario('N2 correct scanned cavity without a reading',async()=>{
+   const p=await open('op.mc','MC-LINE');await mc(p);
+   const other=Number(await p.locator('[name=dieId]').nth(1).getAttribute('value'));
+   const [r]=await Promise.all([posted(p),save(p)]);
+   const entry=r.request().postDataJSON();
+   assert.equal(r.status(),201);assert.equal(entry.payload.selectionTrace.method,'qr');assert.ok(!entry.payload.selectionTrace.source);
+   const fixed=await post(p,'op.mc','submissions/'+entry.submissionId+'/versions',
+     {expectedVersion:1,note:'checked',payload:{...entry.payload,selectionTrace:null,dieId:other}});
+   assert.ok(JSON.stringify(fixed).includes('"dieId":'+other));
+ });
+ await scenario('N9 receipt during a press opens the form once',async()=>{
+   const p=await open('op.mc','MC-LINE');await mc(p);
+   let release,ready;
+   const paused=new Promise(resolve=>ready=resolve);
+   const gate=new Promise(resolve=>release=resolve);
+   await p.route('**/api/register/submissions',async r=>{
+     if(r.request().method()!=='POST')return r.continue();
+     const response=await r.fetch();ready();await gate;await r.fulfill({response});
+   });
+   await save(p);
+   await Promise.race([paused,sleep(8000).then(()=>{throw Error('no receipt')})]);
+   const button=p.locator('#new-Rejection');await button.waitFor();
+   await p.evaluate(()=>{window.presses=0;document.addEventListener('click',e=>{if(e.target.closest('#new-Rejection'))window.presses++;});});
+   const rect=await button.boundingBox();await p.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+   await p.mouse.down();release();
+   await p.locator('#toast').filter({hasText:'Sent for verification.'}).waitFor();
+   await sleep(700);await p.mouse.up();
+   await p.waitForSelector('[name=castingDate]');
+   assert.equal(await p.evaluate(()=>window.presses),1);
+ });
+ await scenario('N4 real expiry kept at handover',async()=>{
+   const p=await open('op.mc','MC-LINE');await mc(p);
+   await p.route('**/api/register/submissions',async route=>{
+     if(route.request().method()!=='POST')return route.continue();
+     const data=route.request().postDataJSON();
+     data.queued=true; data.savedAtUtc=now(-172850);data.payload.deviceCapturedAt=data.savedAtUtc;
+     return route.continue({postData:JSON.stringify(data)});
+   });
+   const [r]=await Promise.all([posted(p),save(p)]);
+   assert.equal((await r.json()).code,'offline_expired');
+   const id=r.request().postDataJSON().submissionId;
+   await p.getByText(/Expired entries stay/).first().waitFor();
+   assert.ok((await p.locator('#app').textContent()).includes(id));
+   await p.emulateMedia({media:'print'});assert.equal(await p.locator('button:visible').count(),0);await p.emulateMedia({media:'screen'});
+   await p.getByRole('button',{name:/Hand over \/ close my shift/}).first().click();
+   const close=p.getByRole('button',{name:'Close my shift',exact:true}).first();await close.waitFor();assert.ok(await close.isEnabled());
+   await close.click();
+   const [answer]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/shifts/close')),p.click('#dlgOk')]);
+   assert.ok(answer.ok());
+   const stored=await p.evaluate(id=>new Promise((resolve,reject)=>{
+     const request=indexedDB.open('qr-register');request.onerror=reject;
+     request.onsuccess=()=>{const db=request.result,q=db.transaction('outbox').objectStore('outbox').get(id);
+       q.onsuccess=()=>{db.close();resolve(q.result?.code);};q.onerror=reject;};
+   }),id);
+   assert.equal(stored,'offline_expired');
  });
  await b.close();assert.deepEqual(failures,[]);
 })().catch(e=>{console.error(e.message);process.exit(1)});

@@ -173,6 +173,7 @@ const Outbox = (() => {
   // A handover covers every station in one shop on this date and shift. Older punches
   // only carry a station code. If its shop is unknown, keep it in the count.
   function belongsToHandover(item, productionDate, shiftCode, shopId, stations) {
+    if (item.state === 'refused' && !item.held && !item.ambiguous && item.code === 'offline_expired') return false;
     if (item.productionDate !== productionDate || item.shiftCode !== shiftCode) return false;
     const itemShop = item.shopId ?? stations?.find(s => s.code === item.stationCode)?.shopId;
     return shopId == null || itemShop == null || itemShop === shopId;

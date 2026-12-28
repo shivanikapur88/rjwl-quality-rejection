@@ -78,7 +78,7 @@ def printed(name, report):
         same(f'{name}, pages: {kept} with a date or booking number on two lines', [x for x in words if part.fullmatch(x[1]) and not one.fullmatch(x[1])][:5], [])
         same(f'{name}, pages: {kept}, bookings in it whole', kind is not None or any(len(w) == 36 and one.fullmatch(w) for _, w in words), True)
         foot = [re.sub(r'\s', '', p.get_text(clip=(p.rect.width - 120, p.rect.height - 36, p.rect.width, p.rect.height))) for p in pdf]; same(f'{name}, pages: {kept} numbered', foot, [f'{i + 1}/{len(pdf)}' for i in range(len(pdf))])
-        # R132. The baseline and row-count notes are regular 9.5 pt body text.
+        # R133. The baseline and row-count notes are regular 9.5 pt body text.
         # Preserve the 10 pt ceiling and catch smaller bold headings too.
         lines = [[(l['bbox'][3], max(s['size'] for s in l['spans']), any(s['flags'] & 16 for s in l['spans'])) for b in p.get_text('dict')['blocks'] for l in b.get('lines', []) if l['bbox'][3] < p.rect.height - 32] for p in pdf]
         same(f'{name}, pages: {kept} that end with a heading', [i + 1 for i, l in enumerate(lines[:-1]) if l and (max(l)[1] > 10 or (max(l)[1] > 9.3 and max(l)[2]))], []); same(f'{name}, pages: {kept}, rows on the last page', len({round(y) for y, _, bold in lines[-1]}) >= 8, True)

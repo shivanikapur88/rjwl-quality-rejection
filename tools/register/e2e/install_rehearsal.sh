@@ -2,13 +2,13 @@
 # R128 (W12). Disposable rehearsal of the installation with RELEASED packages, on databases and a login of its own that are removed
 # afterwards. Linux and a local test SQL Server: Windows, IIS and the plant's server are not exercised. NEVER point it at a plant server.
 #   SQLCMD="sqlcmd -S localhost,14333 -U sa -P ... -C" QR_SQL="Server=localhost,14333;User Id=...;Password=...;TrustServerCertificate=True;Encrypt=False" \
-#     tools/register/e2e/install_rehearsal.sh NEW R131 R130 OUT        three unpacked release folders and a folder for the logs
-#  1 fresh installation   2 upgrade from R131   3 upgrade from R130   4 API restart   5 Data Protection keys   6 interrupted operation
-#  7 rollback to R131     8 rollback to R130    9 least-privilege readiness           10 missing permission
+#     tools/register/e2e/install_rehearsal.sh NEW R132 R131 OUT        three unpacked release folders and a folder for the logs
+#  1 fresh installation   2 upgrade from R132   3 upgrade from R131   4 API restart   5 Data Protection keys   6 interrupted operation
+#  7 rollback to R132     8 rollback to R131    9 least-privilege readiness           10 missing permission
 # Exit 0: every line is PASS. 1: a FAIL line. 3: the environment lacks something and the rehearsal is not a result.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); . "$HERE/setup.sh"
-[ $# = 4 ] || setup_failed "usage: install_rehearsal.sh NEW R131 R130 OUT"
+[ $# = 4 ] || setup_failed "usage: install_rehearsal.sh NEW R132 R131 OUT"
 for p in "$1" "$2" "$3"; do for f in api/Quality.Api.dll db/01_master_schema.sql SHA256SUMS.txt; do [ -f "$p/$f" ] || setup_failed "not an unpacked release: $p ($f is missing)"; done; done
 NEW=$(cd "$1" && pwd); declare -A OLD=([131]=$(cd "$2" && pwd) [130]=$(cd "$3" && pwd)); mkdir -p "$4"; OUT=$(cd "$4" && pwd)
 [ -n "${SQLCMD:-}" ] && [ -n "${QR_SQL:-}" ] || setup_failed "SQLCMD and QR_SQL are not set (tools/register/e2e/run.sh)"

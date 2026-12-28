@@ -11,3 +11,9 @@ for(const changed of [{counter:128},{usedCount:false},{changed:true},{source:'LT
  assert.notEqual(canon(a),canon({...b,selectionTrace:{...t,...changed}}));
 }
 console.log('PASS receipt order, transport proof and four substantive changes');
+assert.notEqual(canon(a),canon({produced:127}));
+const display=vm.runInNewContext(js.slice(js.indexOf('  function displayShop'),js.indexOf('  function shopLabel'))+'\ndisplayShop',
+  {S:{ctx:{shops:[{id:1,name:'Synthetic shop',code:'A'},{id:2,code:'B'}]}}});
+assert.equal(display('1'),'Synthetic shop');
+assert.equal(display(2),'B');
+for(const use of ['displayShop(station.shopId)','displayShop(q.shopId)','displayShop(l.shop)'])assert.ok(js.includes(use));
