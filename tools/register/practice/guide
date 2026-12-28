@@ -1,54 +1,61 @@
-R128    |    SHOP-FLOOR REVIEW
-Synthetic practice only    •    No installation required
+R133    |    QUALITY REGISTER    |    REVIEW GUIDE
 
-    Every machine, model, name and figure is invented.
-    You can act as the maker, the Section Incharge and two HODs.
-    Nothing is sent. Changing the role keeps the entries. Reset,
-    or loading the page again, starts afresh.
-    The PDFs and workbooks are fixed examples.
+Extract the ZIP and open 01-TRY-IN-BROWSER.html in Chrome or Edge.
+No installation or login is needed. If your organisation blocks local HTML,
+open 02-Screens.pdf and use its bookmarks to find the 33 screens.
 
-1   Extract the folder. Open 01-TRY-IN-BROWSER.html in Chrome or Edge.
-    Use the operator form below the instructions. If local HTML is blocked
-    by your organisation, use the PDF walkthrough or ask IT.
-2   Try the machining line on S1. Record one MR wheel and one setting
-    wheel. Record gross production of 50, including the setting wheel.
-    Open Practice Entries and Machining Calculations. Check 1 / 49 = 2.04%.
-    A setting entry and an MR entry each represent one wheel.
-3   Try a HOLD for a different wheel. Keep it separate. Use "Practice as"
-    above the tablet screen and change to Section Incharge. Confirm the
-    cavity, then change back to Maker and book the wheel against its tag.
-    As Section Incharge verify the booking, or return it with a reason.
-    As HOD approve it. The HOLD then closes by itself. The Morning and
-    Period figures change only after the approval, never before it.
-    As HOD amend or reverse an approved booking. A second HOD must sign
-    that. The roles are for practice only and are not a login.
-4   Try casting production. Choose cell, machine, model and cavity.
-    Change station. PO uses casting production. PT and FI use machining
-    production after setting. Cavity percentages use casting production for the same
-    model and cavity within the selection. No count means no rate.
-    Try Rework at each station. GDC and machining require a machine.
-    GDC also requires a cell. Select casting date and shift, operation,
-    phenomenon, model and cavity. Review the saved entry. Use screens
-    29–33 to compare the stages. Operations never add to reject totals.
-5   Open Management Report at the top. It uses a separate fixed example.
-    Review the Excel, PDF and 33 screens. All show the same shift. In Worked-shift.xlsx edit only
-    existing input rows. The example has 200 gross, 10 including 4 setting,
-    196 actual, 6 MR, 190 after MR and a rate of 3.06%.
-6   Try Hindi, narrow-screen use, Back, Keep draft, Resume, Cancel, Save,
-    correction and Reset. Use invented examples only. Close practice tabs
-    and reset after review. Do not use live information or real masters.
+Choose English or Hindi before entering anything. Changing language,
+reloading the page or using Reset clears practice entries. Use invented
+values only. The roles, dashboard readings and handover are simulated.
+There is no production dashboard connection, live sync or actual shift close.
+Continue using the existing sheets and DPR.
 
-Please confirm
-• Which machine list applies at Post Operations, PT and FI?
-• Which model and cavity pairs still waiting may be opened?
-• Which cell-to-machine combinations apply, and from which date?
-• Are the Hindi names of shops, defects and operations right?
-• Which roles may see each report?
-  Please share one corrected month of the DPR through the approved channel.
+QUICK REVIEW    |    ABOUT 10 MINUTES
 
-Practice uses a fixed shift clock for detection. Start and receipt labels
-may display your browser time. A dash in My Shift Progress can mean
-another machine has no count. Review the individual machine rows.
+1    Save one rejection
+     Start Machining, S1. Choose Reject, SYN-M1, Machining defect, a
+     defect, SYN-MODEL-P83 and cavity 1. Enter a casting date on or before
+     the practice day and select the casting shift. Save. Check that the
+     wheel appears once. Try Repeat and check what you need to select again.
+     Cancel the repeat before saving to keep the calculation below intact.
 
-The device clock must be locked by IT. The browser cannot enforce it.
-This package has no connection to the plant. Continue existing sheets and DPR.
+2    Check the percentage
+     Record one setting wheel and 50 gross machined wheels including
+     setting. Open Practice Entries and Machining Calculations.
+     Expected MR is 1 divided by 49, or 2.04%. Setting is deducted once.
+
+3    Try an unreadable cavity
+     Record HOLD for another wheel. Use Practice as to switch to Section
+     Incharge and confirm the cavity. Return to Maker and book against
+     that tag. Verify as Section Incharge and approve as HOD. Check when
+     the HOLD closes. Try returning a different entry for correction.
+
+4    Review the queue and the other stations
+     Check that you can tell similar entries apart before forwarding.
+     Try Keep Draft, Resume and Back. Change station and compare casting,
+     Post Operations, PT and FI. Check casting date and shift at each
+     stage. Try a rework operation and check the available causes.
+
+5    Compare the reports
+     The Management Report at the top, both PDFs and the workbooks are
+     fixed examples. They do not update with your practice entries.
+     Worked-shift.xlsx starts with 200 gross and 10 rejects including
+     4 setting wheels. Check 196 actual, 6 MR, 190 after MR and 3.06%.
+     Compare Management-review.xlsx with Management-review.pdf.
+     Machine-master-blank.xlsx is an empty template. Leave it blank.
+
+FEEDBACK    |    PLEASE REPLY BY ITEM NUMBER
+
+A    Which selections could be removed safely? Where did you have to
+     choose the same information twice?
+B    Are the English and Hindi descriptions clear? Give the screen
+     number, current wording and suggested replacement.
+C    Does the reviewer see enough detail to identify the correct wheel?
+     Which report labels or shop totals need clarification?
+D    If the dashboard and daily allocation disagree, who should confirm
+     the correct choice? What should happen if a reading is old at Save?
+E    If an offline entry exceeds two days, who may resolve it and how
+     should the original entry be accounted for?
+
+For a problem, include the screen, language, action, expected result and
+what happened. Use synthetic examples only. Reset and close when finished.

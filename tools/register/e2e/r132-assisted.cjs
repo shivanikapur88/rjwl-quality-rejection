@@ -194,6 +194,10 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    assert.equal((await r.json()).code,'offline_expired');
    const id=r.request().postDataJSON().submissionId;
    await p.getByText(/Expired entries stay/).first().waitFor();
+   const number=p.locator(`#app code[data-id="${id}"]`);
+   assert.equal(await number.innerText(),'…'+id.slice(-8));
+   await number.locator('..').getByRole('button',{name:'Show the whole number',exact:true}).click();
+   assert.equal(await number.innerText(),id);
    assert.ok((await p.locator('#app').textContent()).includes(id));
    await p.emulateMedia({media:'print'});assert.equal(await p.locator('button:visible').count(),0);await p.emulateMedia({media:'screen'});
    await p.getByRole('button',{name:/Hand over \/ close my shift/}).first().click();
