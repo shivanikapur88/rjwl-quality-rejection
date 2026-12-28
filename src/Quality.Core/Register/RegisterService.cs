@@ -1468,7 +1468,7 @@ public sealed class RegisterService
             {
                 // Older tablets echo the original note. Never let it supply reversal content.
                 var current = (await InForceAsync(amendTarget!, null)).InForce;
-                if (current is null || !ReversalMatches(current, r.Payload))
+                if (current is null || r.Payload.SelectionTrace != null && !ReversalMatches(current, r.Payload))
                     throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
                 r = r with { Payload = current with { SelectionTrace = null } };
             }
@@ -1549,6 +1549,10 @@ public sealed class RegisterService
             (await InForceAsync(reversalRoot, existing.SubmissionId)).InForce is { } previous &&
             ReversalMatches(previous, r.Payload))
             r = r with { Payload = r.Payload with { SelectionTrace = existing.Versions.First().Payload.SelectionTrace } };
+        // A legacy empty reversal carries no replacement fields. Its original
+        // target, user, shift and reason must still match in SameAction.
+        if (existing.IsReversal && r.IsReversal && r.Payload == new RegisterPayload())
+            r = r with { Payload = existing.Versions.OrderBy(v => v.VersionNo).First().Payload };
         var same = SameAction(existing, u, r);
         // The shift an entry was punched in (its stint) is not stored with it, so two stints of one person at one station in one shift
         // cannot be told apart here (they book the same day and shift). A stint this person never had there is another entry.

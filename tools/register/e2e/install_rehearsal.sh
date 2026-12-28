@@ -10,7 +10,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); . "$HERE/setup.sh"
 [ $# = 4 ] || setup_failed "usage: install_rehearsal.sh NEW R132 R131 OUT"
 for p in "$1" "$2" "$3"; do for f in api/Quality.Api.dll db/01_master_schema.sql SHA256SUMS.txt; do [ -f "$p/$f" ] || setup_failed "not an unpacked release: $p ($f is missing)"; done; done
-NEW=$(cd "$1" && pwd); declare -A OLD=([131]=$(cd "$2" && pwd) [130]=$(cd "$3" && pwd)); mkdir -p "$4"; OUT=$(cd "$4" && pwd)
+NEW=$(cd "$1" && pwd); declare -A OLD=([132]=$(cd "$2" && pwd) [131]=$(cd "$3" && pwd)); mkdir -p "$4"; OUT=$(cd "$4" && pwd)
 [ -n "${SQLCMD:-}" ] && [ -n "${QR_SQL:-}" ] || setup_failed "SQLCMD and QR_SQL are not set (tools/register/e2e/run.sh)"
 [[ $QR_SQL =~ [Ss]erver=(tcp:)?(localhost|127\.0\.0\.1)[,\;] && $SQLCMD =~ (localhost|127\.0\.0\.1) ]] || setup_failed "only a test server on this machine (localhost) is allowed"
 for t in dotnet node python3 curl openssl sha256sum; do command -v $t > /dev/null || setup_failed "$t is not on PATH"; done
@@ -78,7 +78,7 @@ interrupted_save() { # 6: the API is killed while a save waits in the database. 
   check "$1: the database holds the entry once" [ "$(query ${P}_Master "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = '$id'")" = 1 ]; client "$1" check; }
 
 cp -r "$NEW" "$WORK/new"; sums() { (cd "$1" && sha256sum --quiet -c SHA256SUMS.txt > /dev/null 2>&1); }
-echo "== The release folder"; for p in "$NEW" "${OLD[131]}" "${OLD[130]}"; do check "SHA256SUMS.txt agrees with the release of $(sed -n 's/^commit \(.......\).*/\1/p' "$p/BUILD.txt" 2> /dev/null | grep . || echo "R$([ "$p" = "${OLD[131]}" ] && echo 131 || echo 130)")" sums "$p"; done
+echo "== The release folder"; for p in "$NEW" "${OLD[132]}" "${OLD[131]}"; do check "SHA256SUMS.txt agrees with the release of $(sed -n 's/^commit \(.......\).*/\1/p' "$p/BUILD.txt" 2> /dev/null | grep . || echo "R$([ "$p" = "${OLD[132]}" ] && echo 132 || echo 131)")" sums "$p"; done
 truncate -s 1000 "$WORK/new/api/Quality.Core.dll"; check "6: a half-copied release is found by SHA256SUMS.txt" bash -c "! (cd '$WORK/new' && sha256sum --quiet -c SHA256SUMS.txt > /dev/null 2>&1)"
 rm -rf "$WORK/new"; cp -r "$NEW" "$WORK/new"; check "6: copied again into an empty folder it is complete" sums "$WORK/new"
 
@@ -114,11 +114,11 @@ mv "$KEYS" "$KEYS-kept"; mkdir "$KEYS"; api "$NEW" 200 with-an-empty-key-folder 
 stop; rm -rf "$KEYS"; mv "$KEYS-kept" "$KEYS"; api "$NEW" 200 with-the-key-folder "${CONFIRMED[@]}"; client "5: with the key folder kept, it is accepted after a restart" publish 200
 off "$NEW" as-released; stop
 
-for prior in 131 130; do
+for prior in 132 131; do
   grep -qx "Quality Rejection R$prior" "${OLD[$prior]}/BUILD.txt" || setup_failed "Expected R$prior in BUILD.txt"
 done
-for n in 131 130; do
-  up=$([ $n = 131 ] && echo 2 || echo 3); back=$([ $n = 131 ] && echo 7 || echo 8); old=${OLD[$n]}
+for n in 132 131; do
+  up=$([ $n = 132 ] && echo 2 || echo 3); back=$([ $n = 132 ] && echo 7 || echo 8); old=${OLD[$n]}
   echo "== $up Upgrade from R$n"; databases r$n; master "$old" "$(fresh_list "$old")"; entries "$old"; permissions "$old"
   api "$old" 200 R$n "${ON[@]}"; script ${P}_Master "$SEED"; client "$up: with R$n" seed; client "$up: with R$n" save
   more=$(comm -13 <(numbers "$old") <(numbers "$NEW") | tr '\n' ' '); if [ -n "$more" ]; then api "$NEW" 503 R$n-before-the-new-scripts "${ON[@]}"; master "$NEW" "$more"; permissions "$NEW"; fi; echo "scripts that R$n does not have: ${more:-none}"

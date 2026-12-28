@@ -3136,7 +3136,10 @@
         if (item.o.retired && !expiredOffline(item.o)) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
         if (item.o.code === 'offline_expired') {
           // No correction can change the original capture time. Keep the local record.
-          li.append(el('p',{class:'note warn',text:'Keep this entry for review. Do not enter it again.'}), raw(item.o.id), el('p',{text:'Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.'}));
+          li.append(el('p',{class:'note warn',text:'Keep this entry for review. Do not enter it again.'}), idView('Entry number:',item.o.id), el('p',{text:'Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.'}));
+        } else if (item.o.code === 'machine_observation' && item.o.payload?.selectionTrace?.source) {
+          li.append(idView('Entry number:',item.o.id),
+            el('p',{class:'note warn',text:'The reading could not be verified. Show this number and the original reading to the Quality Manager before changing anything.'}));
         } else if (item.o.code === 'stint_changed') {
           li.append(el('p',{class:'note warn',text:'This attendance ended. Check this entry with the Quality Manager before entering it again or discarding it.'}));
         } else if (mismatch) {

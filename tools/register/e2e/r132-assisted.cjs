@@ -175,12 +175,12 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    await Promise.race([paused,sleep(8000).then(()=>{throw Error('no receipt')})]);
    const button=p.locator('#new-Rejection');await button.waitFor();
    await p.evaluate(()=>{window.presses=0;document.addEventListener('click',e=>{if(e.target.closest('#new-Rejection'))window.presses++;});});
-   const rect=await button.boundingBox();await p.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+   await button.scrollIntoViewIfNeeded();const rect=await button.boundingBox();await p.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
    await p.mouse.down();release();
    await p.locator('#toast').filter({hasText:'Sent for verification.'}).waitFor();
    await sleep(700);await p.mouse.up();
-   await p.waitForSelector('[name=castingDate]');
    assert.equal(await p.evaluate(()=>window.presses),1);
+   await p.waitForSelector('[name=category][value=MR]');
  });
  await scenario('N4 real expiry kept at handover',async()=>{
    const p=await open('op.mc','MC-LINE');await mc(p);
