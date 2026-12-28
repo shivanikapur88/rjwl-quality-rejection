@@ -426,6 +426,10 @@ function createPracticeServer(data, opts) {
     });
   }
   const openStint = u => stints.filter(a => a.userId === u.id && !a.endedAt && !a.handoverAt).at(-1) || null;
+  const reversalRequests=new WeakMap();
+  function echoed(p) {
+    return {...plain(p),...(p?.selectionTrace ? {selectionTrace:Object.entries(plain({...p.selectionTrace,proof:null})).sort()} : {})};
+  }
   function sameReversal(a,b) {
     return !!a && !!b && same({...a,selectionTrace:null},{...b,selectionTrace:null}) &&
       same({...a.selectionTrace,proof:null},{...b.selectionTrace,proof:null});
@@ -434,11 +438,12 @@ function createPracticeServer(data, opts) {
     const id = String(b.submissionId).toLowerCase(), old = get(id);
     if (old) {
       const original=old.versions[0].payload;
-      const empty=old.isReversal && b.isReversal && same(b.payload,{});
+      const known=reversalRequests.get(old);
+      const empty=!known && old.isReversal && b.isReversal && same(b.payload,{});
       const target=old.amendsSubmissionId && get(old.amendsSubmissionId);
-      const traced=old.isReversal && b.isReversal && b.payload?.selectionTrace && target &&
+      const traced=!known && old.isReversal && b.isReversal && b.payload?.selectionTrace && target &&
         sameReversal(inForce(target,id).payload,b.payload) && same(original,{...b.payload,selectionTrace:null});
-      if ((old.reason||'').trim()!==(b.reason||'').trim() || old.createdBy !== u.id || old.kind !== b.kind || old.stationCode !== b.stationCode || old.productionDate !== b.productionDate || old.shiftCode !== b.shiftCode || (!empty && !traced && !same(original, b.payload)) || (old.amendsSubmissionId ?? null) !== (b.amendsSubmissionId ?? null) || old.isReversal !== !!b.isReversal)
+      if ((old.reason||'').trim()!==(b.reason||'').trim() || old.createdBy !== u.id || old.kind !== b.kind || old.stationCode !== b.stationCode || old.productionDate !== b.productionDate || old.shiftCode !== b.shiftCode || (known ? !same(known,echoed(b.payload)) : !empty && !traced && !same(original, b.payload)) || (old.amendsSubmissionId ?? null) !== (b.amendsSubmissionId ?? null) || old.isReversal !== !!b.isReversal)
         no(CONFLICT, 'submission_id_reused', 'This submission id was already used for a different entry. The phone must make a new one.');
       return { status: 200, body: { submission: view(old).submission, alreadySubmitted: true } };
     }
@@ -470,6 +475,7 @@ function createPracticeServer(data, opts) {
     const at = now(), s = { submissionId: id, kind: b.kind, stationCode: st.code, shopId: st.shopId, productionDate: b.productionDate, shiftCode: b.shiftCode, createdBy: u.id, createdAt: at, status: 'Submitted', currentVersion: 1,
       approvedVersion: null, approvedBy: null, approvedAt: null, signature: null, amendsSubmissionId: b.amendsSubmissionId ?? null, isReversal: !!b.isReversal, reason: b.reason?.trim() ?? null,
       versions: [{ versionNo: 1, payload: p, submittedBy: u.id, submittedAt: at, note: null, route: null }], decisions: [] };
+    if (b.isReversal) reversalRequests.set(s,echoed(b.payload));
     list.unshift({ found: p.detectedLocal, submission: s }); opts.changed?.('saved', s);
     return { status: 201, body: { submission: view(s).submission, alreadySubmitted: false } };
   }
