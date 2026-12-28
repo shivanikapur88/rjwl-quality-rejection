@@ -1464,9 +1464,26 @@ public sealed class RegisterService
             if (!r.IsReversal && (_options.AllowPreviousAllocation || _options.Allocations != null) && _options.Maker?.Check(_options, station.Stage, r.Kind,
                 r.Payload, r.ProductionDate, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, heldAt ?? now) is string issue)
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Validation, "maker_workflow", issue));
-            if (r.Payload.SelectionTrace is { } trace && (amendment || r.IsReversal ||
-                trace.Source != null && (!_options.Synthetic || _options.CheckSignal?.Invoke(u.Id,r,now)!=true)))
-                throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
+            if (r.IsReversal)
+            {
+                // Older tablets echo the original note. Never let it supply reversal content.
+                var current = (await InForceAsync(amendTarget!, null)).InForce;
+                if (current is null || r.Payload.SelectionTrace != null && !ReversalMatches(current, r.Payload))
+                    throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
+                r = r with { Payload = current with { SelectionTrace = null } };
+            }
+            else if (r.Payload.SelectionTrace is { } trace)
+            {
+                try
+                {
+                    if (amendment || trace.Source != null && (!_options.Synthetic || _options.CheckSignal?.Invoke(u.Id,r,now)!=true))
+                        throw new Abort(Fail<SubmitResult>(ErrorKind.Validation,"machine_observation","Check the machine selection again."));
+                }
+                catch (SnapshotUnavailableException)
+                {
+                    throw new Abort(Fail<SubmitResult>(ErrorKind.Unavailable,"snapshot_unavailable","The machine reading is temporarily unavailable."));
+                }
+            }
             var s = new Submission
             {
                 SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
@@ -1508,6 +1525,10 @@ public sealed class RegisterService
     private static RegisterPayload WithoutProof(RegisterPayload payload) =>
         payload.SelectionTrace is { Proof: not null } t ? payload with { SelectionTrace=t with { Proof=null } } : payload;
     private const string OfflineExpired = "Not accepted. The two-day offline limit has passed. The original entry remains on this tablet.";
+    private static bool ReversalMatches(RegisterPayload current, RegisterPayload sent) =>
+        (sent.SelectionTrace == null || WithoutProof(sent).SelectionTrace == WithoutProof(current).SelectionTrace) &&
+        ApprovalSignature.PayloadHash(sent with { SelectionTrace = null }) == ApprovalSignature.PayloadHash(current with { SelectionTrace = null });
+
     private static bool SameAction(Submission stored, CurrentUser u, SubmitRequest r)
     {
         static string Said(string? reason) => reason?.Trim() ?? "";
@@ -1523,6 +1544,15 @@ public sealed class RegisterService
     /// entry was linked to (none for an ordinary entry), so a success is never answered for a link that was not recorded.</summary>
     private async Task<ServiceResult<SubmitResult>> ReplayAsync(CurrentUser u, SubmitRequest r, Submission existing)
     {
+        if (existing.IsReversal && r.IsReversal && r.Payload.SelectionTrace != null &&
+            existing.AmendsSubmissionId is Guid root && await _store.GetAsync(root) is { } reversalRoot &&
+            (await InForceAsync(reversalRoot, existing.SubmissionId)).InForce is { } previous &&
+            ReversalMatches(previous, r.Payload))
+            r = r with { Payload = r.Payload with { SelectionTrace = existing.Versions.First().Payload.SelectionTrace } };
+        // A legacy empty reversal carries no replacement fields. Its original
+        // target, user, shift and reason must still match in SameAction.
+        if (existing.IsReversal && r.IsReversal && r.Payload == new RegisterPayload())
+            r = r with { Payload = existing.Versions.OrderBy(v => v.VersionNo).First().Payload };
         var same = SameAction(existing, u, r);
         // The shift an entry was punched in (its stint) is not stored with it, so two stints of one person at one station in one shift
         // cannot be told apart here (they book the same day and shift). A stint this person never had there is another entry.
@@ -1709,7 +1739,7 @@ public sealed class RegisterService
         // machine leaves the reading in version history, never on the new machine.
         var kept = WithoutProof(s.Current).SelectionTrace;
         if (kept != null && (kept.Machine!=r.Payload.MachineId || s.IsReversal)) kept=null;
-        if (kept != null && (s.Current.ModelId!=r.Payload.ModelId || s.Current.DieId!=r.Payload.DieId ||
+        if (kept?.Source != null && (s.Current.ModelId!=r.Payload.ModelId || s.Current.DieId!=r.Payload.DieId ||
             s.Current.CastingCell!=r.Payload.CastingCell || s.Current.Produced!=r.Payload.Produced))
             kept=kept with {Changed=true, UsedCount=false};
         r=r with {Payload=r.Payload with {SelectionTrace=kept}};

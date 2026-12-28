@@ -623,6 +623,7 @@
     if (mine === null || mine.length) {
       const ok = await ask({ title: mine === null ? 'The tablet could not check its saved entries' : 'Entries are still on this tablet', body: [el('p', { text: mine === null
         ? 'How many of your entries wait to be sent is not known. Anything saved stays on this tablet and is sent the next time you sign in here.'
+        : mine.some(expiredOffline) ? tr('Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.')
         : Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') })], okText: 'Sign out anyway' });
       if (!ok || S.visit !== v || S.session !== sess) return;
     }
@@ -979,6 +980,11 @@
   const HANDED_OVER = 'You handed over this shift at this station, so this entry was NOT saved. Your values are still here. If it belongs to this shift, start your shift again and save it; otherwise show it to the Quality Manager.';
   const STINT_CHANGED = 'The shift this form was opened for is no longer the one open on this tablet, so this entry was NOT saved. Your values are still here. Note them, press Cancel to see the shift open now, and enter them there only if they belong to it; otherwise show them to the Quality Manager.';
   const BUSY_SAVE = 'Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.';
+  const expiredOffline = o => o.state === 'refused' && !o.held && !o.ambiguous && o.code === 'offline_expired';
+  function displayShop(id) {
+    const shop = (S.ctx?.shops || []).find(x => x.id === Number(id));
+    return shop?.name?.trim() || shop?.code || T('Shop {0}', id);
+  }
   function shopLabel(shopId) {
     const shop = (S.ctx?.shops || []).find(s => s.id === shopId);
     return shop?.code || shop?.name;
@@ -1269,6 +1275,11 @@
             }
           }
         } else if (r.status === 401) { await update(it.id, x => { x.sending = null; }); if (mine()) sessionExpired(); break; }
+        else if (r.status === 503 && r.body?.code === 'snapshot_unavailable') {
+          await update(it.id, x => { x.sending=null; x.lastError=problem(r); });
+          if (mine()) scheduleRetry();
+          continue;
+        }
         else if (r.body && r.body.code === 'shift_calendar_unavailable') {
           // R65 (Astra R64 M3): the shift table could not be read just now (503; a 400 from an R64 server says the same): nothing was
           // recorded and nothing is wrong with the entry. It stays queued under its own number and is sent again later, never refused.
@@ -1320,7 +1331,7 @@
           await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
             lastError: found === 'mismatch' ? NOT_SAVED_REUSED : problem(r), ...(found !== 'mismatch' && clockCause(it, r) ? { clock: clockCause(it, r) } : {}),
             code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code, refusedApp: APP_N }));
-          if (mine()) toast('An entry was not accepted. Open it to correct it.');
+          if (mine()) toast(r.body?.code==='offline_expired' ? 'Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.' : 'An entry was not accepted. Open it to correct it.');
         }
       }
     } finally { flushing = false; }
@@ -1440,11 +1451,12 @@
     // R53 (Fable UI/UX F11): an entry the server refused is not "not yet confirmed": it is said apart, in red, with what to do.
     // F12: offline, an empty queue says only that nothing waits here (whether the server has everything cannot be known offline)
     Outbox.forOwner(owner()).then(items => {
-      const refused = items.filter(o => o.state === 'refused' && !o.held).length, waiting = items.length - refused;
-      const parts = [refused ? Tn(refused, '{0} entry was not accepted by the server: correct it or discard it.', '{0} entries were not accepted by the server: correct or discard each.') : '',
+      const expired = items.filter(expiredOffline).length;
+      const refused = items.filter(o => o.state === 'refused' && !o.held).length - expired, waiting = items.length - refused - expired;
+      const parts = [expired ? tr('Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.') : '', refused ? Tn(refused, '{0} entry was not accepted by the server: correct it or discard it.', '{0} entries were not accepted by the server: correct or discard each.') : '',
         waiting ? Tn(waiting, '{0} entry on this tablet not yet confirmed by the server', '{0} entries on this tablet not yet confirmed by the server') : ''].filter(Boolean);
       n.textContent = parts.length ? parts.join(' ') : tr(S.online && !S.offline ? 'Every entry has reached the server' : 'Nothing waits to be sent from this tablet');
-      n.className = refused ? 'note bad' : waiting ? 'note warn' : 'note';
+      n.className = refused || expired ? 'note bad' : waiting ? 'note warn' : 'note';
     }, () => { n.textContent = tr('The tablet could not check its saved entries'); n.className = 'note warn'; });   // B6 (Astra H3): unknown, never "all sent"
   }
   /** R53 (Fable UI/UX F33): a one-time note on the shift screen (an action the tablet did not carry out, and why). */
@@ -1686,6 +1698,8 @@
   }
 
   async function refreshOperator(render, { stayOnScreen = false } = {}) {
+    const state = () => JSON.stringify([S.entriesFor,S.entries,S.entriesError,S.totals,S.outbox,S.returned,S.online,S.offline]);
+    const previous = !render && S.view === 'shift' ? state() : null;
     const stintAtRead = S.ctx.openShift?.id;
     const k = shiftKey(); if (!k) return;
     const sess = S.session, key = `${sess.userId}|${k.date}|${k.shift}`;
@@ -1722,6 +1736,7 @@
     try { local = await Outbox.forOwner(own); } catch { local = null; }
     if (!same()) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
     if (local) S.outbox = local;
+    if (local && previous && S.view === 'shift' && previous === state()) return;
     if ((render && !stayOnScreen) || S.view === 'shift') renderShift();
     // A retry may finish after Send now has already redrawn the blocked card.
     // Re-read the handover only when its queue clears. Never resubmit from a redraw.
@@ -2880,7 +2895,31 @@
     return null;
   }
   const NO_DAILY_GDC = 'No valid GDC assignment for this shift. Ask the Section Incharge for today’s list and refresh. Do not use yesterday’s list.';
+  // A receipt between pointerdown and click must not detach the pressed control.
+  const activePresses = new Set();
+  let pendingShift = null;
+  document.addEventListener('pointerdown', e => {
+    if (S.view === 'shift' && e.target.closest?.('button,a,input,label')) activePresses.add(e.pointerId);
+  }, true);
+  function releasePress(e) {
+    if (e.type === 'blur') activePresses.clear();
+    else activePresses.delete(e.pointerId);
+    if (!activePresses.size && pendingShift) setTimeout(() => {
+      const pending = pendingShift;
+      if (!pending || activePresses.size) return;
+      pendingShift = null;
+      if (S.view === 'shift' && S.session === pending.session && S.visit === pending.visit) renderShift();
+    }, 0);
+  }
+  document.addEventListener('pointerup',releasePress,true);
+  document.addEventListener('pointercancel',releasePress,true);
+  window.addEventListener('blur',releasePress);
   function renderShift() {
+    if (S.view === 'shift' && activePresses.size) {
+      pendingShift = {session:S.session,visit:S.visit};
+      return;
+    }
+    pendingShift = null;
     // R53 (Astra M1, H2): a stint closed meanwhile (a Close answered while a form was open) is never drawn as open
     if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) { renderStart(); return; }
     S.view = 'shift'; const focused = /^new-/.test(document.activeElement?.id) ? document.activeElement.id : null;   // R129: an answer that redraws the screen leaves the focus where it was
@@ -2961,7 +3000,7 @@
     if(summary && confirmedRules()) left.append(summary131(counted.map(i=>({
       id:i.id,kind:i.kind,p:i.payload,status:i.src==='tablet'?'Local':i.v.submission.status,
       qty:i.kind==='Rework'?i.payload.operations:i.payload.quantity
-    })),!!(unread||waiting||capped||S.totals>listed),false,null,[k.date,k.shift,station.code,station.shopId]));
+    })),!!(unread||waiting||capped||S.totals>listed),false,null,[k.date,k.shift,station.code,displayShop(station.shopId)]));
     if(confirmedRules()&&!unknown){
       const cmp=comparisons131(counted.map(i=>({kind:i.kind,p:i.payload,day:k.date,shift:k.shift,status:i.src==='tablet'?'Local':i.v.submission.status})),!!(unread||waiting||capped||S.totals>listed));
       if(cmp)left.append(cmp);
@@ -3094,10 +3133,13 @@
         li.append(el('p', { class: 'hint', text: 'If it stays waiting while the network works, show this entry number to the Quality Manager. Do not enter it again.' }));
       if (item.o.state === 'refused') {
         // B7 (Astra H1): the server retired this entry's number, so no earlier send of it can still arrive
-        if (item.o.retired) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
+        if (item.o.retired && !expiredOffline(item.o)) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
         if (item.o.code === 'offline_expired') {
           // No correction can change the original capture time. Keep the local record.
-          li.append(el('p',{class:'note warn',text:'Keep this entry for review. Do not enter it again.'}));
+          li.append(el('p',{class:'note warn',text:'Keep this entry for review. Do not enter it again.'}), idView('Entry number:',item.o.id), el('p',{text:'Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.'}));
+        } else if (item.o.code === 'machine_observation' && item.o.payload?.selectionTrace?.source) {
+          li.append(idView('Entry number:',item.o.id),
+            el('p',{class:'note warn',text:'The reading could not be verified. Show this number and the original reading to the Quality Manager before changing anything.'}));
         } else if (item.o.code === 'stint_changed') {
           li.append(el('p',{class:'note warn',text:'This attendance ended. Check this entry with the Quality Manager before entering it again or discarding it.'}));
         } else if (mismatch) {
@@ -3119,7 +3161,7 @@
         } else if (item.o.code === 'already_corrected') li.append(el('p', { class: 'note warn', text: 'This entry was already corrected under another number. Check your entries; discard this copy.' }));
         else if (item.o.clock?.ahead === 0) { /* R129: its time cannot be put right here: the note above says what to do */ }
         else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
-        row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
+        if (!expiredOffline(item.o)) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
       } else {
         // R53 (Fable UI/UX F28, F13): an entry awaiting confirmation is checked, not sent again by hand; offline nothing can be sent
         const awaiting = item.o.state === 'awaiting' || !!item.o.unknownSince;
@@ -4521,7 +4563,7 @@
       try {
         if (opts.amend) {
           const t = opts.amend.target;
-          await amSend({ id: formId, at: pressedAt, body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
+          await amSend({ id: formId, at: pressedAt, body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? { ...opts.amend.payload, selectionTrace:null } : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
           toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
           if (live()) go('posted');   // R123: a form left while the request ran does not move the person to another screen
         } else if (opts.rebook) {
@@ -5900,7 +5942,7 @@
         card.append(summary131(data,incomplete,true,a=>{
           q.rOpen=a.g.key; q.rFocus='card-'+a.id;draw();
           document.getElementById(q.rFocus||'card-'+a.id)?.scrollIntoView({block:'center'});
-        },[q.rFrom+' – '+q.rTo,q.rShift||tr('All'),[...new Set(groupRows.map(g=>g.stationCode))].join(' / ')||tr('All'),q.shopId||tr('All')],heldForReview));
+        },[q.rFrom+' – '+q.rTo,q.rShift||tr('All'),[...new Set(groupRows.map(g=>g.stationCode))].join(' / ')||tr('All'),q.shopId?displayShop(q.shopId):tr('All')],heldForReview));
         if(!r.partial&&[...groupRows,...productions].some(g=>pageOf(g).more)){
           const load=el('button',{type:'button',class:'btn',text:'Load all for verification',onclick:async()=>{
             load.disabled=true;
@@ -8484,7 +8526,7 @@
     if(S.offline)return null;
     const links=(S.ctx.productionLinks||[]).filter(l=>!shop||l.shop===Number(shop));
     if(!links.length)return null;
-    return el('div',{class:'row'},links.map(l=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',class:'btn'},raw(tr('Production dashboard')+' · '+l.source+' · '+tr('Shop')+' '+l.shop))));
+    return el('div',{class:'row'},links.map(l=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',class:'btn'},raw(tr('Production dashboard')+' · '+l.source+' · '+displayShop(l.shop)))));
   }
   // Use the snapshot attached to each count. Never combine a moving live counter with a signed figure.
   function comparisons131(items,incomplete){
@@ -8597,12 +8639,14 @@
       const chosen=new Set(), rows=[];
       area.replaceChildren();pick.replaceChildren();
       const query=search.value.toLocaleLowerCase().trim();
+      let position=0;
       for(const a of valid){
         if(![true,wait(a)&&a.status!=='Returned',rework(a),a.status==='Returned',a.status==='Verified'][Number(options.value)])continue;
         const p=a.p, m=modelOf(p.modelId), e=a.e;
         const text=[a.g.productionDate,a.g.shiftCode,a.g.stationCode,e.makerName,p.machineId?machineName(p.machineId):'—',modelLabel(p.modelId),
           m?.dies?.find(d=>d.id===p.dieId)?.cavityNo,p.defect||p.reworkOperation||catLabel(p.category),entryNo(e)].filter(Boolean).join(' · ');
         if(!text.toLocaleLowerCase().includes(query))continue;
+        const spoken = [++position,text,fmtTime(e.createdAt)].join(' · ');
         const info=el('article',{class:'card',style:'overflow-wrap:anywhere'},line(el('strong',{},raw(text)),raw('× '+a.qty)),
           el('p',{class:'meta'},raw(fmtTime(e.createdAt)),raw(' · '),raw(rework(a)?tr(a.outcome==='ReworkPass'?'OK · PASS':a.outcome==='ReworkFail'?'NG · FAIL':a.status==='Returned'?'Returned':'Pending disposition'):tr(e.statusText||e.status))));
         if(a.kind==='Rejection' && twoLevel() && !isPlantQm() && selEligible(e) && entryKnown(e,a.g)){
@@ -8613,7 +8657,7 @@
             else {deferred.add(a.id);chosen.delete(a);check.checked=false;}
             check.disabled=deferred.has(a.id);
             defer.textContent=tr(check.disabled?'Resume review':'Hold for review');
-            defer.setAttribute('aria-label',defer.textContent+' · '+a.id);
+            defer.setAttribute('aria-label',defer.textContent+' · '+spoken);
             note.hidden=!check.disabled;update();
           });
           const note=el('p',{class:'note warn',text:'Paused in this list until refresh. No physical HOLD or server decision.'});
@@ -8623,7 +8667,7 @@
         }
         info.append(button('Review booking',()=>onOpen(a)));
         for(const control of info.querySelectorAll('input,button')){
-          control.setAttribute('aria-label',(control.tagName==='INPUT'?tr('Forward for approval'):control.textContent)+' · '+a.id);
+          control.setAttribute('aria-label',(control.tagName==='INPUT'?tr('Forward for approval'):control.textContent)+' · '+spoken);
         }
         area.append(info);
       }

@@ -2,6 +2,8 @@ using System.Text.Json;
 
 namespace Quality.Core.Register;
 
+internal sealed class SnapshotUnavailableException : Exception;
+
 public sealed record SelectionTrace(string Method, int Machine, int? SuggestedModel, int? SuggestedDie,
     string? Source, DateTimeOffset? Observed, int? Counter, bool UsedCount, bool Changed, string? Proof = null);
 
@@ -89,23 +91,24 @@ public sealed record SignalEvidence(int Owner, Guid Attendance, string Station, 
         var saved=request.SavedAtUtc?.UtcDateTime;
         var seen=s.At.UtcDateTime;
         if (seen>utc || (request.Queued && (saved==null || saved>utc.AddMinutes(2) || saved<seen.AddMinutes(-2)))) return false;
-        var historical=request.Queued && utc>seen.AddMinutes(5) && saved<=seen.AddMinutes(5) && saved<utc.AddMinutes(-5);
-        if(string.IsNullOrWhiteSpace(path))return historical;
+        if (request.Queued && saved>seen.AddMinutes(5)) return false;
+        if (request.Queued && utc>seen.AddMinutes(5)) return true;
+        if(string.IsNullOrWhiteSpace(path))throw new SnapshotUnavailableException();
         try
         {
             using var f=File.OpenRead(path);
-            if(f.Length>1048576)return false;
+            if(f.Length>1048576)throw new SnapshotUnavailableException();
             var rows=JsonSerializer.Deserialize<ProductionSignal[]>(f,new JsonSerializerOptions(JsonSerializerDefaults.Web){AllowDuplicateProperties=false});
-            if(rows==null || rows.Any(x=>x==null))return false;
+            if(rows==null || rows.Any(x=>x==null))throw new SnapshotUnavailableException();
             var matches=rows.Where(x=>x.Day==s.Day && x.Shift==s.Shift && x.MachineId==s.MachineId).ToArray();
-            if(matches.Length==0)return historical;
+            if(matches.Length==0)return false;
             if(matches.Length!=1)return false;
             var latest=matches[0];
             return latest.At>=s.At && latest.At.UtcDateTime<=utc && latest.Actual>=s.Actual && latest.Actual<=99999 &&
                 (latest.Actual==s.Actual || latest.At>s.At) &&
-                (historical || latest.At.UtcDateTime>=utc.AddMinutes(-5)) &&
+                latest.At.UtcDateTime>=utc.AddMinutes(-5) &&
                 (latest with {At=s.At,Actual=s.Actual})==s;
         }
-        catch(Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException){return false;}
+        catch(Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException){throw new SnapshotUnavailableException();}
     }
 }

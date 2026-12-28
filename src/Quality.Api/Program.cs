@@ -271,7 +271,17 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     foreach (var ip in knownProxies) o.KnownProxies.Add(IPAddress.Parse(ip));
 });
-builder.Services.AddControllers(o => o.Filters.Add<RequestBounds>()).ConfigureApiBehaviorOptions(o =>
+builder.Services.AddControllers(o => o.Filters.Add<RequestBounds>()).AddJsonOptions(o =>
+{
+    // Historical versions can still contain a proof. Accept it on input only.
+    var resolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver();
+    resolver.Modifiers.Add(info =>
+    {
+        if (info.Type == typeof(Quality.Core.Register.SelectionTrace))
+            info.Properties.Single(p => p.Name.Equals("proof", StringComparison.OrdinalIgnoreCase)).ShouldSerialize = (_, _) => false;
+    });
+    o.JsonSerializerOptions.TypeInfoResolver = resolver;
+}).ConfigureApiBehaviorOptions(o =>
     // Model-binding errors (missing body, wrong type) get the same problem shape with a stable "code" as every other error.
     o.InvalidModelStateResponseFactory = ctx =>
     {

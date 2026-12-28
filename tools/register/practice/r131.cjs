@@ -22,7 +22,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
      const action=p.locator('#verification131 article button').filter({hasText:label}).first();
      const accessible=await action.getAttribute('aria-label');
      assert.ok(accessible.startsWith(label+' · '));
-     assert.match(accessible.slice(label.length+3),/^[0-9a-f-]{36}$/i);
+     assert.doesNotMatch(accessible,/[0-9a-f]{8}-[0-9a-f-]{27}/i);
+     assert.ok(accessible.split(' · ').length >= 5);
      label=accessible;
    }
    await p.getByRole('button',{name:label,exact:true}).first().click();
