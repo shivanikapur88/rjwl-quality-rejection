@@ -211,6 +211,7 @@ public sealed record DefectOption(int Id, string Stage, string Category, string?
 public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note, string? Route = null)
 {
     // Server-only envelope, never inferred from a client's register payload.
+    [JsonIgnore] public string? ReversalRequestHash { get; init; }
     [JsonIgnore] public long RequestOrder { get; init; }
     [JsonIgnore] public long? ApprovedThrough { get; init; }
 }

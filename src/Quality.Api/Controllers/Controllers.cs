@@ -684,7 +684,8 @@ public sealed class RegisterController : ApiControllerBase
             var path=config.GetValue<bool>("Register:EnableMachineAssist") ? config["Register:AndonSnapshot"] : null;
             var preview=Quality.Core.Register.ProductionPreview.Read(path, x, machine, clock.GetUtcNow());
             if ((preview.Signal?.ModelId ?? preview.ModelOnly) is int model &&
-                models?.Any(m=>m.Id==model && m.IsActive)!=true)
+                models?.Any(m=>m.Id==model && m.IsActive && (preview.Signal?.DieId is not int die ||
+                    m.Dies.Any(d=>d.Id==die && d.IsActive && d.ModelId==model)))!=true)
                 return Ok(new Quality.Core.Register.ProductionPreview("invalid"));
             if(preview.Signal is { } s && x.OpenShift is {StationCode:not null} shift){
                 var protector=HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("Register.ProductionObservation.v1");

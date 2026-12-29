@@ -1265,6 +1265,9 @@ public sealed class RegisterService
     /// <summary>Every rule for an entry this register does not hold yet.</summary>
     private async Task<ServiceResult<SubmitResult>> SubmitNewAsync(CurrentUser u, SubmitRequest r)
     {
+        // The cancellation stores the effective approved facts. A retry must instead
+        // match the maker's original envelope, even after approval or a lost insert race.
+        var requested = r;
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
         if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
         var role = RoleOf(u);
@@ -1488,7 +1491,8 @@ public sealed class RegisterService
             {
                 SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
                 CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason?.Trim(),
-                Versions = [new SubmissionVersion(1, WithoutProof(r.Payload), u.Id, now, null) { RequestOrder = order, ApprovedThrough = amendment ? through : null }],
+                Versions = [new SubmissionVersion(1, WithoutProof(r.Payload), u.Id, now, null) { RequestOrder = order, ApprovedThrough = amendment ? through : null,
+                    ReversalRequestHash = r.IsReversal ? ApprovalSignature.PayloadHash(WithoutProof(requested.Payload)) : null }],
             };
             if (await _store.TryInsertAsync(s)) return ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false));
             throw new Abort(null);   // B10 (Astra M3): another request inserted this id first: nothing of this one is kept
@@ -1499,7 +1503,7 @@ public sealed class RegisterService
         if (outcome is not null) return outcome;
         // a concurrent request with the same id won the insert: answer as a retry (or refuse a different entry)
         var winner = await _store.GetAsync(r.SubmissionId);
-        return winner is not null ? await ReplayAsync(u, r, winner) : await SubmitAsync(u, r);
+        return winner is not null ? await ReplayAsync(u, requested, winner) : await SubmitAsync(u, requested);
     }
 
     /// <summary>B10 (Astra M3): thrown inside the shift's transaction to roll it back (a link written before a refusal or a lost
@@ -1536,7 +1540,7 @@ public sealed class RegisterService
         return stored.CreatedBy == u.Id && stored.Kind == r.Kind && stored.StationCode == r.StationCode && stored.ProductionDate == r.ProductionDate && stored.ShiftCode == r.ShiftCode
             && stored.AmendsSubmissionId == r.AmendsSubmissionId && stored.IsReversal == r.IsReversal
             && string.Equals(Said(stored.Reason), Said(r.Reason), StringComparison.Ordinal)
-            && ApprovalSignature.PayloadHash(WithoutProof(first.Payload)) == ApprovalSignature.PayloadHash(WithoutProof(r.Payload));
+            && (first.ReversalRequestHash ?? ApprovalSignature.PayloadHash(WithoutProof(first.Payload))) == ApprovalSignature.PayloadHash(WithoutProof(r.Payload));
     }
 
     /// <summary>A retry of the same punch (same id, same person, same content) gets the same answer; anything else is refused.
@@ -1544,14 +1548,15 @@ public sealed class RegisterService
     /// entry was linked to (none for an ordinary entry), so a success is never answered for a link that was not recorded.</summary>
     private async Task<ServiceResult<SubmitResult>> ReplayAsync(CurrentUser u, SubmitRequest r, Submission existing)
     {
-        if (existing.IsReversal && r.IsReversal && r.Payload.SelectionTrace != null &&
+        bool legacy = existing.IsReversal && r.IsReversal && FirstRequest(existing).ReversalRequestHash == null;
+        if (legacy && r.Payload.SelectionTrace != null &&
             existing.AmendsSubmissionId is Guid root && await _store.GetAsync(root) is { } reversalRoot &&
             (await InForceAsync(reversalRoot, existing.SubmissionId)).InForce is { } previous &&
             ReversalMatches(previous, r.Payload))
             r = r with { Payload = r.Payload with { SelectionTrace = existing.Versions.First().Payload.SelectionTrace } };
         // A legacy empty reversal carries no replacement fields. Its original
         // target, user, shift and reason must still match in SameAction.
-        if (existing.IsReversal && r.IsReversal && r.Payload == new RegisterPayload())
+        if (legacy && r.Payload == new RegisterPayload())
             r = r with { Payload = existing.Versions.OrderBy(v => v.VersionNo).First().Payload };
         var same = SameAction(existing, u, r);
         // The shift an entry was punched in (its stint) is not stored with it, so two stints of one person at one station in one shift

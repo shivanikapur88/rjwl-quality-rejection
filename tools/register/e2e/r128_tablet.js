@@ -44,6 +44,9 @@ async function reusedTablet(browser, base, held, first) {
   await context.route('**/api/register/submissions/*/retire', r => r.fulfill({ json: { retired: false, held: entryOf(used, held) } }));
   const a = await H.tab(context, base); await H.form(a, 31); await H.save(a); await H.saved(a);
   await until(async () => { await H.wake(a); await sleep(150); return (await H.rows(a)).some(x => x.state === 'refused'); }, 'the refusal kept on the tablet');
+  // The refusal is durable before the asynchronous shift-card redraw. Require
+  // the visible refusal as well as the stored one, including after a lost reply.
+  await a.locator('li.entry', { hasText: 'NOT saved in the register' }).first().waitFor();
   return { m, context, a, id: () => used.submissionId };
 }
 async function reused_entry_is_kept(browser, base) {

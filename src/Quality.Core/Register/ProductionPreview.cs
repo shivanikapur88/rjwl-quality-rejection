@@ -5,12 +5,22 @@ namespace Quality.Core.Register;
 internal sealed class SnapshotUnavailableException : Exception;
 
 public sealed record SelectionTrace(string Method, int Machine, int? SuggestedModel, int? SuggestedDie,
-    string? Source, DateTimeOffset? Observed, int? Counter, bool UsedCount, bool Changed, string? Proof = null);
+    string? Source, DateTimeOffset? Observed, int? Counter, bool UsedCount, bool Changed, string? Proof = null,
+    string? RunRef = null, string? PhysicalTool = null, string? MappingRevision = null, string? Origin = null);
 
 // A producer exports a complete, dated snapshot outside the application. No PLC access.
 // A row represents a gross shift total for one uninterrupted model run. Never sum counters.
 public sealed record ProductionSignal(int MachineId, int ModelId, [property: System.Text.Json.Serialization.JsonRequired] int Actual, DateTimeOffset At,
-    string Shift, DateOnly Day, string Source, string Run, string? Cell, int? DieId, string? Customer);
+    string Shift, DateOnly Day, string Source, string Run, string? Cell, int? DieId, string? Customer,
+    string? PhysicalTool = null, string? MappingRevision = null, string? Origin = null)
+{
+    public string? Reference => Origin == null ? null : Run;
+    public bool ValidOrigin() => Origin == null
+        ? PhysicalTool == null && MappingRevision == null
+        : (Source=="GDC" ? Origin is "Monitor" or "V15" : Origin==Source && PhysicalTool==null) &&
+          !string.IsNullOrWhiteSpace(MappingRevision) && MappingRevision.Length<=80 &&
+          PhysicalTool is not {Length:>80} && Run is {Length:64} && Run.All(char.IsAsciiHexDigit);
+}
 public sealed record ProductionPreview(string State, ProductionSignal? Signal = null, string? Proof = null, int? ModelOnly = null)
 {
     private static bool InShift(ProductionSignal row)
@@ -53,7 +63,7 @@ public sealed record ProductionPreview(string State, ProductionSignal? Signal = 
             }
             if (selected.Length != 1) return new(selected.Length == 0 ? "missing" : "ambiguous");
             var s = selected[0];
-            if (s.Actual is < 0 or > 99999 || s.ModelId <= 0 || s.At > now || string.IsNullOrWhiteSpace(s.Run)
+            if (!s.ValidOrigin() || s.Actual is < 0 or > 99999 || s.ModelId <= 0 || s.At > now || string.IsNullOrWhiteSpace(s.Run)
                 || s.Run.Length > 80 || (station.Stage=="MC" && (s.DieId!=null || s.Cell!=null)) || (station.Stage == "GDC" ? s.Source != "GDC" : s.Source is not ("LTM" or "VMC")))
                 return new("invalid");
             if (!InShift(s)) return new("calendar");
@@ -79,7 +89,8 @@ public sealed record SignalEvidence(int Owner, Guid Attendance, string Station, 
         var p=request.Payload;
         var a=p.SelectionTrace;
         var s=Seen;
-        if (a == null || s == null || Owner!=owner || Attendance!=request.AttendanceId || Station!=request.StationCode ||
+        if (a == null || s == null || !s.ValidOrigin() || a.RunRef!=s.Reference || a.Origin!=s.Origin ||
+            a.PhysicalTool!=s.PhysicalTool || a.MappingRevision!=s.MappingRevision || Owner!=owner || Attendance!=request.AttendanceId || Station!=request.StationCode ||
             request.ShiftCode!=s.Shift || request.ProductionDate!=s.Day ||
             a.Observed!=s.At || a.Source!=s.Source || a.Counter!=s.Actual || a.SuggestedModel!=s.ModelId ||
             a.SuggestedDie!=s.DieId || p.MachineId!=s.MachineId || a.Machine!=s.MachineId ||

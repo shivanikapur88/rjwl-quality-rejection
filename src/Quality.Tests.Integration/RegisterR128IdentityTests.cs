@@ -63,6 +63,8 @@ public sealed partial class RegisterTests
             ("a correction and a cancellation", amend, reverse),
             ("a correction and a cancellation without values", amend, (id, target) => () => Submit(f.SupB, "MC-LINE", d, "A", RegisterKinds.Rejection, new RegisterPayload(), id, target, true, "Counted again")),
             ("two reasons of a correction", amend, Change(f.SupB, 5, false, "Wrong tray counted")),
+            ("two cancellation payloads", reverse, Change(f.SupB, 6, true, "Counted again")),
+            ("empty versus supplied cancellation", reverse, (id, target) => () => Submit(f.SupB, "MC-LINE", d, "A", RegisterKinds.Rejection, new RegisterPayload(), id, target, true, "Counted again")),
             ("two reasons of a cancellation", reverse, Change(f.SupB, 5, true, "Booked twice")),
             ("reasons that differ in capitals only", amend, Change(f.SupB, 5, false, "counted again")),
             ("two quantities", amend, Change(f.SupB, 6, false, "Counted again")),

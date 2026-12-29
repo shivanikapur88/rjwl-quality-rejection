@@ -431,6 +431,7 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         if (v.RequestOrder == 0) return System.Text.Json.JsonSerializer.Serialize(v.Payload, StorageJson);
         var json = System.Text.Json.Nodes.JsonNode.Parse(v.Payload.ToJson())!.AsObject();
+        if (v.ReversalRequestHash != null) json["_reversalRequestHash"] = v.ReversalRequestHash;
         json["_requestOrder"] = v.RequestOrder;
         json["_approvedThrough"] = v.ApprovedThrough;
         return json.ToJsonString(StorageJson);
@@ -442,6 +443,7 @@ public sealed class EfRegisterStore : IRegisterStore
         if (v.VersionNo != 1 || !v.Payload.Contains("\"_requestOrder\"")) return version;
         using var doc = System.Text.Json.JsonDocument.Parse(v.Payload);
         return version with { RequestOrder = doc.RootElement.GetProperty("_requestOrder").GetInt64(),
+            ReversalRequestHash = doc.RootElement.TryGetProperty("_reversalRequestHash",out var hash) ? hash.GetString() : null,
             ApprovedThrough = doc.RootElement.GetProperty("_approvedThrough").GetInt64() };
     }
 

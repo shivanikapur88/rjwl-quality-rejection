@@ -51,6 +51,19 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    await p.waitForFunction(()=>document.querySelector('#maker131')&&!document.body.innerText.includes('Sending…'));
    assert.doesNotMatch(await p.locator('#app').innerText(),/NOT saved|Compare with the register/);
  };
+ await scenario('R134 tool and mapping evidence',async()=>{
+   const p=await open('op.gdc','GDC-CAST');
+   rows({...cast(2),origin:'Monitor',physicalTool:'TOOL-42',mappingRevision:'Rev-A',run:'c'.repeat(64)});
+   await kind(p,'Production');await choose(p,g);await output(p);
+   await p.getByText(/Physical die TOOL-42/).first().waitFor();
+   assert.equal(await p.inputValue('[name=produced]'),'');
+   await p.getByText('Use displayed count').click();
+   assert.equal(await p.inputValue('[name=produced]'),'150');
+   rows({...cast(2),origin:'Monitor',physicalTool:'TOOL-43',mappingRevision:'Rev-B',run:'d'.repeat(64)});
+   await save(p);
+   await p.getByText(/Run changed or unavailable/).first().waitFor();
+   assert.equal(await p.inputValue('[name=produced]'),'');
+ });
  await scenario('M11 scan and use',async()=>{
    const p=await open('op.mc','MC-LINE'); rows(row(M['SYN-M1'],200,1));
    await kind(p,'Production');await p.getByText('Machine QR label').first().click();
@@ -68,6 +81,7 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    const p=await open('op.gdc','GDC-CAST');rows(cast(2));
    let n=0;const act=async f=>{await f();n++};
    await act(()=>kind(p,'Rejection'));await act(()=>p.check('[name=category][value=Casting]'));
+   rows({...cast(2),origin:'Monitor',physicalTool:'TOOL-42',mappingRevision:'Rev-A',run:'c'.repeat(64)});
    await act(()=>choose(p,g));await output(p);
    await act(()=>p.locator('[name=defect]').nth(3).check());
    const trace=async()=>{
@@ -75,6 +89,8 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
      await act(()=>p.fill('[name=castingDate]',seed.day));await act(()=>p.check('[name=castingShift][value='+seed.shift+']'));
    };
    await trace();await act(()=>dispatch(p));console.log('Maker GDC actions',n);
+   assert.equal(assisted.payload.selectionTrace.physicalTool,'TOOL-42');
+   assert.equal(assisted.payload.selectionTrace.runRef,'c'.repeat(64));
    const repeat=p.getByRole('button',{name:/^repeat last entry$/i});
    await repeat.waitFor();
    await p.waitForFunction(()=>document.querySelector('#maker131 strong')?.textContent==='1');

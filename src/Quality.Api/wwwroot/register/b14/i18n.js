@@ -10,6 +10,13 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Confirm {0} gross wheels and save": "कुल {0} व्हील की पुष्टि करें और सेव करें",
+    "Physical die {0}": "भौतिक डाई {0}",
+    "Mapping {0}": "मैपिंग {0}",
+    "Reading age at display: {0} s": "दिखाते समय रीडिंग की उम्र: {0} सेकंड",
+    "Physical die not supplied": "भौतिक डाई की जानकारी उपलब्ध नहीं है",
+    "Check the assignment against the wheel.": "व्हील से आवंटन का मिलान करें।",
+    "Reading is over five minutes old. Check manually.": "रीडिंग पाँच मिनट से पुरानी है। स्वयं जाँच करें।",
     "The reading could not be verified. Show this number and the original reading to the Quality Manager before changing anything.": "रीडिंग की पुष्टि नहीं हो सकी। कुछ भी बदलने से पहले गुणवत्ता प्रबंधक को यह नंबर और मूल रीडिंग दिखाएँ।",
     "Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.": "समय सीमा पार कर चुकी एंट्रियाँ समीक्षा के लिए यहीं रहेंगी। इन्हें फिर नहीं भेजा जाएगा। इनके नंबर गुणवत्ता प्रबंधक को दिखाएँ।",
     "The machine reading is temporarily unavailable.": "मशीन की रीडिंग अभी उपलब्ध नहीं है।",
