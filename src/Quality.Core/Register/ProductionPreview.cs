@@ -23,6 +23,8 @@ public sealed record ProductionSignal(int MachineId, int ModelId, [property: Sys
 }
 public sealed record ProductionPreview(string State, ProductionSignal? Signal = null, string? Proof = null, int? ModelOnly = null)
 {
+    public bool CountRecorded { get; init; }
+
     private static bool InShift(ProductionSignal row)
     {
         var local=row.At.ToOffset(TimeSpan.FromMinutes(330));

@@ -43,4 +43,13 @@ node -e 'const f=require("fs"),o=process.argv[1],d=JSON.parse(f.readFileSync(o+"
 echo '[]' > "$OUT/snap.json"
 export Register__ConfirmedRules=true Register__CastingCells=SYN-1,SYN-2 Register__MakerFlowPath="$OUT/unique.json" Register__EnableMachineAssist=true Register__AndonSnapshot="$OUT/snap.json"
 start assist
-node "$here/r132-assisted.cjs" "$BASE" "$OUT"/{seed,unique,snap}.json
+if [[ ${1:-} == r136 ]]; then
+  node "$here/r136-hold.cjs" "$BASE" "$OUT/seed.json"
+  node "$here/r136-reversal.cjs" "$BASE" "$OUT/seed.json"
+else
+  node "$here/r132-assisted.cjs" "$BASE" "$OUT"/{seed,unique,snap}.json
+  # A separate disposable floor so the closed shift above remains closed.
+  stop
+  unset Register__ConfirmedRules Register__CastingCells Register__MakerFlowPath Register__EnableMachineAssist Register__AndonSnapshot
+  bash "$here/r132-assisted.sh" r136
+fi

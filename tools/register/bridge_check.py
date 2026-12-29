@@ -4,6 +4,8 @@ import datetime as dt
 from pathlib import Path
 import json
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -222,6 +224,146 @@ class Bridge(unittest.TestCase):
         with self.assertRaises(Review):
             publish(self.d,self.root,NOW)
         self.assertEqual([],json.loads((self.root/'preview.json').read_text()))
+
+    def test_closed_shift_time_boundaries(self):
+        for hour in (18,6):
+            stop=NOW.replace(hour=hour,minute=0)
+            for offset in (-301,-300,-299,-60,-1,0,1):
+                for minutes in (3,5,120,900):
+                    with self.subTest(hour=hour,offset=offset,minutes=minutes):
+                        d=fixture(stop-dt.timedelta(seconds=1))
+                        seen=(stop+dt.timedelta(seconds=offset)).isoformat()
+                        now=stop+dt.timedelta(minutes=minutes)
+                        d['received']=now.isoformat()
+                        m=d['machines'][0]
+                        m['observed']=m['runs'][0]['end']=m['runs'][0]['events'][0]['at']=seen
+                        d['approved']=[dict(d['allocations'][0],approved=True,
+                                            produced=200 if offset < -300 else 190,shift=d['shift'])]
+                        rows=reconcile(d,now,historical=True)
+                        self.assertFalse(any('signal' in row for row in rows))
+                        r=rows[0]
+                        if offset>0:
+                            self.assertFalse({'variance','actual'} & r.keys())
+                        elif offset < -300:
+                            self.assertEqual((200,seen),(r.get('actual'),r.get('observed')))
+                            self.assertNotIn('variance',r)
+                            self.assertNotEqual('Matched',r['status'])
+                            self.assertIn('total may be incomplete',board(d,rows))
+                        else:
+                            self.assertEqual(('Difference',-10),(r['status'],r.get('variance')))
+                        with self.assertRaises(Review):
+                            reconcile(d,now-dt.timedelta(seconds=1),historical=True)
+
+    def test_board_approved_only(self):
+        self.assertIn('only approved quantities',board(self.d,self.result()).lower())
+
+    def test_closed_rejects_next_run(self):
+        stop=NOW.replace(hour=6,minute=0)
+        d=fixture(stop-dt.timedelta(seconds=1))
+        d['received']=stop.isoformat()
+        m=d['machines'][2]
+        m['observed']=m['runs'][0]['end']=stop.isoformat()
+        m['runs'][0].update(openingCounter=0,closingCounter=200)
+        m['runs'].append(dict(m['runs'][0],id='next',start=stop.isoformat(),
+                              openingCounter=200,closingCounter=201,CurrentCount=1))
+        m['shiftTotal']=201
+        self.assertNotIn('actual',reconcile(d,stop,historical=True)[2])
+
+    def test_one_bad_machine(self):
+        for case in ('missing source','missing code','null','overflow','duplicate'):
+            with self.subTest(case=case):
+                d=fixture()
+                if case=='missing source': del d['machines'][0]['source']
+                if case=='missing code': del d['machines'][0]['code']
+                if case=='null': d['machines'][0]=None
+                if case=='overflow': d['machines'][0]['observed']='0001-01-01T00:00:00+05:30'
+                if case=='duplicate': d['machines'].append(deepcopy(d['machines'][0]))
+                folder=self.root/case
+                rows=publish(d,folder,NOW)
+                self.assertTrue(rows[0]['status'])
+                self.assertEqual([2,3,4],[r['machineId'] for r in json.loads((folder/'preview.json').read_text())])
+                if case in ('missing source','missing code','null'):
+                    self.assertIn('unreadable record', (folder/'review.html').read_text().lower())
+
+    def test_invalid_json_clears_offers(self):
+        src=self.root/'input.json'
+        for i,body in enumerate(('{','null','{}')):
+            with self.subTest(body=body):
+                src.write_text(body)
+                folder=self.root/str(i)
+                publish(fixture(),folder,NOW)
+                run=subprocess.run([sys.executable,str(Path(__file__).with_name('production_bridge.py')),
+                                    str(src),str(folder)],capture_output=True)
+                self.assertNotEqual(0,run.returncode)
+                self.assertEqual([],json.loads((folder/'preview.json').read_text()))
+
+    def test_invalid_scope_clears_offers(self):
+        for case in ('day','shift','unmapped','mapping','duplicate mapping','document'):
+            with self.subTest(case=case):
+                folder=self.root/case
+                d=fixture()
+                publish(d,folder,NOW)
+                d['sequence']=2
+                if case=='day': d['day']='2031-02-01'
+                if case=='shift': d['shift']='S1'
+                if case=='unmapped': d['machines'][0]['code']='OTHER'
+                if case=='mapping': del d['inventory'][0]['code']
+                if case=='duplicate mapping': d['inventory'].append(d['inventory'][0])
+                if case=='document': d['machines']=None
+                with self.assertRaises((KeyError,Review,TypeError)):
+                    publish(d,folder,NOW)
+                self.assertEqual([],json.loads((folder/'preview.json').read_text()))
+
+    def test_invalid_document_arrays_clear_all_offers(self):
+        for field in ('approved','pending','allocations','inventory','machines'):
+            with self.subTest(field=field):
+                folder=self.root/field
+                publish(fixture(),folder,NOW)
+                with self.assertRaises(Review):
+                    publish(fixture() | {field:{},'sequence':2},folder,NOW)
+                self.assertEqual([],json.loads((folder/'preview.json').read_text()))
+
+    def test_highest_paused_total_survives_restart(self):
+        for state in ('offline','frozen'):
+            for middle,resumed,blocked in ((210,240,True),(230,215,True),(230,230,False)):
+                with self.subTest(state=state,middle=middle,resumed=resumed):
+                    folder=self.root/f'{state}-{middle}-{resumed}'
+                    for i,n in enumerate((200,230,middle,resumed,250),1):
+                        now=NOW+dt.timedelta(seconds=i)
+                        d=fixture()
+                        d['sequence']=i
+                        m=d['machines'][2]
+                        d['received']=m['observed']=m['runs'][0]['end']=now.isoformat()
+                        m['shiftTotal']=m['runs'][0]['CurrentCount']=n
+                        if i in (2,3):
+                            m['status']=state
+                        rows=publish(d,folder,now)
+                        self.assertTrue(all('signal' in rows[j] for j in (0,1,3)))
+                        if i>=4:
+                            self.assertEqual(not blocked,'signal' in rows[2])
+                            if blocked:
+                                self.assertEqual('Counter under review',rows[2]['status'])
+
+    def test_paused_drop_stays_blocked(self):
+        for state in ('offline','frozen'):
+            for n in (0,180,200):
+                with self.subTest(state=state,count=n):
+                    folder=self.root/(state+str(n))
+                    for i,qty in enumerate([200,n,230,240],1):
+                        now=NOW+dt.timedelta(minutes=i)
+                        d=fixture()
+                        d['sequence']=i
+                        m=d['machines'][2]
+                        d['received']=m['observed']=m['runs'][0]['end']=now.isoformat()
+                        m['shiftTotal']=m['runs'][0]['CurrentCount']=qty
+                        if i==2: m['status']=state
+                        rows=publish(d,folder,now)
+                        self.assertTrue(all('signal' in rows[j] for j in (0,1,3)))
+                        if i==2 or i>2 and n<200:
+                            self.assertNotIn('signal',rows[2])
+                            if i>2: self.assertIn('counter',rows[2]['status'].lower())
+                        else:
+                            self.assertIn('signal',rows[2])
 
     def test_safe_board(self):
         self.m['code']=self.cfg['code']='<script>'

@@ -404,7 +404,12 @@ window.fetch=async (url,o={})=>{
    if(assistedExample){
      const s=assistedExample.signals.find(r=>r.machineId===m && r.shift===a?.shiftCode && r.day===a?.productionDate);
      return s && me.role==='Operator' && a.machineIds.includes(m) ?
-       ok({state:'current',signal:{...s,at:new Date().toISOString()}}):ok({state:'missing'});
+       ok({state:'current',countRecorded:[...list].some(({submission:x})=>{
+         const row=x.versions.at(-1).payload;
+         return x.kind==='Production'&&x.productionDate===s.day&&x.shiftCode===s.shift&&
+           row.machineId===m&&(row.produced===0||s.actual===0||(row.modelId===s.modelId&&
+             (row.dieId??null)===(s.dieId??null)&&(row.castingCell==null||s.cell==null||row.castingCell===s.cell)));
+       }),signal:{...s,at:new Date().toISOString()}}):ok({state:'missing'});
    }
    const model=data.models.find(x=>x.isActive&&x.modelName==='SYN-MODEL-P83');
    if(me.role!=='Operator'||!model||st?.stage!=='MC'||!a.machineIds.includes(m))return ok({state:'missing'});
@@ -421,7 +426,11 @@ window.fetch=async (url,o={})=>{
   return ok(r.body,r.status);
  }
  if(b)return ok({title:'Outside this local demo. Use Reset to start again.'},400);
- if(p.endsWith('/context'))return ok(base);
+ if(p.endsWith('/context')){
+   const a=c.openShift;
+   c.serverUtc=practiceInstant(a?.productionDate||data.calendar.productionDate,a?.shiftCode||data.calendar.currentShift);
+   return ok(base);
+ }
  if(p.endsWith('/models'))return ok(data.models);
  if(p.endsWith('/catalogue'))return ok(data.catalogue);
  return ok([]);

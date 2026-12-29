@@ -10,6 +10,14 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Running count. Shift ends at {0}. Check the shift total before saving.": "गिनती जारी है। शिफ्ट {0} बजे समाप्त होगी। सेव करने से पहले शिफ्ट का कुल देखें।",
+    "Shift ended at {0}. Check the shift total before saving.": "शिफ्ट {0} बजे समाप्त हुई। सेव करने से पहले शिफ्ट का कुल देखें।",
+    "Shift end unavailable. Check the shift total before saving.": "शिफ्ट समाप्ति का समय उपलब्ध नहीं है। सेव करने से पहले शिफ्ट का कुल देखें।",
+    "Count already recorded.": "गिनती पहले से दर्ज है।",
+    "Save {0} wheels before shift end?": "शिफ्ट समाप्त होने से पहले {0} पहिए सेव करें?",
+    "Review dashboard counts": "डैशबोर्ड की गिनती जाँचें",
+    "Expired entries": "समय सीमा पार कर चुकी एंट्रियाँ",
+    "The HOLD details changed. Check Alerts before booking.": "होल्ड का विवरण बदल गया है। बुकिंग से पहले सूचनाएँ देखें।",
     'Submitted':'जमा किया गया',
     'Loading…':'लोड हो रहा है…',
     'Review running counts':'चालू गिनतियाँ देखें',
@@ -35,7 +43,7 @@ const I18N = (() => {
     "Check the assignment against the wheel.": "व्हील से आवंटन का मिलान करें।",
     "Reading is over five minutes old. Check manually.": "रीडिंग पाँच मिनट से पुरानी है। स्वयं जाँच करें।",
     "The reading could not be verified. Show this number and the original reading to the Quality Manager before changing anything.": "रीडिंग की पुष्टि नहीं हो सकी। कुछ भी बदलने से पहले गुणवत्ता प्रबंधक को यह नंबर और मूल रीडिंग दिखाएँ।",
-    "Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.": "समय सीमा पार कर चुकी एंट्रियाँ समीक्षा के लिए यहीं रहेंगी। इन्हें फिर नहीं भेजा जाएगा। इनके नंबर गुणवत्ता प्रबंधक को दिखाएँ।",
+    "Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.": "समय सीमा पार कर चुकी एंट्रियाँ समीक्षा के लिए यहीं रहेंगी। इन्हें फिर नहीं भेजा जाएगा। इनके नंबर क्वालिटी मैनेजर को दिखाएँ।",
     "The machine reading is temporarily unavailable.": "मशीन की रीडिंग अभी उपलब्ध नहीं है।",
     "Assigned shops only. This is not the consolidated plant report.": "केवल निर्धारित शॉप। यह पूरे प्लांट की रिपोर्ट नहीं है।",
     "Snapshot at entry. These are individual counts, not posted totals.": "प्रविष्टि के समय के आँकड़े। ये अलग-अलग गिनतियाँ हैं, स्वीकृत कुल नहीं।",

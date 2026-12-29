@@ -397,8 +397,14 @@ const Outbox = (() => {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
     const here = (all || []).filter(x => x.owner && x.owner.startsWith(location.origin + '|'));
     // B11 (Astra L2): entries held for a person to check are counted apart: they wait for a person, not for the network
-    const others = here.filter(x => x.owner !== owner);
-    return { mine: owner ? here.filter(x => x.owner === owner).length : 0, others: others.length, othersHeld: others.filter(x => x.held).length, held: here.filter(x => x.held).length };
+    let mine = 0, others = 0, mineExpired = 0, othersExpired = 0;
+    for (const x of here) {
+      if (x.state === 'refused' && !x.held && !x.ambiguous && x.code === 'offline_expired') {
+        if (x.owner === owner) mineExpired++; else othersExpired++;
+      } else if (x.owner === owner) mine++; else others++;
+    }
+    return { mine, others, mineExpired, othersExpired,
+      othersHeld: here.filter(x => x.owner !== owner && x.held).length, held: here.filter(x => x.held).length };
   }
   /** How many entries of OTHER people wait on this tablet (count only: their contents are never shown). */
   async function othersCount(owner) {
