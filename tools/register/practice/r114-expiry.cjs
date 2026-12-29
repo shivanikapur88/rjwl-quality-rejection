@@ -3,7 +3,10 @@ const fs=require('node:fs'), path=require('node:path'), assert=require('node:ass
 const root=process.argv[2] || path.resolve(__dirname,'../../../src/Quality.Api/wwwroot');
 const js=fs.readFileSync(path.join(root,'register/b14/register.js'),'utf8');
 const fn=js.match(/function previousAllocationExpired\(day, cell, context=S\.ctx\) \{[^}]+\}/)[0];
-assert.equal(js.split('previousAllocationExpired(k.date,').length,6);
+// R135 adds one guarded machine shortcut. Preserve all five existing call sites.
+const shortcuts=js.match(/const eligible=boardMachines\.filter\(.*!previousAllocationExpired\(k.date,a.cell\).*$/gm)||[];
+assert.equal(shortcuts.length,1);
+assert.equal(js.replace(shortcuts[0],'').split('previousAllocationExpired(k.date,').length,6);
 assert.match(js,/const matches=assigned.*!previousAllocationExpired\(k.date,a.cell,allocation\)/);
 const check=Function('S','Date','performance','clockSamples',fn+';return previousAllocationExpired');
 const ctx={previousAllocationDay:'2036-09-02',previousAllocationUntilUtc:'2036-09-02T04:30:00Z',carriedCells:['A']};

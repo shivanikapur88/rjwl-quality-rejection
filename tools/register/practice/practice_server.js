@@ -787,6 +787,15 @@ function createPracticeServer(data, opts) {
   function route(u, method, path, q, b) {
     const p = path.replace(/^.*\/api\/register\//, ''), id = p.split('/')[1]?.toLowerCase(), post = method === 'POST';
     if (post) {
+      if (p === 'submissions/reversal-receipt') {
+        const old=get(String(b.submissionId).toLowerCase());
+        if(!old || !mayRead(u,old)) no(MISSING,'not_found','Entry not found.');
+        let matches=false;
+        if(b.isReversal && !b.replacesSubmissionId && !b.replacesAttemptId){
+          try { matches=submit(u,b).body.alreadySubmitted===true; } catch { matches=false; }
+        }
+        return {status:200,body:{matches}};
+      }
       if (p === 'submissions') return submit(u, b);
       if (/^submissions\/[^/]+\/versions$/.test(p)) return correct(u, id, b);
       if (/^submissions\/[^/]+\/decision$/.test(p)) return decide(u, id, b);

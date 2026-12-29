@@ -481,14 +481,17 @@ async function standalone(mod, label) {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch();
-  let pass = 0, fail = 0;
+  let browser, pass = 0, fail = 0;
   try {
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
     for (const [name, run] of Object.entries(mod.checks)) {
       try { await run(browser, base); pass++; console.log(`PASS: ${label} ${name}`); }
       catch (e) { fail++; console.log(`FAIL: ${label} ${name}\n${(e && e.stack) || e}`); }
     }
-  } finally { await browser.close(); await new Promise(r => server.close(r)); }
+  } finally {
+    try { await browser?.close(); }
+    finally { await new Promise(r => server.close(r)); }
+  }
   console.log(`${label}: ${pass} of ${pass + fail} checks pass`);
   if (fail) process.exitCode = 1;
 }

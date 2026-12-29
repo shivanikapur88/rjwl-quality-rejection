@@ -10,6 +10,23 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Submitted':'जमा किया गया',
+    'Loading…':'लोड हो रहा है…',
+    'Review running counts':'चालू गिनतियाँ देखें',
+    'Running count':'चालू गिनती',
+    'Check for an existing booking before using this confirmed tag.':'इस पुष्ट टैग का उपयोग करने से पहले पुरानी बुकिंग जाँचें।',
+    'Prepare HOLD details':'होल्ड का विवरण तैयार करें',
+    'Check cavity':'कैविटी जाँचें',
+    'Check model':'मॉडल जाँचें',
+    'Check machine':'मशीन जाँचें',
+    'Remark shortcuts':'टिप्पणी के विकल्प',
+    'Original selection retained':'मूल चयन रखा गया',
+    'Latest gross count':'नवीनतम कुल संख्या',
+    'Changed or returned':'बदली हुई या वापस की गई',
+    'Other entries':'अन्य एंट्रियाँ',
+    'Start from machine':'मशीन से शुरू करें',
+    'Exact defect name':'दोष का पूरा नाम',
+    'Running count. Check the shift total before saving. A second count may be refused.':'गिनती अभी जारी है। सहेजने से पहले पाली का कुल जाँचें। दूसरी गिनती अस्वीकार हो सकती है।',
     "Confirm {0} gross wheels and save": "कुल {0} व्हील की पुष्टि करें और सेव करें",
     "Physical die {0}": "भौतिक डाई {0}",
     "Mapping {0}": "मैपिंग {0}",

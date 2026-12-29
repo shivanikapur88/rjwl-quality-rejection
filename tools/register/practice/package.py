@@ -20,7 +20,7 @@ screens = [
     ('Machine setting usage', 'One setting wheel per entry. The machining sheet includes setting in B. Deduct setting once from B and once from A.'),
     ('Machining rework · 3A', 'Check the machine, casting details, operation, phenomenon, model and cavity.'),
     ('Production count', 'Enter all 50 machined wheels including setting. The register calculates actual production.'),
-    ('GDC casting rejection', 'Check the 25 defect choices, machine, model, cavity and one-wheel rule. Confirm the casting shift and the time the defect was found.'),
+    ('GDC casting rejection', 'Check the 25 defect choices, machine, model, cavity and one-wheel rule. Confirm the casting date and shift. Save captures detection time.'),
     ('Pre-treatment · PT', 'Check the original casting date and shift. This demo assumes S1 and S2 before and after the change on 14 November 2026. Please confirm the earlier schedule.'),
     ('Practice calculations', 'One MR and one setting wheel out of 50 gross gives one rejection out of 49 actual wheels, or 2.04%.'),
     ('Zero output with a rejection', 'The idle machine has a zero count. The rejected model has no matching output. Keep the rejection on its detection day and review the missing count. No rate is shown.'),
@@ -30,7 +30,7 @@ screens = [
     ('Similar entry warning', 'A similar punch within two minutes prompts a check. If this is the same wheel, go back. For a different wheel with the same details, you can save it.'),
     ('Leave a changed form', 'Cancel keeps editing. Discard leaves the form. Review the queue before leaving a shift.'),
     ('Unsent drafts', 'Keep Draft saves the form in this tab. Resume it or discard it before handover. A draft never counts as a punch.'),
-    ('Record a HOLD', 'Use a unique physical tag. Separate the wheel and alert the Section Incharge. Leave the rejection form without booking the wheel.'),
+    ('Record a HOLD', 'Use an available tag unique within the shop. Separate the wheel and alert the Section Incharge. Leave the rejection form without booking the wheel.'),
     ('HOLD Register', 'Confirm a readable cavity before the maker records the rejection. No release without a rejection is allowed.'),
     ('Management report', 'Six MR rejects divided by actual production of 196 gives 3.06%. Review the defect ranking and count.'),
     ('Management breakdown', 'Compare model, customer, machine and cavity details. The comparison starts at the beginning of the production day.'),
@@ -38,16 +38,16 @@ screens = [
     ('Quality review of a HOLD', 'The maker books one rejection against this tag, with the confirmed cavity. Detection uses the confirmation time.'),
     ('Casting production', 'Choose cell, machine, model and cavity for casting production. A zero records an idle machine.'),
     ('Final inspection', 'Check the synthetic FI options and the two shifts. Save captures the detection time separately from the casting date and shift.'),
-    ('Post operations', 'Post Operations uses casting production. Enter the machine and model, casting date, shift and cavity on the rejection.'),
+    ('Post operations', 'Post Operations uses casting production. Select the model, casting date, shift and cavity. PO, PT and FI do not ask for a machine.'),
     ('Casting rejection rates', 'One rejection out of 50 wheels gives 2.00%. Each row is another view of the same wheels. Do not add the rows together.')
 ]
 for stage in ['GDC', 'Post Operations', 'Machine Shop', 'PT', 'FI']:
     screens.append((stage+' · Rework', 'Check the stage-specific operations and causes. Save one operation for the selected model and cavity.'))
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Register-R134-Screens.pdf'
+pdf = dest/'Register-R135-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R134 | Shop-floor operator review')
+c.setTitle('R135 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 from reportlab.lib.pagesizes import A4
@@ -64,7 +64,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
         c.scale(scale, scale)
         c.setFillColorRGB(.03,.35,.36)
         c.setFont('bold',11)
-        c.drawString(32,h-32,'R134    /    SYNTHETIC REVIEW')
+        c.drawString(32,h-32,'R135    /    SYNTHETIC REVIEW')
         c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}' + (f'    PART {part} / {len(found)}' if len(found) > 1 else ''))
         c.setFillColorRGB(.07,.18,.26)
         c.setFont('bold',20)
@@ -83,7 +83,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
         c.drawImage(ImageReader(piece),(680-display)/2,h-110-len(lines)*20-size,display,size)
         c.showPage()
 c.save()
-with ZipFile(dest/'Register-R134-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Register-R135-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     from integration_example import examples
     assisted,board=examples(kit)
     z.writestr('03-Dashboard-Practice.html',assisted)
