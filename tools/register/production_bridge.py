@@ -1,4 +1,4 @@
-"""R134 read-only production export consumer. Never posts register counts.
+"""R135 read-only production export consumer. Never posts register counts.
 Complete period exports, one authorised counter per machine. Standard library only.
 """
 import argparse
@@ -102,7 +102,7 @@ def evaluate(doc, config, rows, now, period, day, shift):
     check(start <= seen < stop and seen <= timestamp(doc['received']) <= now, 'Clock or period mismatch')
     check(row['status']=='online' and row.get('anomalies')==[], 'Offline, frozen, reset or gap')
     check(now-seen <= dt.timedelta(minutes=5), 'Stale')
-    check(config['from'] <= day <= config['until'], 'Mapping expired')
+    check(all(dt.date.fromisoformat(config[k]).isoformat()==config[k] for k in ('from','until')) and config['from'] <= day <= config['until'], 'Mapping expired')
     if gdc:
         check(label(row['cell'])==label(config['cell']), 'Cell mismatch')
     runs = row['runs']
@@ -148,7 +148,9 @@ def evaluate(doc, config, rows, now, period, day, shift):
     die=identifier(mapping['dieId']) if gdc else None
     tool=setup.get('tool')
     if tool is not None:
-        check(gdc and label(tool) in mapping.get('tools',[]), 'Physical die not verified')
+        tools=mapping.get('tools')
+        check(gdc and type(tools) is list and all(label(t) for t in tools)
+              and len(set(tools))==len(tools) and label(tool) in tools, 'Physical die not verified')
     details.update(part=part,cavity=cavity,tool=tool,revision=label(config['revision']),modelId=model,
                    dieId=die,cell=config.get('cell') if gdc else None)
     if gdc:
@@ -157,7 +159,8 @@ def evaluate(doc, config, rows, now, period, day, shift):
             return details | dict(status='Check allocation – no cavity split')
         if any(allocations[0][k]!=details[k] for k in ('cell','modelId','dieId')):
             return details | dict(status='Allocation conflict')
-    identity=digest([source,config,run['id'],run['start'],setup,row['version']])
+    identity=digest([source,config,run['id'],run['start'],setup,row['version']] +
+                    ([run['opening']] if source=='V15' else []))
     details['observation']=dict(run=identity,at=row['observed'],actual=row['shiftTotal'])
     if not row['shiftTotal']:
         return details | dict(status='Confirmed zero – review')
@@ -168,44 +171,63 @@ def evaluate(doc, config, rows, now, period, day, shift):
     return details | dict(status='Ready for confirmation',signal=signal)
 
 
-def reconcile(doc, now):
+def reconcile(doc, now, *, historical=False):
     check(type(doc['schema']) is int and doc['schema']==1 and doc['synthetic'] is True, 'Synthetic rehearsal only')
-    day,shift=clock(now.isoformat())
+    day,shift=(doc['day'],doc['shift']) if historical else clock(now.isoformat())
+    check(shift in ('S1','S2') and dt.date.fromisoformat(day).isoformat()==day,'Invalid period')
     check((doc['day'],doc['shift'])==(day,shift),'Inactive production period')
     first=dt.datetime.fromisoformat(day).replace(tzinfo=IST,hour=6 if shift=='S1' else 18)
     period=(first,first+dt.timedelta(hours=12))
+    if historical:
+        check(period[1]<=now,'Shift still open')
+        received=timestamp(doc['received'])
+        check(received<=now,'Future export')
+        # A timely mid-shift export is still incomplete at close. Apply the
+        # same freshness guard against shift end before comparing quantities.
+        now=max(received,period[1])
     configs=doc['inventory']
     check(configs and all(type(a['machineId']) is int for a in configs),'Missing inventory')
     keys=[(x['source'],x['code']) for x in configs]
     check(len(keys)==len(set(keys)), 'Duplicated source identity')
     check(len({a['machineId'] for a in configs})==len(configs),'Competing machine feeds')
     check(all((r['source'],r['code']) in keys for r in doc['machines']), 'Unmapped source')
-    check(all(c['machineId'] in [a['machineId'] for a in configs] for c in doc['approved']),
+    check(all(identifier(c['machineId']) in [a['machineId'] for a in configs] for c in doc['approved']),
           'Unmapped register machine')
+    check(all(identifier(p['machineId']) in {cfg['machineId'] for cfg in configs}
+              for p in doc.get('pending',[])), 'Unmapped pending machine')
     output=[]
     check(len({(a['source'],a.get('externalId',a['code'])) for a in configs})==len(configs),
           'Overlapping counter identities')
     for cfg in configs:
         mid=identifier(cfg['machineId'])
         item=dict(machineId=mid,source=cfg['source'],code=label(cfg['code']))
+        pending=[]
         rows=[r for r in doc['machines'] if (r['source'],r['code'])==(cfg['source'],cfg['code'])]
         try:
             approved=[a for a in doc['approved'] if a['machineId']==mid]
+            pending=[x for x in doc.get('pending',[]) if x['machineId']==mid]
             if approved:
                 a=one(approved,'Conflicting approved counts')
                 check(a['day']==day and a['shift']==shift and a['approved'] is True,'Check register scope')
                 n=quantity(a['produced'])
                 item['register']=n
+            if pending:
+                unapproved=one(pending,'Check pending counts')
+                check((unapproved['day'],unapproved['shift'])==(day,shift),'Check pending scope')
+                item['pending']=quantity(unapproved['produced'])
             item.update(evaluate(doc,cfg,rows,now,period,day,shift))
             if approved and 'actual' in item:
-                check((n==item['actual']==0 or
-                      'signal' in item and all(item[k]==a.get(k) for k in ('modelId','dieId','cell'))),
+                check('observation' in item and all(item[k]==a.get(k) for k in ('modelId','dieId','cell')),
                       'Check register dimensions')
                 item.update(variance=n-item['actual'],status='Matched' if n==item['actual'] else 'Difference')
                 item.pop('signal',None)
         except (Review,KeyError,TypeError,ValueError) as e:
             item.pop('signal',None)
             item['status']=str(e) if isinstance(e,Review) else 'Malformed source'
+        if historical or pending:
+            item.pop('signal',None)
+            if item['status']=='Ready for confirmation' or (pending and item['status']=='Matched'):
+                item['status']='Pending review' if pending else 'Closed shift'
         output.append(item)
     return output
 
@@ -213,15 +235,20 @@ def reconcile(doc, now):
 def board(doc, output):
     esc=lambda v: html.escape(str(v)) if v is not None else '—'
     def row(r):
-        fields = ['code','source','part','cell','tool','cavity','actual','register','variance','observed','revision','status']
+        fields = ['code','source','part','cell','tool','cavity','actual','register','pending','variance','observed','revision','status']
+        r=dict(r)
+        if r.get('observed'):
+            r['observed']=timestamp(r['observed']).astimezone(IST).strftime('%d %b %Y %H:%M:%S IST')
+        r['status']+=' · '+{'Matched':'मिलान सही','Difference':'अंतर','Stale':'पुराना डेटा','Ready for confirmation':'पुष्टि के लिए तैयार','Closed shift':'बंद पाली','Pending review':'जाँच लंबित','Counter under review':'काउंटर जाँचें','Approval missing – review':'स्वीकृति जाँचें','Allocation conflict':'आवंटन में अंतर'}.get(r['status'],'जाँच आवश्यक')
         body=''.join('<td>'+esc(r.get(k))+'</td>' for k in fields)
         history=''.join('<li>'+esc(' · '.join(str(x) for x in (h['run'],h['model'],h['cavity'],h['tool'],
                                                     h['start'],h['end'],h['count']) if x is not None))+'</li>'
                         for h in r.get('history',[]))
         return '<tr><th scope="row">'+esc(r['machineId'])+'</th>'+body+'</tr>'+(
-            '<tr><td colspan="13"><details><summary>Run history · रन विवरण</summary><ul>'+history+
+            '<tr><td colspan="14"><details><summary>Run history · रन विवरण</summary><ul>'+history+
             '</ul></details></td></tr>' if history else '')
-    headers=['ID','Machine','Source','Model','Cell','Physical die','Cavity','Gross','Approved','Difference','Reading','Mapping','Status']
+    headers=['ID','Machine · मशीन','Source · स्रोत','Model · मॉडल','Cell · सेल','Physical die · डाई','Cavity · कैविटी',
+             'Gross · कुल','Approved · स्वीकृत','Pending · लंबित','Difference · अंतर','Reading · समय','Mapping · मैपिंग','Status · स्थिति']
     return '''<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -234,7 +261,7 @@ thead{background:#074857;color:white}td:last-child{font-weight:600}summary{curso
 <p>Synthetic rehearsal only. Read-only export. Assignments are suggestions. A dash means unavailable.
 Difference = approved minus dashboard. No count is posted here.</p>
 <p lang="hi">केवल अभ्यास। डैश का अर्थ है जानकारी उपलब्ध नहीं है। अंतर = स्वीकृत संख्या − डैशबोर्ड संख्या।</p>
-<section aria-label="Production reconciliation" tabindex="0"><table><caption>''' + esc(doc['day'])+' · '+esc(doc['shift'])+' · '+esc(doc['received'])+(
+<section aria-label="Production reconciliation" tabindex="0"><table><caption>''' + esc(doc['day'])+' · '+esc(doc['shift'])+' · '+esc(timestamp(doc['received']).astimezone(IST).strftime('%d %b %Y %H:%M:%S IST'))+(
         '</caption><thead><tr>'+''.join('<th scope="col">'+v+'</th>' for v in headers)+'</tr></thead><tbody>'+
         ''.join(map(row,output))+'</tbody></table></section></html>')
 
@@ -244,35 +271,71 @@ def atomic(path, text):
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
+    if path.exists() and os.name=='posix':
+        stat=path.stat()
+        if os.stat(f.name).st_gid!=stat.st_gid:
+            os.chown(f.name,-1,stat.st_gid)
+        os.chmod(f.name,0o600 | (stat.st_mode & 0o040))
     os.replace(f.name,path)
 
 
 def publish(doc, folder, now):
     """One writer transaction. Replay produces the same result after a crash."""
     folder.mkdir(mode=0o700, parents=True,exist_ok=True)
-    db=sqlite3.connect(folder/'observations.sqlite')
+    journal=folder/'observations.sqlite'
+    journal.touch(mode=0o600,exist_ok=True)
+    if os.name=='posix':
+        journal.chmod(0o600)
+    db=sqlite3.connect(journal)
     try:
         db.execute('CREATE TABLE IF NOT EXISTS revisions(seq INTEGER PRIMARY KEY, body TEXT, result TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS latest(machine INTEGER,day TEXT,shift TEXT,at TEXT,qty INTEGER,run TEXT,blocked INTEGER,PRIMARY KEY(machine,day,shift))')
         db.execute('CREATE TABLE IF NOT EXISTS ledger(machine INTEGER,day TEXT,shift TEXT,events TEXT,approved INTEGER,PRIMARY KEY(machine,day,shift))')
         db.execute('BEGIN IMMEDIATE')
+        db.execute('CREATE TABLE IF NOT EXISTS protected(machine INTEGER,day TEXT,shift TEXT,approved INTEGER,reset INTEGER,PRIMARY KEY(machine,day,shift))')
+        db.execute('CREATE TABLE IF NOT EXISTS watermark(seq INTEGER PRIMARY KEY)')
         seq=identifier(doc['sequence'])
         body=canonical(doc)
         previous=db.execute('SELECT seq,body,result FROM revisions ORDER BY seq DESC LIMIT 1').fetchone()
         if previous:
             check(seq>previous[0] or (seq==previous[0] and previous[1]==body),'Conflicting or older export')
+        high=db.execute('SELECT MAX(seq) FROM watermark').fetchone()[0]
+        check(high is None or seq>=high,'Superseded')
+        # Persist a barrier even if parsing or validation of this revision fails.
+        atomic(folder/'preview.json','[]')
+        atomic(folder/'review.html','<p>Review unavailable · मिलान उपलब्ध नहीं है</p>')
+        db.execute('INSERT OR IGNORE INTO watermark VALUES(?)',(seq,))
+        db.commit()
+        db.execute('BEGIN IMMEDIATE')
+        check(db.execute('SELECT MAX(seq) FROM watermark').fetchone()[0]==seq,'Superseded')
+        previous=db.execute('SELECT seq,body,result FROM revisions ORDER BY seq DESC LIMIT 1').fetchone()
+        if previous and previous[0]==seq:
+            check(previous[1]==body,'Conflicting export')
         output=reconcile(doc,now)
         if previous and previous[0]==seq:
             # Never turn a previously disputed snapshot into a new suggestion by replay.
             old=json.loads(previous[2])
             for a,b in zip(old,output,strict=True):
-                if 'signal' not in a:
-                    b.pop('signal',None)
-                    b['status']=a['status']
+                if b['status']!='Stale':
+                    b.clear()
+                    b.update(a)
+                elif 'register' in a:
+                    b['register']=a['register']
         else:
             if previous:
                 check(timestamp(doc['received'])>=timestamp(json.loads(previous[1])['received']),'Export clock reversed')
             for item in output:
+                key=(item['machineId'],doc['day'],doc['shift'])
+                prior=db.execute('SELECT approved,reset FROM protected WHERE machine=? AND day=? AND shift=?',key).fetchone() or (None,0)
+                anomaly=any(m.get('anomalies') for m in doc['machines'] if m['source']==item['source'] and m['code']==item['code'])
+                reset=int(bool(prior[1] or anomaly))
+                db.execute('INSERT OR REPLACE INTO protected VALUES(?,?,?,?,?)',key+(item.get('register',prior[0]),reset))
+                if reset or (prior[0] is not None and 'register' not in item):
+                    if prior[0] is not None:
+                        item.setdefault('register',prior[0])
+                    item.pop('signal',None)
+                    item.pop('variance',None)
+                    item['status']='Counter under review' if reset else 'Approval missing – review'
                 if 'observation' not in item:
                     if 'history' in item and len(item['history'])>1:
                         db.execute('INSERT OR REPLACE INTO latest VALUES(?,?,?,?,?,?,?)',
@@ -306,7 +369,7 @@ def publish(doc, folder, now):
         db.commit()
         # Only publish the latest durable revision, even when two collectors finish out of order.
         db.execute('BEGIN IMMEDIATE')
-        check(db.execute('SELECT MAX(seq) FROM revisions').fetchone()[0]==seq,'Superseded')
+        check(db.execute('SELECT MAX(seq) FROM watermark').fetchone()[0]==seq,'Superseded')
         atomic(folder/'review.html',board(doc,output))
         atomic(folder/'preview.json',serialized)
         db.commit()
@@ -323,13 +386,19 @@ def unique(pairs):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--closed',action='store_true',help='Comparison only, never publishes suggestions')
     parser.add_argument('export',type=Path)
     parser.add_argument('directory',type=Path)
     args=parser.parse_args()
     check(args.export.resolve().parent!=args.directory.resolve(),'Keep source separate from review outputs')
     try:
         data=json.loads(args.export.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
-        result=publish(data,args.directory,dt.datetime.now(UTC))
+        if args.closed:
+            result=reconcile(data,dt.datetime.now(UTC),historical=True)
+            args.directory.mkdir(parents=True,exist_ok=True)
+            atomic(args.directory/'closed.html',board(data,result))
+        else:
+            result=publish(data,args.directory,dt.datetime.now(UTC))
     except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,OSError) as ex:
         raise SystemExit(str(ex) if isinstance(ex,Review) else 'Export unavailable or malformed. Check inputs.') from None
     print(len(result),'machines reviewed,',sum('signal' in r for r in result),'eligible suggestions')

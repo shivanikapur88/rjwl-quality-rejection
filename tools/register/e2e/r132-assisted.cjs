@@ -149,9 +149,13 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    const q=await open2('qm.a');
    const id=assisted.submissionId;
    await post(q,'pqm','submissions/'+id+'/decision',{version:1,decision:'Approve'});
-   const rev=await post(q,'qm.a','submissions',{submissionId:require('crypto').randomUUID(),kind:'Rejection',
+   const reversal={submissionId:require('crypto').randomUUID(),kind:'Rejection',
      productionDate:assisted.productionDate,shiftCode:assisted.shiftCode,stationCode:assisted.stationCode,
-     amendsSubmissionId:id,payload:{...assisted.payload,selectionTrace:null},isReversal:true,reason:'duplicate'});
+     amendsSubmissionId:id,payload:{...assisted.payload,selectionTrace:null},isReversal:true,reason:'duplicate'};
+   const rev=await post(q,'qm.a','submissions',reversal);
+   const receipt=body=>post(q,'qm.a','submissions/reversal-receipt',body);
+   assert.equal((await receipt(reversal)).matches,true);
+   assert.equal((await receipt({...reversal,reason:'different'})).matches,false);
    assert.ok(!JSON.stringify(rev).includes('"proof":"'));
  });
  async function mc(p){

@@ -1636,6 +1636,17 @@ public sealed class RegisterService
         return ServiceResult<RetireResult>.Ok(new RetireResult(true, null));
     }
 
+    // Read only. A reversal may store a newer effective payload than the maker echoed.
+    public async Task<ServiceResult<bool>> ReceiptMatchesAsync(CurrentUser u, SubmitRequest r)
+    {
+        if (_options.Refusal(u) is { } off) return Fail<bool>(ErrorKind.Forbidden, off.Code, off.Message);
+        var stored = await _store.GetAsync(r.SubmissionId);
+        if (stored is null || !await MayReadAsync(u, stored))
+            return Fail<bool>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        return ServiceResult<bool>.Ok(r.IsReversal && r.Payload is not null &&
+            r.ReplacesSubmissionId is null && r.ReplacesAttemptId is null && SameAction(stored, u, r));
+    }
+
     public async Task<ServiceResult<SubmissionView>> GetAsync(CurrentUser u, Guid id)
     {
         var s = await _store.GetAsync(id);

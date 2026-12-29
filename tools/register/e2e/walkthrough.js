@@ -832,17 +832,23 @@ async function main() {
     const noCorrection = async (page, r) => (await page.locator('li.entry', { hasText: r }).getByRole('button', { name: 'Correct and send again' }).count()) === 0 && (await page.locator('li.entry', { hasText: r }).locator('.chip.refused').count()) === 0;
     await tp.route('**/api/register/submissions', route => route.request().method() === 'POST' ? b5refuse(route) : route.continue());
     await b5lookupDown(tp);
+    // Only the closing tab can make the initial POST. A live peer can otherwise claim
+    // the shared row first and receive the simulated resend refusal before any send.
+    const peerUrl = tp.url();
+    await tp.goto('about:blank');
     const tq = await newPage(t1); await signIn(tq, 'op.gdc');
     let closedPosted = false, releaseClosed; const holdClosed = new Promise(r => { releaseClosed = r; });
     await tq.route('**/api/register/submissions', async route => {
       if (route.request().method() !== 'POST') return route.continue();
-      await route.fetch().catch(() => null); closedPosted = true;   // the server stores it; the answer never reaches the page
+      const storedResponse = await route.fetch().catch(() => null);
+      closedPosted = storedResponse?.status() === 201;   // the server stores it; the answer never reaches the page
       await holdClosed; try { await route.abort(); } catch { }
     });
     await reject(tq, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B5-CLOSED' });
     for (let i = 0; i < 100 && !closedPosted; i++) await tq.waitForTimeout(100);
     await tq.close(); releaseClosed();
-    await tp.reload(); await tp.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(tp);
+    if (!closedPosted) throw Error('B5 setup failed: the first POST did not return 201 before the tab closed');
+    await tp.goto(peerUrl); await tp.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(tp);
     for (let i = 0; i < 100 && b5looks < 1; i++) await tp.waitForTimeout(100);
     await tp.waitForTimeout(400); await settle(tp);
     let b5card = await tp.locator('li.entry', { hasText: 'SYN-B5-CLOSED' }).innerText().catch(() => '');

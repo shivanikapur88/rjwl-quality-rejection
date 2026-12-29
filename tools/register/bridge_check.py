@@ -181,6 +181,48 @@ class Bridge(unittest.TestCase):
         self.d.update(sequence=2,approved=[])
         self.assertNotIn('signal',publish(self.d,self.root,NOW)[0])
 
+    def test_closed_comparison_is_never_an_offer(self):
+        t=NOW.replace(hour=17,minute=59)
+        d=fixture(t)
+        d['approved']=[dict(d['allocations'][0],approved=True,produced=190,shift='S1')]
+        with self.assertRaises(Review):
+            reconcile(d,t,historical=True)
+        result=reconcile(d,t+dt.timedelta(minutes=2),historical=True)
+        self.assertEqual(-10,result[0]['variance'])
+        self.assertFalse(any('signal' in item for item in result))
+
+    def test_closed_comparison_does_not_certify_midshift_totals(self):
+        t=NOW.replace(hour=10,minute=20)
+        d=fixture(t)
+        d['approved']=[dict(d['allocations'][0],approved=True,produced=200,shift='S1')]
+        row=reconcile(d,t+dt.timedelta(hours=10),historical=True)[0]
+        self.assertEqual('Stale',row['status'])
+        self.assertEqual(200,row['register'])
+        self.assertFalse({'signal','variance'} & row.keys())
+
+    def test_duplicate_tool_identity_is_disputed(self):
+        self.cfg['pairs'][0]['tools'] *= 2
+        self.assertNotIn('signal',self.result()[0])
+
+    def test_boolean_does_not_identify_an_approved_machine(self):
+        self.d['approved']=[dict(self.d['allocations'][0],machineId=True,approved=True,produced=200,shift='S2')]
+        with self.assertRaises(Review):
+            self.result()
+
+    def test_pending_is_not_approved(self):
+        self.d['pending']=[dict(self.d['allocations'][0],produced=190,shift='S2')]
+        row=self.result()[0]
+        self.assertEqual(190,row['pending'])
+        self.assertFalse({'signal','register','variance'} & row.keys())
+
+    def test_newer_invalid_export_blocks_older_replay(self):
+        publish(self.d,self.root,NOW)
+        with self.assertRaises(Review):
+            publish(dict(self.d,sequence=2,inventory=[]),self.root,NOW)
+        with self.assertRaises(Review):
+            publish(self.d,self.root,NOW)
+        self.assertEqual([],json.loads((self.root/'preview.json').read_text()))
+
     def test_safe_board(self):
         self.m['code']=self.cfg['code']='<script>'
         page=board(self.d,self.result())

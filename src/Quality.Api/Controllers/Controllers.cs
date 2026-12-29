@@ -732,6 +732,10 @@ public sealed class RegisterController : ApiControllerBase
     [HttpPost("submissions/{id:guid}/retire")]
     public async Task<IActionResult> Retire(Guid id) => Map(await _svc.RetireAsync(Me, id));
 
+    [HttpPost("submissions/reversal-receipt")]
+    public async Task<IActionResult> ReversalReceipt([FromBody] Quality.Core.Register.SubmitRequest r) =>
+        Map(await _svc.ReceiptMatchesAsync(Me, r), matches => Ok(new { matches }));
+
     [HttpGet("submissions/{id:guid}")]
     public async Task<IActionResult> Get(Guid id) => WithRequest(Map(await _svc.GetAsync(Me, id)), new { action = "read", submissionId = id });
 
