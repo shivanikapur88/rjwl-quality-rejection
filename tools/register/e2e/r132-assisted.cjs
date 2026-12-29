@@ -110,7 +110,7 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
      if(running){
        const question=page.locator('#dlg[open]');
        await question.waitFor();
-       assert.match(await question.innerText(),/Save 150 wheels before shift end/);
+       assert.match(await question.innerText(),/^Save 150 Wheels Before Shift End[?]/);
        await page.click('#dlgOk');
      }
    });
