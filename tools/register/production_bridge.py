@@ -87,7 +87,13 @@ def production(run, source, start, end):
     return total, events
 
 
-def evaluate(doc, config, rows, now, period, day, shift):
+def source_key(row):
+    if isinstance(row,dict) and all(isinstance(row.get(k),str) and row[k].strip() for k in ('source','code')):
+        return row['source'],row['code']
+    return None
+
+
+def evaluate(doc, config, rows, now, period, day, shift, historical):
     start, stop = period
     machine = identifier(config['machineId'])
     source = config['source']
@@ -99,9 +105,11 @@ def evaluate(doc, config, rows, now, period, day, shift):
           'Unconfirmed basis or overlapping operations')
     check(row['day'] == day and row['shift'] == shift, 'Wrong shift')
     seen = timestamp(row['observed'])
-    check(start <= seen < stop and seen <= timestamp(doc['received']) <= now, 'Clock or period mismatch')
+    check(start <= seen <= timestamp(doc['received']) <= now and
+          (seen <= stop if historical else seen < stop), 'Clock or period mismatch')
     check(row['status']=='online' and row.get('anomalies')==[], 'Offline, frozen, reset or gap')
-    check(now-seen <= dt.timedelta(minutes=5), 'Stale')
+    stale = (stop if historical else now)-seen > dt.timedelta(minutes=5)
+    check(historical or not stale, 'Stale')
     check(all(dt.date.fromisoformat(config[k]).isoformat()==config[k] for k in ('from','until')) and config['from'] <= day <= config['until'], 'Mapping expired')
     if gdc:
         check(label(row['cell'])==label(config['cell']), 'Cell mismatch')
@@ -111,7 +119,7 @@ def evaluate(doc, config, rows, now, period, day, shift):
     cursor = start
     for i, run in enumerate(runs):
         left, right = timestamp(run['start']), timestamp(run['end'])
-        check(cursor == left and left <= right <= seen, 'Gap or overlapping runs')
+        check(cursor == left and left < stop and left <= right <= seen, 'Gap or overlapping runs')
         cursor = right
         check(run['verified'] is True, 'Setup unverified')
         count, events = production(run, source, left, right)
@@ -132,6 +140,8 @@ def evaluate(doc, config, rows, now, period, day, shift):
     check(cursor==seen,'Incomplete run')
     check(sum(h['count'] for h in history)==quantity(row['shiftTotal']), 'Shift total mismatch')
     details = dict(history=history, actual=row['shiftTotal'], observed=row['observed'])
+    if stale:
+        return details | dict(status='Stale',incomplete=True)
     if len(runs)>1:
         return details | dict(status='Changeover – reconcile individual runs')
     run=runs[0]
@@ -182,15 +192,17 @@ def reconcile(doc, now, *, historical=False):
         check(period[1]<=now,'Shift still open')
         received=timestamp(doc['received'])
         check(received<=now,'Future export')
-        # A timely mid-shift export is still incomplete at close. Apply the
-        # same freshness guard against shift end before comparing quantities.
-        now=max(received,period[1])
+    # Empty JSON objects iterate like empty lists and could hide all bookings.
+    for field in ('inventory','machines','approved','allocations','pending'):
+        if field!='pending' or field in doc:
+            check(isinstance(doc.get(field),list),'Invalid '+field+' list')
     configs=doc['inventory']
     check(configs and all(type(a['machineId']) is int for a in configs),'Missing inventory')
     keys=[(x['source'],x['code']) for x in configs]
     check(len(keys)==len(set(keys)), 'Duplicated source identity')
     check(len({a['machineId'] for a in configs})==len(configs),'Competing machine feeds')
-    check(all((r['source'],r['code']) in keys for r in doc['machines']), 'Unmapped source')
+    check(all(source_key(c) for c in configs),'Invalid mapping identity')
+    check(all(source_key(r) is None or source_key(r) in keys for r in doc['machines']), 'Unmapped source')
     check(all(identifier(c['machineId']) in [a['machineId'] for a in configs] for c in doc['approved']),
           'Unmapped register machine')
     check(all(identifier(p['machineId']) in {cfg['machineId'] for cfg in configs}
@@ -202,7 +214,7 @@ def reconcile(doc, now, *, historical=False):
         mid=identifier(cfg['machineId'])
         item=dict(machineId=mid,source=cfg['source'],code=label(cfg['code']))
         pending=[]
-        rows=[r for r in doc['machines'] if (r['source'],r['code'])==(cfg['source'],cfg['code'])]
+        rows=[r for r in doc['machines'] if source_key(r)==(cfg['source'],cfg['code'])]
         try:
             approved=[a for a in doc['approved'] if a['machineId']==mid]
             pending=[x for x in doc.get('pending',[]) if x['machineId']==mid]
@@ -215,13 +227,13 @@ def reconcile(doc, now, *, historical=False):
                 unapproved=one(pending,'Check pending counts')
                 check((unapproved['day'],unapproved['shift'])==(day,shift),'Check pending scope')
                 item['pending']=quantity(unapproved['produced'])
-            item.update(evaluate(doc,cfg,rows,now,period,day,shift))
-            if approved and 'actual' in item:
+            item.update(evaluate(doc,cfg,rows,now,period,day,shift,historical))
+            if approved and 'actual' in item and not item.get('incomplete'):
                 check('observation' in item and all(item[k]==a.get(k) for k in ('modelId','dieId','cell')),
                       'Check register dimensions')
                 item.update(variance=n-item['actual'],status='Matched' if n==item['actual'] else 'Difference')
                 item.pop('signal',None)
-        except (Review,KeyError,TypeError,ValueError) as e:
+        except (Review,KeyError,TypeError,ValueError,OverflowError) as e:
             item.pop('signal',None)
             item['status']=str(e) if isinstance(e,Review) else 'Malformed source'
         if historical or pending:
@@ -240,6 +252,8 @@ def board(doc, output):
         if r.get('observed'):
             r['observed']=timestamp(r['observed']).astimezone(IST).strftime('%d %b %Y %H:%M:%S IST')
         r['status']+=' · '+{'Matched':'मिलान सही','Difference':'अंतर','Stale':'पुराना डेटा','Ready for confirmation':'पुष्टि के लिए तैयार','Closed shift':'बंद पाली','Pending review':'जाँच लंबित','Counter under review':'काउंटर जाँचें','Approval missing – review':'स्वीकृति जाँचें','Allocation conflict':'आवंटन में अंतर'}.get(r['status'],'जाँच आवश्यक')
+        if r.get('incomplete'):
+            r['status']+=' · total may be incomplete · कुल संख्या अधूरी हो सकती है'
         body=''.join('<td>'+esc(r.get(k))+'</td>' for k in fields)
         history=''.join('<li>'+esc(' · '.join(str(x) for x in (h['run'],h['model'],h['cavity'],h['tool'],
                                                     h['start'],h['end'],h['count']) if x is not None))+'</li>'
@@ -249,6 +263,8 @@ def board(doc, output):
             '</ul></details></td></tr>' if history else '')
     headers=['ID','Machine · मशीन','Source · स्रोत','Model · मॉडल','Cell · सेल','Physical die · डाई','Cavity · कैविटी',
              'Gross · कुल','Approved · स्वीकृत','Pending · लंबित','Difference · अंतर','Reading · समय','Mapping · मैपिंग','Status · स्थिति']
+    warning=('<p>An unreadable record was left out. · एक अपठनीय रिकॉर्ड छोड़ दिया गया है।</p>'
+             if any(source_key(m) is None for m in doc['machines']) else '')
     return '''<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -259,8 +275,8 @@ thead{background:#074857;color:white}td:last-child{font-weight:600}summary{curso
 @media print{@page{size:A4 landscape}body{margin:0;font-size:8pt}section{overflow:visible}td,th{padding:3px;overflow-wrap:anywhere}}
 </style><h1>Production review · उत्पादन मिलान</h1>
 <p>Synthetic rehearsal only. Read-only export. Assignments are suggestions. A dash means unavailable.
-Difference = approved minus dashboard. No count is posted here.</p>
-<p lang="hi">केवल अभ्यास। डैश का अर्थ है जानकारी उपलब्ध नहीं है। अंतर = स्वीकृत संख्या − डैशबोर्ड संख्या।</p>
+Difference = approved minus dashboard. Only approved quantities are included in the comparison. No count is posted here.</p>
+<p lang="hi">केवल अभ्यास। डैश का अर्थ है जानकारी उपलब्ध नहीं है। अंतर = स्वीकृत संख्या − डैशबोर्ड संख्या। तुलना में केवल स्वीकृत मात्राएँ शामिल हैं।</p>''' + warning + '''
 <section aria-label="Production reconciliation" tabindex="0"><table><caption>''' + esc(doc['day'])+' · '+esc(doc['shift'])+' · '+esc(timestamp(doc['received']).astimezone(IST).strftime('%d %b %Y %H:%M:%S IST'))+(
         '</caption><thead><tr>'+''.join('<th scope="col">'+v+'</th>' for v in headers)+'</tr></thead><tbody>'+
         ''.join(map(row,output))+'</tbody></table></section></html>')
@@ -279,6 +295,11 @@ def atomic(path, text):
     os.replace(f.name,path)
 
 
+def invalidate(folder):
+    atomic(folder/'preview.json','[]')
+    atomic(folder/'review.html','<p>Review unavailable · मिलान उपलब्ध नहीं है</p>')
+
+
 def publish(doc, folder, now):
     """One writer transaction. Replay produces the same result after a crash."""
     folder.mkdir(mode=0o700, parents=True,exist_ok=True)
@@ -293,17 +314,25 @@ def publish(doc, folder, now):
         db.execute('CREATE TABLE IF NOT EXISTS ledger(machine INTEGER,day TEXT,shift TEXT,events TEXT,approved INTEGER,PRIMARY KEY(machine,day,shift))')
         db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS protected(machine INTEGER,day TEXT,shift TEXT,approved INTEGER,reset INTEGER,PRIMARY KEY(machine,day,shift))')
+        db.execute('CREATE TABLE IF NOT EXISTS paused(machine INTEGER,day TEXT,shift TEXT,peak INTEGER,PRIMARY KEY(machine,day,shift))')
         db.execute('CREATE TABLE IF NOT EXISTS watermark(seq INTEGER PRIMARY KEY)')
-        seq=identifier(doc['sequence'])
-        body=canonical(doc)
+        # Read under the same writer lock as invalidation. A broken export
+        # cannot leave old offers visible or clear a newer concurrent write.
+        try:
+            if isinstance(doc,Path):
+                doc=json.loads(doc.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
+            seq=identifier(doc['sequence'])
+            body=canonical(doc)
+        except (ValueError,KeyError,TypeError,OSError):
+            invalidate(folder)
+            raise
         previous=db.execute('SELECT seq,body,result FROM revisions ORDER BY seq DESC LIMIT 1').fetchone()
         if previous:
             check(seq>previous[0] or (seq==previous[0] and previous[1]==body),'Conflicting or older export')
         high=db.execute('SELECT MAX(seq) FROM watermark').fetchone()[0]
         check(high is None or seq>=high,'Superseded')
         # Persist a barrier even if parsing or validation of this revision fails.
-        atomic(folder/'preview.json','[]')
-        atomic(folder/'review.html','<p>Review unavailable · मिलान उपलब्ध नहीं है</p>')
+        invalidate(folder)
         db.execute('INSERT OR IGNORE INTO watermark VALUES(?)',(seq,))
         db.commit()
         db.execute('BEGIN IMMEDIATE')
@@ -327,8 +356,21 @@ def publish(doc, folder, now):
             for item in output:
                 key=(item['machineId'],doc['day'],doc['shift'])
                 prior=db.execute('SELECT approved,reset FROM protected WHERE machine=? AND day=? AND shift=?',key).fetchone() or (None,0)
-                anomaly=any(m.get('anomalies') for m in doc['machines'] if m['source']==item['source'] and m['code']==item['code'])
-                reset=int(bool(prior[1] or anomaly))
+                records=[m for m in doc['machines'] if source_key(m)==(item['source'],item['code'])]
+                anomaly=any(m.get('anomalies') for m in records)
+                old=db.execute('SELECT at,qty,run,blocked FROM latest WHERE machine=? AND day=? AND shift=?',key).fetchone() if previous else None
+                # Paused readings are never suggestions, but a falling shift total
+                # is still evidence of a reset. Keep the block across restarts.
+                paused=db.execute('SELECT peak FROM paused WHERE machine=? AND day=? AND shift=?',key).fetchone()
+                peak=max(old[1] if old else 0,paused[0] if paused else 0)
+                totals=[m['shiftTotal'] for m in records if m.get('status') in ('offline','frozen')
+                        and (m.get('day'),m.get('shift'))==key[1:]
+                        and type(m.get('shiftTotal')) is int and 0<=m['shiftTotal']<=99999]
+                drop=any(n<peak for n in totals) or bool(paused and 'observation' in item
+                                                        and item['actual']<paused[0])
+                if totals:
+                    db.execute('INSERT OR REPLACE INTO paused VALUES(?,?,?,?)',key+(max(peak,max(totals)),))
+                reset=int(bool(prior[1] or anomaly or drop))
                 db.execute('INSERT OR REPLACE INTO protected VALUES(?,?,?,?,?)',key+(item.get('register',prior[0]),reset))
                 if reset or (prior[0] is not None and 'register' not in item):
                     if prior[0] is not None:
@@ -341,12 +383,10 @@ def publish(doc, folder, now):
                         db.execute('INSERT OR REPLACE INTO latest VALUES(?,?,?,?,?,?,?)',
                                    (item['machineId'],doc['day'],doc['shift'],item['observed'],item['actual'],'multiple',1))
                     continue
-                old=db.execute('SELECT at,qty,run,blocked FROM latest WHERE machine=? AND day=? AND shift=?',
-                               (item['machineId'],doc['day'],doc['shift'])).fetchone() if previous else None
                 s=item['observation']
                 key=(item['machineId'],doc['day'],doc['shift'])
                 last=db.execute('SELECT events,approved FROM ledger WHERE machine=? AND day=? AND shift=?',key).fetchone()
-                source=one([m for m in doc['machines'] if m['source']==item['source'] and m['code']==item['code']], 'Missing source')
+                source=one(records, 'Missing source')
                 ids={e['id']:digest(e) for e in source['runs'][0].get('events',[])}
                 disputed=last and (any(ids.get(k)!=v for k,v in json.loads(last[0]).items())
                                    or (last[1] and 'register' not in item))
@@ -392,13 +432,13 @@ if __name__=='__main__':
     args=parser.parse_args()
     check(args.export.resolve().parent!=args.directory.resolve(),'Keep source separate from review outputs')
     try:
-        data=json.loads(args.export.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
         if args.closed:
+            data=json.loads(args.export.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
             result=reconcile(data,dt.datetime.now(UTC),historical=True)
             args.directory.mkdir(parents=True,exist_ok=True)
             atomic(args.directory/'closed.html',board(data,result))
         else:
-            result=publish(data,args.directory,dt.datetime.now(UTC))
+            result=publish(args.export,args.directory,dt.datetime.now(UTC))
     except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,OSError) as ex:
         raise SystemExit(str(ex) if isinstance(ex,Review) else 'Export unavailable or malformed. Check inputs.') from None
     print(len(result),'machines reviewed,',sum('signal' in r for r in result),'eligible suggestions')

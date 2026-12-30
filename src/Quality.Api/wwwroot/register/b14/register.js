@@ -625,10 +625,11 @@
     let mine; try { mine = await Outbox.forOwner(owner()); } catch { mine = null; }
     if (S.visit !== v) return;
     if (mine === null || mine.length) {
+      const expired = (mine || []).filter(expiredOffline);
       const ok = await ask({ title: mine === null ? 'The tablet could not check its saved entries' : 'Entries are still on this tablet', body: [el('p', { text: mine === null
         ? 'How many of your entries wait to be sent is not known. Anything saved stays on this tablet and is sent the next time you sign in here.'
-        : mine.some(expiredOffline) ? tr('Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.')+' '+mine.filter(expiredOffline).map(o=>bookingRef(o.id)).join(', ')+' · '+tr('Other entries')+' '+fmtN(mine.filter(o=>!expiredOffline(o)).length)
-        : Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') })], okText: 'Sign out anyway' });
+        : expired.length ? tr('Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.')+' · '+tr('Other entries')+' '+fmtN(mine.length-expired.length)
+        : Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') }), ...expired.map(o => idView('Entry number:', o.id))], okText: 'Sign out anyway' });
       if (!ok || S.visit !== v || S.session !== sess) return;
     }
     const draft = $('app').querySelector('form');
@@ -1466,6 +1467,8 @@
       const parts = [expired ? tr('Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.') : '', refused ? Tn(refused, '{0} entry was not accepted by the server: correct it or discard it.', '{0} entries were not accepted by the server: correct or discard each.') : '',
         waiting ? Tn(waiting, '{0} entry on this tablet not yet confirmed by the server', '{0} entries on this tablet not yet confirmed by the server') : ''].filter(Boolean);
       n.textContent = parts.length ? parts.join(' ') : tr(S.online && !S.offline ? 'Every entry has reached the server' : 'Nothing waits to be sent from this tablet');
+      if (expired && n.id === 'supportCount' && S.view === 'start')
+        n.append(...items.filter(expiredOffline).map(o => idView('Entry number:', o.id)));
       n.className = refused || expired ? 'note bad' : waiting ? 'note warn' : 'note';
     }, () => { n.dataset.readFailed='1'; n.textContent = tr('The tablet could not check its saved entries'); n.className = 'note warn'; });   // B6 (Astra H3): unknown, never "all sent"
   }
@@ -2003,13 +2006,34 @@
         box.append(el('p',{class:'note warn',text:'Check for an existing booking before using this confirmed tag.'}));
         const st=stationOf(r.station);
         if(st?.kinds.includes('Rejection') && S.ctx.registerRole==='Operator'){
+          const stint=S.ctx.openShift.id, view=S.view;
+          const current=()=>S.visit===visit && S.session===session && S.view===view &&
+            S.ctx.openShift?.id===stint && !endedHere(stint) && shiftKey()?.station===st.code;
           box.append(tool('Prepare HOLD details',async()=>{
             if(!await ask({title:'Prepare HOLD details',okText:'Prepare entry',body:[
               el('p',{text:'Check for an existing booking before using this confirmed tag.'}),
               el('p',{},raw(issuePlace(r))),el('p',{},raw(modelLabel(r.modelId)+' · '+r.cavity))
-            ]})||!box.isConnected||S.session!==session||shiftKey()?.station!==st.code)return;
-            const machine=st.machines?.find(m=>m.code===r.machine);
-            renderForm({kind:'Rejection',station:st,confirmedTag:r,quickMachine:machine?.id});
+            ]})||!current())return;
+            // The question replaces the list. Check the visit and current server state instead.
+            const [issues,res]=await Promise.all([call(deskPath,{session}),call('/api/register/context',{session})]).catch(()=>[]);
+            if(!current() || $('dlg').open)return;
+            const ctx=res?.context, shift=ctx?.openShift;
+            if(!ctx || !Array.isArray(issues))return toast(deskFailure);
+            if(ctx.userId!==S.ctx.userId || ctx.registerRole!=='Operator' || shift?.id!==stint ||
+                shift.endedAt || shift.handedOver || shift.stationCode!==st.code){
+              toast('The HOLD details changed. Check Alerts before booking.');
+              return operatorHome();
+            }
+            const item=issues.find(x=>x.id===r.id);
+            if(!item || item.issue!==8 || item.finishedAt || item.closurePending || item.requiresReconciliation ||
+                item.bookingId || ['resolved','station','ref','machine','modelId','cavity'].some(k=>item[k]!==r[k]))
+              return toast('The HOLD details changed. Check Alerts before booking.');
+            const station=ctx.stations.find(x=>x.code===st.code && x.kinds.includes('Rejection'));
+            const machine=station?.machines?.find(m=>m.code===r.machine);
+            if(!station || (r.machine && (!machine || ((!ctx.machinesAtStart || shift.machineIds.length) &&
+                !shift.machineIds.includes(machine.id)))))return toast('Machine unavailable for this shift or cell.');
+            applyContext(res);
+            renderForm({kind:'Rejection',station,confirmedTag:item,quickMachine:machine?.id});
           }));
         }
       }
@@ -2113,6 +2137,33 @@
         ...(rows.length ? rows : [el('p', { text: 'No reports to show.' })])] });
   }
   // Refresh status in place. Never redraw a form or silently change its shift.
+  // Derive the shift boundary from the configured plant calendar. Never guess
+  // the end from the tablet's wall clock or a dashboard observation timestamp.
+  function countPeriod(k) {
+    const sample=clockSamples.get(S.ctx);
+    const shifts=(S.cal.shifts||[]).map(x=>[x.shiftCode,x.startTime?.slice(0,5)])
+      .filter(x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x[1])).sort((a,b)=>a[1].localeCompare(b[1]));
+    const i=shifts.findIndex(x=>x[0]===k.shift);
+    const now=sample&&plantMinute(new Date(sample.ms+performance.now()-sample.tick));
+    if(!now||i<0||!isoDay(k.date))return {note:tr('Shift end unavailable. Check the shift total before saving.')};
+    const next=(i+1)%shifts.length, time=shifts[next][1];
+    const ended=now>=(next?k.date:addDays(k.date,1))+'T'+time;
+    return {ended,note:ended?T('Shift ended at {0}. Check the shift total before saving.',time):
+      T('Running count. Shift ends at {0}. Check the shift total before saving.',time)};
+  }
+  function countForSignal(signal,k){
+    return myItems().find(i=>{
+      if(i.bad||i.other||i.kind!=='Production'||i.payload.machineId!==signal.machineId)return false;
+      const s=i.v?.submission;
+      // Approved originals can be superseded. The server's countRecorded flag
+      // follows their effective versions. Supplement it only with pending/local counts.
+      if(s?(s.productionDate!==k.date||s.shiftCode!==k.shift||s.status==='Voided'||s.status==='Approved'||s.amendsSubmissionId):
+        (i.o.held||i.o.state==='refused'))return false;
+      const p=i.payload;
+      return p.produced===0||signal.actual===0||(p.modelId===signal.modelId&&
+        (p.dieId??null)===(signal.dieId??null)&&(p.castingCell==null||signal.cell==null||p.castingCell===signal.cell));
+    });
+  }
   function shiftHealth(k) {
     const status=el('div',{class:'shiftHealth'});
     const connection=el('span'), capacity=el('span'), warning=el('p',{role:'status',class:'note warn',hidden:true});
@@ -2562,7 +2613,7 @@
           bar.append(tool('Earlier tablet reports',()=>problemList(isReviewer())));
       } catch { /* The shared desk remains available. */ }
     }
-    if (count) bar.append(el('p', { id: 'supportCount', role: 'status', class: 'note' }));
+    if (count) bar.append(el('div', { id: 'supportCount', role: 'status', class: 'note' }));
     return bar;
   }
   function issueContext(k, machineId, ref) {
@@ -2938,7 +2989,7 @@
   document.addEventListener('pointerdown', e => {
     if (S.view === 'shift' && e.target.closest?.('button,a,input,label')) {
       activePresses.add(e.pointerId);
-      if(e.pointerType==='touch')touchTokens.set(e.pointerId,{});
+      if(e.pointerType==='touch'||e.pointerType==='pen')touchTokens.set(e.pointerId,{});
     }
   }, true);
   function releasePress(e) {
@@ -2957,7 +3008,7 @@
   document.addEventListener('keyup',e=>releasePress({pointerId:e.key}),true);
   document.addEventListener('pointerup',e=>{
     const pointerId=e.pointerId;
-    if(e.pointerType==='touch'){
+    if(e.pointerType==='touch'||e.pointerType==='pen'){
       const token=touchTokens.get(pointerId);
       if(token)setTimeout(()=>{if(token===touchTokens.get(pointerId))releasePress({pointerId});},400);
     }
@@ -3062,12 +3113,16 @@
       actions.append(quick);
       if(choices.includes('Production') && S.ctx.andonPreview && !S.offline && S.online){
         // Load on demand, using the same scoped endpoint as a single entry. No bulk booking.
-        const summary=el('details',{id:'readings135'},el('summary',{text:'Review running counts'}));
+        const summary=el('details',{id:'readings135'},el('summary',{text:'Review dashboard counts'}));
         const table=el('div',{'aria-live':'polite'});
+        const timing=el('p',{class:'note warn'});
+        let generation=0;
         const load=tool('Refresh',async()=>{
-          const session=S.session, live=()=>summary.isConnected && session===S.session && summary.open;
-          if(load.disabled||!live())return;
+          if(load.disabled||!summary.isConnected||!summary.open)return;
+          const session=S.session, own=++generation;
+          const live=()=>generation===own&&summary.isConnected&&session===S.session&&summary.open;
           load.disabled=true;
+          timing.textContent=countPeriod(k).note;
           table.replaceChildren();
           const pending=eligible.map(m=>{
             const cell=el('span',{text:'Loading…'});
@@ -3085,15 +3140,19 @@
                    signal.shift!==k.shift||!Number.isSafeInteger(signal.actual)||signal.actual<=0){
                   cell.textContent=tr('Check machine');continue;
                 }
-                cell.textContent=[modelLabel(signal.modelId),tr('Running count'),fmtN(signal.actual),fmtTime(signal.at)].join(' · ');
+                cell.textContent=[modelLabel(signal.modelId),tr('Shift output'),fmtN(signal.actual),fmtTime(signal.at)].join(' · ');
+                if(result.countRecorded||countForSignal(signal,k))cell.append(raw(' · '+tr('Count already recorded.')));
                 cell.after(tool('Production count',()=>open(m,'Production')));
               }catch{if(live())cell.textContent=tr('Unavailable');}
             }
           }
-          try{await Promise.all([read(),read()]);}finally{load.disabled=false;}
+          try{await Promise.all([read(),read()]);}finally{if(generation===own)load.disabled=false;}
         });
-        summary.append(el('p',{class:'note warn',text:'Running count. Check the shift total before saving. A second count may be refused.'}),load,table);
-        summary.ontoggle=()=>{if(summary.open)load.click();else table.replaceChildren();};
+        summary.append(timing,load,table);
+        summary.ontoggle=()=>{
+          if(summary.open){load.click();return;}
+          generation++;load.disabled=false;table.replaceChildren();
+        };
         actions.append(summary);
       }
     }
@@ -4027,12 +4086,23 @@
     let method131=opts.repeated?'repeat':'selection', scanned131=false, used131=false;
     const autoBox=el('div',{'aria-live':'polite'});
     const runLabel=(model,die)=>[modelLabel(model),die && (dieCavity(model,die)||dieName(die))].filter(Boolean).join(' / ');
+    const notice=el('p',{class:'note warn',role:'status',hidden:true});
+    const countNote=el('p',{class:'note warn'});
+    function changedRun(prev,fresh){
+      if(!fresh||!Number.isSafeInteger(fresh.actual))return true;
+      const at=Date.parse(fresh.at), prior=Date.parse(prev.at);
+      return !Number.isFinite(at)||!Number.isFinite(prior)||at<prior||
+        ['run','day','shift','machineId','modelId','dieId','source','cell','physicalTool','mappingRevision','origin'].some(x=>prev[x]!==fresh[x])||
+        fresh.actual<prev.actual || (fresh.actual!==prev.actual && at===prior);
+    }
     function paint131(){
+      if(!signal131){notice.hidden=true;notice.textContent='';}
       autoBox.replaceChildren();
       if(status131)autoBox.append(el('p',{class:'hint',text:status131}));
       const s=signal131;
       if(!s||s.machineId!==v.machineId)return;
       autoBox.append(el('p',{class:'note'},raw([s.source,fmtTime(s.at),modelLabel(s.modelId),s.customer,tr('Shift output'),fmtN(s.actual)].filter(x=>x!=null).join(' · '))));
+      autoBox.append(notice);
       if(s.origin){
         const age=Math.max(0,Math.floor((Date.now()-Date.parse(s.at))/1000));
         autoBox.append(el('p',{class:'hint'},raw([s.origin,T('Reading age at display: {0} s',age),
@@ -4047,6 +4117,21 @@
         autoBox.append(el('p',{class:'note warn',text:'Different run. Confirm the wheel details manually.'}));return;
       }
       if(kind==='Production'){
+        const prior=countForSignal(s,k);
+        if(prior||s.countRecorded){
+          const sub=prior?.v?.submission;
+          const rec=el('div',{id:'countRecorded136',class:'note warn'},el('p',{text:'Count already recorded.'}));
+          if(sub&&sub.createdBy===S.session.userId&&['Submitted','Returned'].includes(sub.status)&&
+            !hodCorrectionDue(prior.v)&&stationOf(sub.stationCode)){
+            rec.append(tool('Correct',async e=>{
+              if(busy||!live()||await refuseAmbiguous(sub.submissionId,e.currentTarget))return;
+              if(!live()||!await form.leaveDraft()||!live())return;
+              renderForm({kind:sub.kind,station:stationOf(sub.stationCode),initial:prior.payload,correct:sub});
+            }));
+          }
+          autoBox.append(rec);
+          return;
+        }
         const compare=el('p',{class:'meta'});
         const refresh=()=>{compare.textContent=v.produced==null?tr('No count entered'):tr('Difference')+' '+(v.produced-s.actual);};
         refresh();autoBox.append(compare);
@@ -4062,10 +4147,11 @@
             input?.dispatchEvent(new Event('input',{bubbles:true}));
             if(save){ next=false;refreshSaid(form);form.requestSubmit(); }
           };
-          autoBox.append(el('p',{class:'note warn',text:'Running count. Check the shift total before saving. A second count may be refused.'}));
+          countNote.textContent=countPeriod(k).note;
+          autoBox.append(countNote);
           autoBox.append(el('button',{type:'button',class:'btn',text:'Use displayed count',onclick:()=>applyCount(false)}));
-          if(s.origin && s.mappingRevision && !opts.rebook && v.produced==null && !S.offline && navigator.onLine){
-            const confirmCount=el('button',{type:'button',class:'btn',text:T('Confirm {0} gross wheels and save',fmtN(s.actual)),onclick:()=>applyCount(true)});
+          if(s.countRecorded===false && s.origin && s.mappingRevision && !opts.rebook && !S.offline && navigator.onLine){
+            const confirmCount=el('button',{type:'button',class:'btn primary',hidden:v.produced!=null,text:T('Confirm {0} gross wheels and save',fmtN(s.actual)),onclick:()=>applyCount(true)});
             count?.addEventListener('input',()=>{confirmCount.hidden=count.value!=='';});
             autoBox.append(el('div',{style:'margin-top:16px'},confirmCount));
           }
@@ -4113,7 +4199,7 @@
         if(isGdc && res.state==='current' && assigned.filter(a=>a.machineId===id&&a.cell===s.cell&&a.modelId===s.modelId).length>1){
           status131='Choose the allocated cavity. A machine total cannot be used for one cavity.';paint131();return;
         }
-        signal131={...s,proof:res.proof};
+        signal131={...s,proof:res.proof,countRecorded:res.countRecorded};
         if(isGdc && (res.state==='allocation'||s.cell!==v.castingCell||(v.modelId&&s.modelId!==v.modelId)||(v.dieId&&s.dieId!==v.dieId))){
           const names=[...new Set(assigned.filter(a=>a.machineId===id&&a.modelId>0).map(a=>runLabel(a.modelId,a.dieId)))];
           signal131.conflict=true;
@@ -4680,11 +4766,14 @@
         finally{busy=false;submit.disabled=false;}
         if(!live()||who!==S.session||seen!==S.visit)return;
         if(snapshot!==JSON.stringify(v)||rev!==revision131){showEntryError(FORM_MOVED);return;}
-        if(!fresh || Date.parse(fresh.at)<Date.parse(prev.at) || ['run','day','shift','machineId','modelId','dieId','source','cell','physicalTool','mappingRevision','origin'].some(x=>prev[x]!==fresh[x]) ||
-          fresh.actual<prev.actual || (fresh.actual!==prev.actual && Date.parse(fresh.at)===Date.parse(prev.at))){
+        if(changedRun(prev,fresh)){
           signal131=suggested131=null;status131='Run changed or unavailable. Check the machine and wheel again.';
           v.modelId=v.dieId=null;if(used131 && v.produced===prev.actual)v.produced=null;used131=false;
           draw();showEntryError(status131);return;
+        }
+        if(kind==='Production'&&fresh.modelId===v.modelId&&(!isGdc||fresh.dieId===v.dieId)&&
+          (reply.countRecorded||countForSignal(fresh,k))){
+          signal131.countRecorded=true;paint131();showEntryError('Count already recorded.');return;
         }
         // Refresh only identical observations. A moving counter keeps the value the maker used.
         if(fresh.actual===prev.actual && reply.proof)signal131={...prev,at:fresh.at,proof:reply.proof};
@@ -4736,6 +4825,21 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
+      if(kind==='Production'&&signal131&&payload.produced>0){
+        const period=countPeriod(k);
+        countNote.textContent=period.note;
+        if(!period.ended){
+          const snapshot=JSON.stringify(v);
+          busy=true;submit.disabled=true;
+          let accepted;
+          try{
+            accepted=await ask({title:T('Save {0} wheels before shift end?',fmtN(payload.produced)),
+              body:[el('p',{},raw(period.note))],okText:'Save'});
+          }finally{busy=false;submit.disabled=false;}
+          if(!accepted||!live()||who!==S.session||seen!==S.visit)return;
+          if(snapshot!==JSON.stringify(v)){showEntryError(FORM_MOVED);return;}
+        }
+      }
       // R128: the line about a wrong clock can make the remarks too long: said here, not by a second refusal
       if (opts.replaceLocal && (v.remarks || '').length > 500) { showEntryError('Keep the remarks to 500 characters.'); return; }
       // R128: another tab may have sent a request for this booking since the form was opened
@@ -5027,7 +5131,7 @@
           el('br'),tr('Check for an existing booking before using this confirmed tag.')));
       }
     }
-    if(assist && opts.quickMachine && !opts.recovered){
+    if((assist || opts.confirmedTag) && opts.quickMachine && !opts.recovered){
       const radio=fields.querySelector('[name=machineId][value="'+opts.quickMachine+'"]');
       if(radio&&!radio.disabled){scanned131=!!opts.qr;try{radio.click();}finally{scanned131=false;}}
       else toast('Machine unavailable for this shift or cell.');
@@ -5038,21 +5142,22 @@
     warnRepeat();
     // Read-only polling. A newer value never replaces the evidence or a typed count.
     if(assist && S.ctx.andonPreview){
-      const notice=el('p',{class:'note warn',role:'status',hidden:true});
-      form.append(notice);
+
       let polling=false;
       const poll=setInterval(async()=>{
         if(!live()){clearInterval(poll);return;}
         const prev=signal131;
+        if(countNote.isConnected)countNote.textContent=countPeriod(k).note;
         if(!prev||busy||polling||document.hidden||S.offline||!navigator.onLine)return;
         polling=true;
         try{
           const res=await readSignal(prev.machineId);
           if(!live()||busy||signal131!==prev)return;
           const fresh=res.signal;
-          const changed=res.state!=='current'||!fresh||
-            ['run','machineId','day','shift','cell','modelId','dieId','source','origin','physicalTool','mappingRevision'].some(k=>fresh[k]!==prev[k])||
-            fresh.actual<prev.actual||Date.parse(fresh.at)<Date.parse(prev.at);
+          const changed=res.state!=='current'||changedRun(prev,fresh);
+          if(!changed&&kind==='Production'&&res.countRecorded&&!prev.countRecorded){
+            prev.countRecorded=true;paint131();
+          }
           notice.hidden=!changed && fresh.actual===prev.actual;
           notice.textContent=changed?tr('Run changed or unavailable. Check the machine and wheel again.'):
             tr('Latest gross count')+' · '+fmtN(fresh.actual)+' · '+fmtTime(fresh.at)+' · '+tr('Original selection retained');
@@ -5315,9 +5420,12 @@
     // R123: the station was taken from this person while the shift was open: said, with the start screen, as after a new sign-in
     if (!station) { toast('You are not assigned to this station.'); await operatorHome(); return; }
     const stations = S.ctx.stations;
-    let left; try { left = (await Outbox.forOwner(owner0)).filter(o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations)); } catch { left = null; }
+    let owned;
+    try { owned = await Outbox.forOwner(owner0); } catch { owned = null; }
     if (!live()) return;
-    if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
+    if (owned === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
+    // Expired entries from any day remain visible, outside the shift's close gate.
+    const left = owned.filter(o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations));
     const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', tr(station.name), fmtDate(k.date), k.shift) }));
     // R52 (Fable UI/UX F01): the outcome of the last Close press stays here, beside the button, until the card is drawn again.
     // R53 (Astra H2): only the note of this visit and this stint
@@ -5328,7 +5436,7 @@
     // (taken only by the drawing that is shown, so a drawing that gave way never uses up the note)
     const said = takeCloseNote(); if (said) card.insertBefore(said, card.children[2] || null);
     // R53 (Fable UI/UX F13): offline, "Send now" cannot work: it is off and says that the entries go when the network returns
-    const expiredItems=left.filter(expiredOffline);
+    const expiredItems=owned.filter(expiredOffline);
     if(expiredItems.length) card.append(el('section',{class:'note warn',id:'expired135'},
       el('p',{text:'Expired entries stay here for review. They will not be sent again. Show their numbers to the Quality Manager.'}),
       expiredItems.map(o=>idView('Entry number:',o.id))));
@@ -10136,8 +10244,8 @@
     // R53 (Fable UI/UX F03): the steps are said here too (the dialog covers the note at the top)
     add('Entries saved on this tablet', tr(durable ? 'Yes' : Outbox.isBlocked() ? 'Waiting for the saved entries to open. 1. Close every other register tab or window on this tablet. 2. Close the register and open it again. 3. Do not clear the browser\'s data for this site: the saved entries stay on the tablet.' : 'No: entries cannot be saved on this tablet'), durable);
     // B4 (Astra M6): a queue that cannot be read is never shown as "0 waiting"
-    let mine = 0, others = 0, held = 0, queueRead = true;
-    try { ({ mine, others, held } = await Outbox.counts(own)); } catch { queueRead = false; }
+    let mine = 0, others = 0, held = 0, mineExpired = 0, othersExpired = 0, queueRead = true;
+    try { ({ mine, others, held, mineExpired, othersExpired } = await Outbox.counts(own)); } catch { queueRead = false; }
     const dbv = await Outbox.dbVersion();
     if (!same()) return;
     if (queueRead) add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
@@ -10145,6 +10253,7 @@
     if (queueRead) add('Held for a person to check', T('{0} entries (included above)', fmtN(held)), held === 0);
     else add('Waiting to be sent', tr(blocked ? 'The count is pending. Check again before handing over the tablet.'
       : 'Could not check waiting entries. Do not hand the tablet over: reload the register and look again.'), false);
+    if (queueRead) add('Expired entries', T('{0} yours · {1} of other people', fmtN(mineExpired), fmtN(othersExpired)), mineExpired + othersExpired === 0 ? true : 'note');
     addTech('Tablet database', dbv === null ? tr(blocked ? 'Waiting for the tablet database to open' : 'Not reported by this browser') : T('version {0}', fmtN(dbv)));
     // B12 (Astra M2): the cutover inventory: every held entry on this tablet, of every person, readable offline without signing in
     let inv = null; try { inv = await Outbox.inventory(); } catch { }

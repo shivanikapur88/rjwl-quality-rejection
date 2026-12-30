@@ -32,7 +32,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
     assert.equal(await quick.isVisible(),false);
     await p.fill('[name=produced]','');
     await quick.click();
+    await p.click('#dlgOk');
     await p.waitForSelector('.shiftWork');
+    await p.getByRole('button',{name:'Correct',exact:true}).first().waitFor();
     const bookings=await p.evaluate(async()=>await (await fetch('/api/register/submissions')).json());
     assert.equal(bookings.length,1);
     assert.equal(bookings[0].submission.current.produced,200);

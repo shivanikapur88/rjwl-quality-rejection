@@ -8,7 +8,7 @@
   verify.py browser                   the browser checks that need no database (one at a time: they measure waiting)
   verify.py walk [AXE.js]             the connected walkthrough on a real API and disposable databases (needs SQLCMD and QR_SQL, see e2e/run.sh)
   verify.py connected                 only the walkthrough's last group: the confirmed profile, casting cell first (needs SQLCMD and QR_SQL)
-  verify.py rehearsal NEW R134 R133   installs, upgrades, interrupts and rolls back the three unpacked releases (tools/register/e2e/install_rehearsal.sh)
+  verify.py rehearsal NEW R135 R134   installs, upgrades, interrupts and rolls back the three unpacked releases (tools/register/e2e/install_rehearsal.sh)
   verify.py kit DEMO.json [AXE.js]    builds the practice page from a walkthrough's demo.json and runs every check on it; the kit stays in <out>/kit
   verify.py perf                      the 20,000-booking measurement, alone
   verify.py package FOLDER            builds a release folder from the committed source: the API, the plant's database scripts and the guides
@@ -41,6 +41,7 @@ CALC = ('R127', 'R126', 'R125', 'R124', 'R123', 'R120Tests', 'R112', 'R111', 'R1
 BROWSER = [   # name, command; {url} is a loopback copy of wwwroot
     ('assisted receipt','node tools/register/e2e/r132-receipt.cjs'),
     ('production adapter','python3 tools/register/andon_check.py'),
+    ('connected diagnostics','python3 tools/register/assisted_result_test.py'),
     ('wording', 'node tools/register/i18n_check.js'), ('hindi ids', 'node tools/register/hindi_review.js'), ('bundle', 'node tools/register/bundle.js --check'), ('this runner', 'python3 tools/register/verify_test.py'),
     ('stage masters', 'python3 tools/register/stage_masters_check.py'), ('masters', 'python3 tools/register/practice/r104_masters_test.py'),
     ('crosswalk', 'python3 tools/register/practice/mr_crosswalk_check.py'), ('review forms', 'python3 tools/register/practice/review_forms_test.py'),
@@ -313,7 +314,7 @@ def script(s, cmd, filename='run.log'):
 
 def rehearsal(a):
     """W12: fresh installation, both upgrades, both rollbacks and the interrupted cases, with the released files."""
-    if len(a.names) != 3: sys.exit('rehearsal: give the unpacked new release, R134 and R133. Nothing has run.')
+    if len(a.names) != 3: sys.exit('rehearsal: give the unpacked new release, R135 and R134. Nothing has run.')
     s = Suite(a.out, 'rehearsal', a.label); t = time.time(); code, log = script(s, ['bash', 'tools/register/e2e/install_rehearsal.sh', *a.names, str(s.log / 'files')])
     steps = re.findall(r'^(PASS|FAIL): (.+)$', log, re.M); points = {n for k, x in steps for n in re.findall(r'\b(\d+)\b', x.split(':')[0])}; lost = [str(n) for n in range(1, 11) if str(n) not in points]
     s.add('installation', sum(k == 'PASS' for k, _ in steps), sum(k == 'FAIL' for k, _ in steps) + len(lost), 0, time.time() - t, [x for k, x in steps if k == 'FAIL'] + [f'point {n} of the rehearsal said nothing' for n in lost])
@@ -329,6 +330,24 @@ def connected(a):
     s.add('the whole run', int(code == 0), int(code != 0), 0, time.time() - t, [] if code == 0 else [f'confirmed.sh stopped with {code}: ' + log.strip()[-300:]]); return s.close()
 
 
+ASSISTED = ['R134 tool and mapping evidence', 'M11 scan and use', 'M12 both cavities', 'H1 H3 M7 assisted rejection then repeat', 'H1 H3 moving count and Close', 'M7 M9 M10 verification queue', 'N1 approve and reverse assisted booking', 'N2 correct scanned cavity without a reading', 'N9 receipt during a press opens the form once', 'N4 real expiry kept at handover'] + [
+    'R136 HOLD cancel, prepare, store, read and duplicate refusal '+lang for lang in ('en','hi')
+] + ['F1 '+client+' lost reply after approval, original receipt settled without resubmission'
+     for client in ('current tablet','R134 tablet storage to current tablet')]
+
+def assisted_result(rc, log):
+    observed = re.findall(r'^PASS (.+)$', log, re.M)
+    missing = sorted(set(ASSISTED)-set(observed))
+    failures = re.findall(r'^FAIL.*$', log, re.M)
+    ok = rc == 0 and sorted(observed) == sorted(ASSISTED) and not failures
+    reasons = ['Missing: '+', '.join(missing)] if missing else []
+    if not ok:
+        reasons += failures[:8] + [line for line in log.splitlines() if 'Error' in line][:8] + [log[-400:]]
+    if sorted(observed)!=sorted(ASSISTED):
+        reasons.extend('Extra or repeated: '+name for name in sorted(set(observed))
+                       if name not in ASSISTED or observed.count(name)>1)
+    return len(set(ASSISTED).intersection(observed)), ok, reasons
+
 def walk(a):
     s = Suite(a.out, 'walk', a.label); d = s.log / 'files'; t = time.time()
     code, log = script(s, ['bash', 'tools/register/e2e/run.sh', str(d), *a.names[:1]]); whole = log; log, _, last = log.partition('GROUP confirmed profile')
@@ -343,12 +362,8 @@ def walk(a):
     confirmed(s, last)
     start = time.time()
     rc, assisted = script(s, ['bash','tools/register/e2e/r132-assisted.sh'], 'assisted.log')
-    count = len(re.findall(r'^PASS ', assisted, re.M))
-    required = ['R134 tool and mapping evidence', 'M11 scan and use', 'M12 both cavities', 'H1 H3 M7 assisted rejection then repeat', 'H1 H3 moving count and Close', 'M7 M9 M10 verification queue', 'N1 approve and reverse assisted booking', 'N2 correct scanned cavity without a reading', 'N9 receipt during a press opens the form once', 'N4 real expiry kept at handover']
-    observed = re.findall(r'^PASS (.+)$', assisted, re.M)
-    missing = sorted(set(required)-set(observed))
-    ok = rc == 0 and sorted(observed)==sorted(required)
-    s.add('assisted entries', count, int(not ok), 0, time.time()-start, [] if ok else ['Missing: '+', '.join(missing), *[line for line in assisted.splitlines() if 'Error' in line or 'FAIL' in line][:8], assisted[-400:]])
+    count, ok, reasons = assisted_result(rc, assisted)
+    s.add('assisted entries', count, int(not ok), 0, time.time()-start, reasons)
     s.add('the whole run', int(code == 0), int(code != 0), 0, time.time() - t, [] if code == 0 else [f'run.sh stopped with {code}: ' + whole.strip()[-300:]])
     return s.close()
 
@@ -391,6 +406,9 @@ def kit(a):
         slow = lambda n: not n.startswith(('duplicate-draft', 'r116', 'r124-widths', 'private lists', 'r101'))
         with cf.ThreadPoolExecutor(3) as pool: list(pool.map(lambda x: step(x[0], [w.format(k=k, h=k / '01-TRY-IN-BROWSER.html') for w in x[1].split()]), sorted(KIT, key=lambda x: slow(x[0]))))
         if step('package', [py, f'{here}/package.py', str(k), str(k)]): step('package check', [py, str(ROOT / here / 'verify.py')], cwd=k)
+        step('R136 press controls', ['node', f'{here}/r136-press.cjs',str(k/'01-TRY-IN-BROWSER.html')])
+        for n in ('read','count'):
+            step('R136 '+n, ['node', f'{here}/r136-{n}.cjs',str(k/'03-Dashboard-Practice.html')])
         step('approval movements', [py, f'{here}/approval_example.py', str(k / 'Approval-movements.xlsx')])
         for f in ('Worked-shift', 'Machine-master-blank', 'Management-review', 'Approval-movements'): step(f'workbook audit {f}', [py, f'{here}/workbook_audit.py', str(k / f'{f}.xlsx')])
         month = a.out / 'month'; fresh(month, 'synthetic month', 'month in Excel and PDF')
@@ -474,9 +492,9 @@ def fresh_program():
     with tempfile.TemporaryDirectory() as tmp:
         _, said = publish(Path(tmp), Path(tmp) / 'api'); return (None, said) if said else (shipped(Path(tmp) / 'api'), '')
 
-RELEASE = 'R135'
+RELEASE = 'R136'
 GUIDES = ('BUILD_AND_DEPLOY.md', 'WINDOWS_IIS_GUIDE.md', 'DATABASE_RUNBOOK.md', 'RECOVERY.md', 'USER_GUIDE.md')
-ROUND = ('INSTALL.md', 'R135_REVIEW.md', 'R134_REVIEW.md', 'R133_REVIEW.md', 'R132_REVIEW.md', 'R131_REVIEW.md', 'R130_REVIEW.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
+ROUND = ('INSTALL.md', 'R136_REVIEW.md', 'R135_REVIEW.md', 'R134_REVIEW.md', 'R133_REVIEW.md', 'R132_REVIEW.md', 'R131_REVIEW.md', 'R130_REVIEW.md', 'R129_REVIEW.md', *(f'{n}_{w}.md' for n in ('R128', 'R127', 'R126', 'R125', 'R124') for w in ('REVIEW', 'TRACEABILITY', 'CALCULATIONS') if (n, w) != ('R124', 'TRACEABILITY')), 'TABLET_RECOVERY.md')
 def package(a):
     """R125 (M5): the release folder is built here, from the committed source only, so the build and its check share one list of scripts."""
     if len(a.names) != 1: sys.exit('package: give the folder to create')

@@ -911,6 +911,13 @@ public sealed class RegisterService
     /// amendment of that reversal (restoring 42) read as reversed, and the machine-shift could be booked a second time. A count
     /// still pending (never approved) keeps standing for its machine as punched. The chain the entry itself belongs to (an
     /// amendment of any row of it) is left out: it is the figure being changed, not another count.</summary>
+    // Advisory only. Submit and approval still check again under their existing locks.
+    public Task<bool> CountRecordedAsync(int shopId, ProductionSignal reading) =>
+        ProductionClashAsync(shopId, reading.Day, reading.Shift, new RegisterPayload {
+            MachineId = reading.MachineId, ModelId = reading.ModelId, DieId = reading.DieId,
+            CastingCell = reading.Cell, Produced = reading.Actual
+        }, Guid.Empty, null);
+
     private async Task<bool> ProductionClashAsync(int shopId, DateOnly date, string shift, RegisterPayload p, Guid self, Guid? replaces)
     {
         if (p.MachineId is not int pm) return false;

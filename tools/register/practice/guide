@@ -1,4 +1,4 @@
-R135    |    QUALITY REGISTER    |    REVIEW GUIDE
+R136    |    QUALITY REGISTER    |    REVIEW GUIDE
 
 Extract the ZIP and open 01-TRY-IN-BROWSER.html in Chrome or Edge.
 No installation or login is needed. If your organisation blocks local HTML,
@@ -10,15 +10,16 @@ values only. The roles, dashboard readings and handover are simulated.
 There is no production dashboard connection, live sync or actual shift close.
 Continue using the existing sheets and DPR.
 
-R135 QUICK CHECK
+R136 QUICK CHECK
 Open 03, choose GDC and S1, and expand Start from machine.
 Choose a rejection. Confirm the casting date and shift together.
 Try Repeat and check that the original casting date is requested again.
-A running count needs checking. Try entering a different count before saving.
+Check the configured end of shift. Saving a running reading needs a second confirmation.
+Try Cancel first. After Save, reopen the count and look for Correct before verification.
 Check the Changed or returned filter in a verifier queue.
 Record unexpected results and count taps in both languages.
 
-NEW IN R135    |    DASHBOARD PRACTICE
+R136    |    DASHBOARD PRACTICE
 
 Open 03-Dashboard-Practice.html for the simulated production feed.
 Start GDC on S1. Choose production and SYN-G1. Check the suggested cell,

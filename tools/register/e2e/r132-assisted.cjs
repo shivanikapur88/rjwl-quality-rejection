@@ -39,9 +39,9 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  const cast=(dieId,actual=150)=>row(g,actual,1,{source:'GDC',cell:'SYN-2',dieId});
  const output=async p=>p.getByText('Shift output').first().waitFor();
  let assisted;
- const dispatch=async p=>{
+ const dispatch=async(p,press=save)=>{
    const [result]=await Promise.all([
-     p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/submissions')),save(p)]);
+     p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/submissions')),press(p)]);
    assert.ok(result.request().postDataJSON().payload.selectionTrace.proof);
    assert.ok(!(await result.text()).includes(result.request().postDataJSON().payload.selectionTrace.proof));
    assert.equal(result.status(),201);
@@ -104,7 +104,17 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  await scenario('H1 H3 moving count and Close',async()=>{
    const p=await open('op.gdc','GDC-CAST');rows(cast(2));await kind(p,'Production');await choose(p,g);
    await p.getByText('Use displayed count').click();rows(cast(2,151));
-   await dispatch(p);assert.match(await p.locator('#app').innerText(),/150/);
+   await dispatch(p,async page=>{
+     const running=await form(page).getByText(/Running count\. Shift ends at/).count();
+     await form(page).locator('button[type=submit]').first().click();
+     if(running){
+       const question=page.locator('#dlg[open]');
+       await question.waitFor();
+       assert.match(await question.innerText(),/^Save 150 Wheels Before Shift End[?]/);
+       await page.click('#dlgOk');
+     }
+   });
+   assert.match(await p.locator('#app').innerText(),/150/);
    await p.getByRole('button',{name:/Hand over \/ close my shift/}).first().click();
    const close=p.getByRole('button',{name:'Close my shift',exact:true}).first();await close.waitFor();assert.ok(await close.isEnabled());
    await close.click();
@@ -220,8 +230,34 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    assert.equal(await number.innerText(),id);
    assert.ok((await p.locator('#app').textContent()).includes(id));
    await p.emulateMedia({media:'print'});assert.equal(await p.locator('button:visible').count(),0);await p.emulateMedia({media:'screen'});
+   // Use a copy of the actual expired record with a different ID and earlier day.
+   const prior=await p.evaluate(id=>new Promise((resolve,reject)=>{
+     const req=indexedDB.open('qr-register');req.onerror=()=>reject(req.error);
+     req.onsuccess=()=>{
+       const db=req.result,tx=db.transaction('outbox','readwrite'),store=tx.objectStore('outbox');
+       const q=store.get(id),older=crypto.randomUUID();
+       q.onsuccess=()=>{
+         const date=new Date(q.result.productionDate);
+         date.setUTCDate(date.getUTCDate()-1);
+         store.add({...q.result,id:older,productionDate:date.toISOString().slice(0,10)});
+       };
+       tx.oncomplete=()=>{db.close();resolve(older);};
+       tx.onabort=()=>reject(tx.error);
+     };
+   }),id);
+   async function expiryNumbers(scope){
+     for(const entry of [id,prior]){
+       const code=p.locator(scope+' code[data-id="'+entry+'"]');
+       await code.waitFor();
+       assert.equal(await code.innerText(),'…'+entry.slice(-8));
+       await code.locator('..').getByRole('button',{name:'Show the whole number',exact:true}).click();
+       assert.equal(await code.innerText(),entry);
+     }
+   }
    await p.getByRole('button',{name:/Hand over \/ close my shift/}).first().click();
    const close=p.getByRole('button',{name:'Close my shift',exact:true}).first();await close.waitFor();assert.ok(await close.isEnabled());
+   await expiryNumbers('#expired135');
+   assert.ok(await close.isEnabled());
    await close.click();
    const [answer]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/shifts/close')),p.click('#dlgOk')]);
    assert.ok(answer.ok());
@@ -231,6 +267,20 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
        q.onsuccess=()=>{db.close();resolve(q.result?.code);};q.onerror=reject;};
    }),id);
    assert.equal(stored,'offline_expired');
+   await p.waitForSelector('[name=station]');
+   await expiryNumbers('#supportCount');
+   await p.click('#signout');
+   await expiryNumbers('#dlgBody');
+   await p.click('#dlgCancel');
+   await p.click('#about');
+   const counts=p.locator('#dlgBody tr');
+   assert.match(await counts.filter({hasText:'Waiting to be sent'}).innerText(),/0 yours .*0 of other people/);
+   assert.match(await counts.filter({hasText:'Expired entries'}).innerText(),/2 yours .*0 of other people/);
+   await p.click('#dlgOk');
+   const twoLevel=(await p.locator('#supportCount').innerText()).includes('Section Incharge');
+   await p.click('#lang');
+   await p.locator('#supportCount').getByText(/समय सीमा पार/).first().waitFor();
+   assert.ok((await p.locator('#supportCount').innerText()).includes(twoLevel?'सेक्शन इंचार्ज':'क्वालिटी मैनेजर'));
  });
  await b.close();assert.deepEqual(failures,[]);
 })().catch(e=>{console.error(e.message);process.exit(1)});

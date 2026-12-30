@@ -2,15 +2,15 @@
 # R128 (W12). Disposable rehearsal of the installation with RELEASED packages, on databases and a login of its own that are removed
 # afterwards. Linux and a local test SQL Server: Windows, IIS and the plant's server are not exercised. NEVER point it at a plant server.
 #   SQLCMD="sqlcmd -S localhost,14333 -U sa -P ... -C" QR_SQL="Server=localhost,14333;User Id=...;Password=...;TrustServerCertificate=True;Encrypt=False" \
-#     tools/register/e2e/install_rehearsal.sh NEW R134 R133 OUT        three unpacked release folders and a folder for the logs
-#  1 fresh installation   2 upgrade from R134   3 upgrade from R133   4 API restart   5 Data Protection keys   6 interrupted operation
-#  7 rollback to R134     8 rollback to R133    9 least-privilege readiness           10 missing permission
+#     tools/register/e2e/install_rehearsal.sh NEW R135 R134 OUT        three unpacked release folders and a folder for the logs
+#  1 fresh installation   2 upgrade from R135   3 upgrade from R134   4 API restart   5 Data Protection keys   6 interrupted operation
+#  7 rollback to R135     8 rollback to R134    9 least-privilege readiness           10 missing permission
 # Exit 0: every line is PASS. 1: a FAIL line. 3: the environment lacks something and the rehearsal is not a result.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); . "$HERE/setup.sh"
-[ $# = 4 ] || setup_failed "usage: install_rehearsal.sh NEW R134 R133 OUT"
+[ $# = 4 ] || setup_failed "usage: install_rehearsal.sh NEW R135 R134 OUT"
 for p in "$1" "$2" "$3"; do for f in api/Quality.Api.dll db/01_master_schema.sql SHA256SUMS.txt; do [ -f "$p/$f" ] || setup_failed "not an unpacked release: $p ($f is missing)"; done; done
-NEW=$(cd "$1" && pwd); declare -A OLD=([134]=$(cd "$2" && pwd) [133]=$(cd "$3" && pwd)); mkdir -p "$4"; OUT=$(cd "$4" && pwd)
+NEW=$(cd "$1" && pwd); declare -A OLD=([135]=$(cd "$2" && pwd) [134]=$(cd "$3" && pwd)); mkdir -p "$4"; OUT=$(cd "$4" && pwd)
 [ -n "${SQLCMD:-}" ] && [ -n "${QR_SQL:-}" ] || setup_failed "SQLCMD and QR_SQL are not set (tools/register/e2e/run.sh)"
 [[ $QR_SQL =~ [Ss]erver=(tcp:)?(localhost|127\.0\.0\.1)[,\;] && $SQLCMD =~ (localhost|127\.0\.0\.1) ]] || setup_failed "only a test server on this machine (localhost) is allowed"
 for t in dotnet node python3 curl openssl sha256sum; do command -v $t > /dev/null || setup_failed "$t is not on PATH"; done
@@ -78,7 +78,7 @@ interrupted_save() { # 6: the API is killed while a save waits in the database. 
   check "$1: the database holds the entry once" [ "$(query ${P}_Master "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = '$id'")" = 1 ]; client "$1" check; }
 
 cp -r "$NEW" "$WORK/new"; sums() { (cd "$1" && sha256sum --quiet -c SHA256SUMS.txt > /dev/null 2>&1); }
-echo "== The release folder"; for p in "$NEW" "${OLD[134]}" "${OLD[133]}"; do check "SHA256SUMS.txt agrees with the release of $(sed -n 's/^commit \(.......\).*/\1/p' "$p/BUILD.txt" 2> /dev/null | grep . || echo "R$([ "$p" = "${OLD[134]}" ] && echo 134 || echo 133)")" sums "$p"; done
+echo "== The release folder"; for p in "$NEW" "${OLD[135]}" "${OLD[134]}"; do check "SHA256SUMS.txt agrees with the release of $(sed -n 's/^commit \(.......\).*/\1/p' "$p/BUILD.txt" 2> /dev/null | grep . || echo "R$([ "$p" = "${OLD[135]}" ] && echo 135 || echo 134)")" sums "$p"; done
 truncate -s 1000 "$WORK/new/api/Quality.Core.dll"; check "6: a half-copied release is found by SHA256SUMS.txt" bash -c "! (cd '$WORK/new' && sha256sum --quiet -c SHA256SUMS.txt > /dev/null 2>&1)"
 rm -rf "$WORK/new"; cp -r "$NEW" "$WORK/new"; check "6: copied again into an empty folder it is complete" sums "$WORK/new"
 
@@ -114,11 +114,11 @@ mv "$KEYS" "$KEYS-kept"; mkdir "$KEYS"; api "$NEW" 200 with-an-empty-key-folder 
 stop; rm -rf "$KEYS"; mv "$KEYS-kept" "$KEYS"; api "$NEW" 200 with-the-key-folder "${CONFIRMED[@]}"; client "5: with the key folder kept, it is accepted after a restart" publish 200
 off "$NEW" as-released; stop
 
-for prior in 134 133; do
+for prior in 135 134; do
   grep -qx "Quality Rejection R$prior" "${OLD[$prior]}/BUILD.txt" || setup_failed "Expected R$prior in BUILD.txt"
 done
-for n in 134 133; do
-  up=$([ $n = 134 ] && echo 2 || echo 3); back=$([ $n = 134 ] && echo 7 || echo 8); old=${OLD[$n]}
+for n in 135 134; do
+  up=$([ $n = 135 ] && echo 2 || echo 3); back=$([ $n = 135 ] && echo 7 || echo 8); old=${OLD[$n]}
   echo "== $up Upgrade from R$n"; databases r$n; master "$old" "$(fresh_list "$old")"; entries "$old"; permissions "$old"
   api "$old" 200 R$n "${ON[@]}"; script ${P}_Master "$SEED"; client "$up: with R$n" seed; client "$up: with R$n" save
   more=$(comm -13 <(numbers "$old") <(numbers "$NEW") | tr '\n' ' '); if [ -n "$more" ]; then api "$NEW" 503 R$n-before-the-new-scripts "${ON[@]}"; master "$NEW" "$more"; permissions "$NEW"; fi; echo "scripts that R$n does not have: ${more:-none}"

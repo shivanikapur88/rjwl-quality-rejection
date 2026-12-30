@@ -680,9 +680,12 @@ public sealed class RegisterController : ApiControllerBase
     {
         var context = await _svc.ContextAsync(Me, day);
         var models = context.Value == null ? null : (await _svc.ModelsAsync(Me)).Value;
+        if (context.Value is not { } current) return Map(context);
+        var path=config.GetValue<bool>("Register:EnableMachineAssist") ? config["Register:AndonSnapshot"] : null;
+        var preview=Quality.Core.Register.ProductionPreview.Read(path, current, machine, clock.GetUtcNow());
+        if (preview.Signal is { } reading && current.OpenShift is { } open)
+            preview=preview with { CountRecorded=await _svc.CountRecordedAsync(open.ShopId,reading) };
         return Map(context, x => {
-            var path=config.GetValue<bool>("Register:EnableMachineAssist") ? config["Register:AndonSnapshot"] : null;
-            var preview=Quality.Core.Register.ProductionPreview.Read(path, x, machine, clock.GetUtcNow());
             if ((preview.Signal?.ModelId ?? preview.ModelOnly) is int model &&
                 models?.Any(m=>m.Id==model && m.IsActive && (preview.Signal?.DieId is not int die ||
                     m.Dies.Any(d=>d.Id==die && d.IsActive && d.ModelId==model)))!=true)
