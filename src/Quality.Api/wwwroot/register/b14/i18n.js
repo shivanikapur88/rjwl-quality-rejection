@@ -10,6 +10,15 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Saved on this tablet. Check the next wheel.": "इस टैबलेट पर सेव हुआ। अगला पहिया जाँचें।",
+    "Check this entry": "यह एंट्री जाँचें",
+    "No eligible choices. Check the previous step.": "कोई मान्य विकल्प नहीं है। पिछला चरण जाँचें।",
+    "Step {0} of {1}": "चरण {0} / {1}",
+    "Next month": "अगला महीना",
+    "Previous page": "पिछला पृष्ठ",
+    "Next page": "अगला पृष्ठ",
+    "Previous step": "पिछला चरण",
+    "Previous month": "पिछला महीना",
     "Running count. Shift ends at {0}. Check the shift total before saving.": "गिनती जारी है। शिफ्ट {0} बजे समाप्त होगी। सेव करने से पहले शिफ्ट का कुल देखें।",
     "Shift ended at {0}. Check the shift total before saving.": "शिफ्ट {0} बजे समाप्त हुई। सेव करने से पहले शिफ्ट का कुल देखें।",
     "Shift end unavailable. Check the shift total before saving.": "शिफ्ट समाप्ति का समय उपलब्ध नहीं है। सेव करने से पहले शिफ्ट का कुल देखें।",

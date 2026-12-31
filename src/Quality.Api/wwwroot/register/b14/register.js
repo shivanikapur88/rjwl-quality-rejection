@@ -2562,7 +2562,7 @@
         }
         toast(DRAFT_USED); return;
       }
-      renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true,draftRevision:snapshot.texts[id]});
+      renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true,guided:r.guided===true,draftRevision:snapshot.texts[id]});
       const form=$('app').querySelector('form');
       await waitForDraftExit(form);
     };
@@ -3056,8 +3056,14 @@
           ['Returned','Voided'].includes(i.v.submission.status) : i.o.held || i.o.state === 'refused'))))
       S.savedInfo = null;
     const recent = S.savedInfo;
-    const quick = el('div',{class:'row quick'},station.kinds.length ? tool('New entry',()=>actions.querySelector('button')?.focus()) : null);
-    if (recent && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
+    const quick = el('div',{class:'row quick'},station.kinds.length ? el('button',{id:'newEntry137',type:'button',class:'btn primary',text:'New entry',onclick:()=>{
+      if(!quick.isConnected)return;
+      const picker=el('div',{class:'actions',id:'choose137'},station.kinds.map(kind=>tool(kindLabel(kind),()=>{
+        if(picker.isConnected && !endedHere(S.ctx.openShift?.id))renderForm({kind,station,guided:true});
+      })),tool('Back to Shift',renderShift));
+      quick.replaceChildren(picker);picker.querySelector('button')?.focus();
+    }}) : null);
+    if (recent && !recent.guided && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
         && ['Rejection','Rework'].includes(recent.kind)) {
       quick.append(tool('Repeat last entry',async()=>{
         if (!await ask({title:'Prepare another entry?',body:[el('p',{},raw(describe(recent.kind,recent.payload).title)),
@@ -4028,6 +4034,10 @@
     const machines = opts.rebook ? (opts.rebook.machines || []) : rosterOnly ? shiftMs : shiftMs.length ? shiftMs : (station.machines || []);
     const noneInService = (rosterOnly || !!opts.rebook) && !machines.length;
     const v = { ...p0 };   // the values being edited
+    const guided=!!(opts.guided && makerFlow() && traceRequired() && confirmedRules() && !before0 && !rl &&
+      ['Rejection','Rework'].includes(kind) && ['MC','GDC','PO','PT','FI'].includes(station.stage));
+    let guidedRefresh=null;
+    if(guided && !machines.some(m=>m.id===v.machineId))v.machineId=null;
     if (opts.recovered && v.modelId != null) {
       const active = S.models.find(m=>m.id===v.modelId && m.isActive);
       if (!active) v.modelId = null;
@@ -4113,6 +4123,7 @@
         autoBox.append(el('p',{class:'note warn'},raw(T('Published allocation: {0}. Dashboard: {1}. Check the wheel and choose the model. If it is outside the allocation, ask the Section Incharge to update it.',s.assigned,runLabel(s.modelId,s.dieId)))));
         return;
       }
+      if(guided && (!v.modelId || (isGdc && s.modelId===v.modelId && !v.dieId)))return;
       if(s.modelId!==v.modelId || (isGdc && s.dieId!==v.dieId)){
         autoBox.append(el('p',{class:'note warn',text:'Different run. Confirm the wheel details manually.'}));return;
       }
@@ -4163,6 +4174,11 @@
       const model=modelOf(modelId);
       if(!model?.isActive||!allowed(v.machineId,modelId)||v.cavityUnreadable||v.produced===0)return;
       if(isGdc && dieId && (!model.dies.some(d=>d.id===dieId&&d.isActive)||!allowed(v.machineId,modelId,dieId)))return;
+      if(guided){
+        suggested131={modelId,dieId:isGdc?dieId||null:null};
+        status131='Suggested selection. Check the actual wheel before saving.';
+        return;
+      }
       v.modelId=modelId;v.dieId=isGdc?dieId||null:null;
       suggested131={modelId,dieId:v.dieId};
       status131='Suggested selection. Check the actual wheel before saving.';
@@ -4200,7 +4216,7 @@
           status131='Choose the allocated cavity. A machine total cannot be used for one cavity.';paint131();return;
         }
         signal131={...s,proof:res.proof,countRecorded:res.countRecorded};
-        if(isGdc && (res.state==='allocation'||s.cell!==v.castingCell||(v.modelId&&s.modelId!==v.modelId)||(v.dieId&&s.dieId!==v.dieId))){
+        if(isGdc && (res.state==='allocation'||(guided&&!allowed(id,s.modelId,s.dieId))||s.cell!==v.castingCell||(v.modelId&&s.modelId!==v.modelId)||(v.dieId&&s.dieId!==v.dieId))){
           const names=[...new Set(assigned.filter(a=>a.machineId===id&&a.modelId>0).map(a=>runLabel(a.modelId,a.dieId)))];
           signal131.conflict=true;
           signal131.assigned=names.join(', ');
@@ -4365,7 +4381,7 @@
           // R58 (Astra R57 H3): a rebook asks for the category when the target books several and the old one is not among them
           if (v.category && !cats.includes(v.category)) v.category = null;
           // R59 revised (plant rule, 7 Dec): after a durable save every choice is made again; nothing is pre-chosen where there is a choice
-          if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
+          if (!v.category && (cats.length === 1 || (!guided && !opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (makerFlow() && isGdc) drawCell();
           if (traceRequired() && !noMachineStage(station.stage)) fields.append(machinePick());
@@ -4486,7 +4502,8 @@
       // R60 (Astra R59 H3): the HOD's correction of a returned booking of a closed month carries its reason (required)
       if (opts.correct) fields.append(field(opts.hodFix ? 'Reason for correcting it after month-end (required)' : 'What did you change? (optional)', el('input', { name: 'note', maxLength: 200, required: !!opts.hodFix, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
-      if (restore) {
+      if(guidedRefresh)guidedRefresh();
+      if (restore && !guided) {
         const match = [...fields.querySelectorAll('[name]')].find(n => n.name === restore &&
           (n.type !== 'radio' || n.value === active.value));
         match?.focus({preventScroll:true});
@@ -4630,7 +4647,7 @@
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
       kind === 'Rejection' && !opts.amend?.reverse ? foundInput(k, v.detectedLocal, detectionBase) : null,
       opts.saved ? el('div', {class:'note ok',role:'status'},
-        el('span',{},T('Saved: {0}. The form is clear for the next booking.',opts.saved)),
+        el('span',{},guided?tr('Saved on this tablet. Check the next wheel.'):T('Saved: {0}. The form is clear for the next booking.',opts.saved)),
         opts.savedDetail ? el('div',{},raw(opts.savedDetail)) : null) : null, fields, err,
       el('div', { class: 'row end', style: 'margin-top:1rem' },
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
@@ -4930,6 +4947,7 @@
           if (!draftRemoved) toast('Draft storage unavailable.');
           if (canDraft && visitPreview()) try { localStorage.setItem('practice.used.'+draftId,'1'); } catch {}
           rememberEntry(k, kind, station, payload, pressedAt, formId);
+          if(guided && S.savedInfo)S.savedInfo.guided=true;
           if (payload.defect) {
             const key=recentKey(station.code,kind,payload.category || payload.reworkOperation);
             try { localStorage.setItem(key,JSON.stringify([...new Set([payload.defect,...recentDefects(key)])].slice(0,6))); } catch { /* optional shortcut */ }
@@ -4943,7 +4961,9 @@
           // R82 Fable check (twelfth review, finding 3): Save was pressed first, so the entry is saved and sent; when Cancel was pressed
           // (or the form left) while it was being saved, the screen the person moved to stays (no next form opened over it)
           if (!live()) return;
-          if (next && S.ctx.openShift && stationOf(station.code)) { renderForm({ kind, station: stationOf(station.code), saved: describe(kind,payload).title, savedDetail: savedDetails(kind,payload,true) }); return; }
+          if (next && S.ctx.openShift && stationOf(station.code) && (!guided || (S.ctx.openShift.id===visit0 &&
+              JSON.stringify(shiftKey())===JSON.stringify(k) && !endedHere(visit0)))) {
+            renderForm({ kind, guided, initial:guided?carryForward():undefined, station: stationOf(station.code), saved: describe(kind,payload).title, savedDetail: savedDetails(kind,payload,true) }); return; }
           renderShift();
           if (document.activeElement === document.body) document.getElementById('new-' + kind)?.focus({ preventScroll: true });   // R129: the next booking is one key away
           return;
@@ -5018,7 +5038,7 @@
     let queued=Promise.resolve();
     function updateDraft(remove, saving=false) {
       if (!canDraft) return true;
-      const next=remove ? null : JSON.stringify({kind,rev:Outbox.newId(),
+      const next=remove ? null : JSON.stringify({kind,...(guided?{guided:true}:{}),rev:Outbox.newId(),
         payload:clean(kind,{...v,...Object.fromEntries(readForm())}),at:new Date().toISOString()});
       const change=(mark,state,closed)=>{
         if (state?.hold) { draftFailure=HOLD_WAIT; return false; }
@@ -5139,6 +5159,190 @@
     if(assist && opts.repeated && v.machineId && S.ctx.andonPreview && !S.offline) {
       select131(v.machineId);method131='repeat';
     }
+    // A guided form shares the live form's validation, queue, draft and attendance.
+    // These are the only values allowed to cross a successful booking boundary.
+    function carryForward() {
+      const keep = kind === 'Rework' ? ['bookingPoint','reworkStage','reworkOperation'] : ['category'];
+      if (isGdc) keep.push('castingCell');
+      if (isGdc || station.stage === 'MC') keep.push('machineId');
+      return Object.fromEntries(keep.filter(key=>v[key]!=null).map(key=>[key,v[key]]));
+    }
+
+    function installSteps() {
+      const panel=el('div',{class:'steps137'}), nav=el('div',{class:'trail137'});
+      const heading=el('h3',{tabIndex:-1}), body=el('div');
+      panel.append(nav,heading,body);
+      fields.before(panel);
+      form.classList.add('guided137');
+      const menu=submit.parentElement;
+      const names={
+        castingCell:'Casting cell', machineId:'Machine', category:'What was rejected',
+        bookingPoint:'Booking point',reworkOperation:'Rework operation',
+        defect:kind==='Rework'?'Cause':'Defect',modelId:'Model',dieId:'Die (cavity) that cast the wheel',
+        castingDate:'Casting date of the wheel',review:'Check this entry'
+      };
+      const input=name=>fields.querySelector('[name="'+name+'"]');
+      const choices=name=>[...fields.querySelectorAll('[name="'+name+'"]')];
+      const steps=()=>{
+        const a=[];
+        if(isGdc)a.push('castingCell');
+        if(isGdc||station.stage==='MC')a.push('machineId');
+        if(kind==='Rejection'){
+          if(catsAt(station.stage).length>1)a.push('category');
+          if(!['WarmUp','Setting'].includes(v.category))a.push('defect');
+        }else{
+          if(input('bookingPoint'))a.push('bookingPoint');
+          a.push('reworkOperation','defect');
+        }
+        return [...a,'modelId','dieId','castingDate','review'];
+      };
+      const chosen=name=>{
+        if(name==='castingDate')return v.castingDate && v.castingShift && input('castingDate')?.value===v.castingDate &&
+          choices('castingShift').some(r=>r.checked&&r.value===v.castingShift)&&v.castingDate>=addDays(k.date,-366)&&v.castingDate<=k.date&&
+          (v.castingDate!==k.date||S.cal.shifts.findIndex(x=>x.shiftCode===v.castingShift)<=S.cal.shifts.findIndex(x=>x.shiftCode===k.shift));
+        if(name==='review')return false;
+        return !!v[name] && choices(name).some(r=>!r.disabled && r.value===String(v[name]) &&
+          (r.tagName==='SELECT'||r.checked));
+      };
+      let current,month,query='',page=0;
+      function move(name){
+        if(!live()||busy)return;
+        page=0;query='';month=null;current=name;paint();
+        heading.focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
+      }
+      function resetAfter(name) {
+        const list=steps(), idx=list.indexOf(name);
+        for(const key of list.slice(idx+1))if(key!=='review')v[key]=null;
+        v.castingShift=null;
+        if(name==='castingCell'||name==='machineId'){
+          ++revision131;signal131=suggested131=null;status131='';
+        }
+        if(name==='category'||name==='reworkOperation'||name==='bookingPoint')v.defect=null;
+      }
+      function select(name,node){
+        if(busy || !live() || current!==name || !fields.contains(node))return;
+        const value=node.value, control=input(name);
+        if(String(v[name])!==value){
+          resetAfter(name);
+          if(control.tagName==='SELECT'){
+            control.value=value;
+            control.dispatchEvent(new Event('change',{bubbles:true}));
+          }else node.click();
+          draw();
+          form.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        const list=steps();
+        move(list[list.indexOf(name)+1]);
+      }
+      function dateStep(){
+        const pick=day=>{
+          if(busy||!live()||current!=='castingDate')return;
+          v.castingShift=null;
+          const date=input('castingDate');
+          date.value=day;date.dispatchEvent(new Event('input',{bubbles:true}));
+          paint();
+        };
+        const low=addDays(k.date,-366);
+        month=month||(v.castingDate>=low&&v.castingDate<=k.date?v.castingDate:k.date).slice(0,7);
+        const first=month+'-01';
+        const prev=addDays(first,-1).slice(0,7),after=addDays(first,32).slice(0,7);
+        const jump=delta=>{month=delta;paint();};
+        const buttons=el('div',{class:'row quick'});
+        for(const day of [k.date,addDays(k.date,-1)])buttons.append(tool(fmtDate(day),()=>pick(day)));
+        const cal=el('div',{class:'days137'});
+        const locale=I18N.get()==='hi'?'hi-IN':'en-GB';
+        for(let i=0;i<7;i++)cal.append(el('span',{},raw(new Date(Date.UTC(2024,0,7+i)).toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'}))));
+        for(let d=1;d<=31;d++){
+          const day=addDays(first,d-1);if(!day.startsWith(month))break;
+          const b=tool(String(d),()=>pick(day));
+          if(d===1)b.style.gridColumnStart=String(new Date(first+'T00:00Z').getUTCDay()+1);
+          b.disabled=day<low||day>k.date;
+          b.setAttribute('aria-label',fmtDate(day));
+          b.setAttribute('aria-pressed',String(day===v.castingDate));cal.append(b);
+        }
+        const backMonth=tool('Previous month',()=>jump(prev)),nextMonth=tool('Next month',()=>jump(after));
+        backMonth.disabled=prev<low.slice(0,7);nextMonth.disabled=after>k.date.slice(0,7);
+        const shifts=el('div',{class:'row quick'});
+        if(v.castingDate){
+          shifts.append(el('strong',{},raw(fmtDate(v.castingDate))));
+          for(const r of choices('castingShift')){
+            if(v.castingDate===k.date&&S.cal.shifts.findIndex(x=>x.shiftCode===r.value)>S.cal.shifts.findIndex(x=>x.shiftCode===k.shift))continue;
+            shifts.append(tool(T('Shift {0}',r.value),()=>{if(!busy&&live()){r.click();move('review');}}));
+          }
+          if(!shifts.querySelector('button'))shifts.append(el('p',{class:'note warn',text:'No shift is known for this casting date. Check the date or ask the Quality Manager.'}));
+        }
+        body.append(buttons,shifts,el('div',{class:'row quick'},backMonth,el('strong',{},raw(month)),nextMonth),cal);
+      }
+      function matrix(name){
+        const grid=el('div',{class:'grid137'}), pages=el('div',{class:'row quick'});
+        const nodes=input(name)?.tagName==='SELECT'?[...input(name).options].filter(o=>o.value):choices(name);
+        const label=n=>n.closest('label')?.textContent.trim()||n.textContent.trim()||n.value;
+        if(suggested131&&!signal131?.conflict&&(name==='modelId'||(name==='dieId'&&v.modelId===suggested131.modelId))){
+          const hint=nodes.find(n=>n.value===String(suggested131[name])&&!n.disabled);
+          if(hint)body.append(el('p',{class:'note'},raw(tr('Suggested selection. Check the actual wheel before saving.')+' '+label(hint))));
+        }
+        const size=window.innerWidth<540?8:16;
+        const list=()=>{
+          const eligible=nodes.filter(n=>label(n).toLowerCase().includes(query.toLowerCase()));
+          page=Math.min(page,Math.max(0,Math.ceil(eligible.length/size)-1));
+          grid.replaceChildren();pages.replaceChildren();
+          for(const n of eligible.slice(page*size,(page+1)*size)){
+            const selected=n.value===String(v[name]);
+            const b=el('button',{type:'button',class:'btn','aria-pressed':String(selected),disabled:n.disabled,
+              onclick:()=>select(name,n)},raw((selected?'✓ ':'')+label(n)));
+            grid.append(b);
+          }
+          if(!eligible.length)grid.append(el('p',{class:'note warn',text:'No eligible choices. Check the previous step.'}));
+          if(eligible.length>size){
+            const prev=tool('Previous page',()=>{page--;list();}),more=tool('Next page',()=>{page++;list();});
+            prev.disabled=!page;more.disabled=(page+1)*size>=eligible.length;
+            pages.append(prev,raw((page+1)+' / '+Math.ceil(eligible.length/size)),more);
+          }
+        };
+        if(name==='modelId'||nodes.length>size)body.append(el('input',{type:'search',placeholder:'Type to filter','aria-label':'Type to filter',value:query,oninput:e=>{query=e.target.value;page=0;list();}}));
+        body.append(grid,pages);list();
+        if(name==='dieId'&&fields.querySelector('#cavityHold')&&kind==='Rejection')
+          body.append(tool('Cavity number cannot be read',()=>bar.querySelector('[data-hold-action]')?.click()));
+      }
+      function paint(){
+        if(!live())return;
+        const list=steps(), first=list.findIndex(n=>!chosen(n));
+        if(!list.includes(current)||list.indexOf(current)>first){current=list[first];query='';page=0;}
+        const pos=list.indexOf(current),last=current==="review";panel.dataset.step=current;
+        nav.replaceChildren();
+        if(pos)nav.append(tool('Previous step',()=>move(list[pos-1])));
+        const summary=el('div',{class:'row quick'});
+        for(const n of list.slice(0,pos)){
+          const value=n==='machineId'?machines.find(m=>m.id===v.machineId)?.code:
+            n==='modelId'?modelLabel(v.modelId):n==='dieId'?dieCavity(v.modelId,v.dieId):
+            n==='castingDate'?fmtDate(v.castingDate)+' · '+v.castingShift:
+            n==='category'?catLabel(v.category):v[n];
+          summary.append(tool(tr(names[n])+' · '+String(value),()=>move(n)));
+        }
+        nav.append(summary);
+        heading.textContent=T('Step {0} of {1}',pos+1,list.length)+' · '+tr(names[current]);
+        body.replaceChildren();
+        for(const child of fields.children)child.hidden=!(child===autoBox || child.id==='formAllocationMissing' ||
+          child.id==='formNoMachines'||(last&&(child.id==='oneWheel'||child.querySelector('[name=remarks],[name=holdTag],[name=operations],[name=quantity]'))));
+        menu.hidden=!last;
+        if(current==='castingDate')dateStep();
+        else if(!last)matrix(current);
+      }
+      guidedRefresh=paint;
+      form.addEventListener('submit',e=>{
+        if(current!=='review'||!steps().slice(0,-1).every(chosen)||e.submitter!==saveNext && !next){
+          e.preventDefault();e.stopImmediatePropagation();move(current);
+        }
+      },true);
+      form.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();});
+      submit.hidden=true;
+      saveNext.classList.add('primary');
+
+      paint();
+      if(assist && v.machineId && !opts.recovered)select131(v.machineId);
+    }
+
+    if(guided && canDraft)installSteps();
     warnRepeat();
     // Read-only polling. A newer value never replaces the evidence or a typed count.
     if(assist && S.ctx.andonPreview){
