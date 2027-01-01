@@ -1,7 +1,7 @@
 // Local, disposable confirmed-profile server only. Re-read each receipt from SQL through the API.
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 const {call,login,ok,ADMIN,PW}=require('../e2e/seed.js');
-const {step,choose}=require('./steps138.cjs');
+const {step,choose,remember}=require('./steps138.cjs');
 const base=process.argv[2];
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
 (async()=>{
@@ -53,7 +53,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
        await machine.scrollIntoViewIfNeeded();const rect=await machine.boundingBox(), x=rect.x+rect.width/2,y=rect.y+rect.height/2;
        await p.touchscreen.tap(x,y);const after=await step(p);
        assert.notEqual(after,key);await p.waitForTimeout(150);await p.touchscreen.tap(x,y);
-       assert.equal(await step(p),after);
+       assert.equal(await step(p),after);remember(p,x,y);
      }else await choose(p,key,key==='category'?category:null);
      presses++;
     }

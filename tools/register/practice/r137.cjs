@@ -1,3 +1,4 @@
+const {separate}=require('./steps138.cjs');
 // Synthetic browser exercise, including real durable saves in the practice register.
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('path');
 (async()=>{
@@ -19,17 +20,17 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
    const guided=p.locator('.guided137'), save=guided.locator('button.btn.primary:visible').last();
    await p.click('#newEntry137');
    const label=await p.locator('#new-'+kind).innerText();
-   await p.locator('#choose137 button').filter({hasText:label}).first().click();
+   await separate(p.locator('#choose137 button').filter({hasText:label}).first());
    await guided.waitFor();
    const actions=[];
    const capture=async step=>{
     if(process.env.R137_SCREEN_DIR)await p.screenshot({path:path.join(process.env.R137_SCREEN_DIR,station+'-'+kind+'-'+step+'.png'),fullPage:true});
    };
    if(process.env.R137_RECOVERY && kind==='Rejection'){
-     await p.locator('.grid137 button').first().click();
+     await separate(p.locator('.grid137 button').first());
      const at=await p.locator('.steps137').getAttribute('data-step');
      await p.getByRole('button',{name:'Previous step',exact:true}).click();
-     await p.locator('.grid137 button').first().click();
+     await separate(p.locator('.grid137 button').first());
      await p.getByRole('button',{name:'Keep draft',exact:true}).click();
      await p.getByRole('button',{name:'Resume draft',exact:true}).click();
      await guided.waitFor();assert.equal(await p.locator('.steps137').getAttribute('data-step'),at);
@@ -49,13 +50,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
      if(step==='review')break;
      assert.ok(!await guided.locator('button[type=submit]').isVisible());
      if(step==='castingDate'){
-      await p.locator('.steps137 > div:last-child .quick button').first().click();
-      await p.locator('.steps137 > div:last-child .quick').nth(1).locator('button').first().click();clicks+=2;
+      await separate(p.locator('.steps137 > div:last-child .quick button').first());
+      await separate(p.locator('.steps137 > div:last-child .quick').nth(1).locator('button').first());clicks+=2;
      }else{
       let options=p.locator('.grid137 button');
       if(step==='category')options=options.filter({hasText:station==='GDC-CAST'?'Casting':'MR'});
       if(step==='modelId'&&!(file.includes('03-Dashboard')&&station==='MC-LINE'&&i===1))options=options.filter({hasText:'SYN-MODEL-P83'});
-      await options.first().click();clicks++;
+      await separate(options.first());clicks++;
      }
     }
     assert.equal(await p.locator('.steps137').getAttribute('data-step'),'review');
