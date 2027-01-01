@@ -1,6 +1,6 @@
-# R138 engineering candidate | Isolated verification only
+# R139 engineering candidate | Isolated verification only
 
-Read docs/register/R138_REVIEW.md. No schema change from R137. The register remains disabled with two levels. Leave assistance off, with no source or dashboard configured. No plant use.
+Read docs/register/R139_REVIEW.md. No schema change from R138. The register remains disabled with two levels. Leave assistance off, with no source or dashboard configured. No plant use.
 
 For a disposable upgrade, drain or reconcile every pending entry on its original build first. Preserve the original directory, identity and protected key ring. The R132 and R133 Data Protection application name is Quality.Register. Use a dedicated key ring shared only between authorised copies of this service. Moving an R133 installation must preserve both the name and key access. The pre-R132 directory discriminator makes earlier proofs and previews incompatible even with the same keys. Do not strip evidence or reset capture times to force acceptance. Finish outstanding work in the original isolation boundary or stop for review. Recreate previews after an upgrade. On return, restore the matching directory, identity, keys, settings and databases together.
 
