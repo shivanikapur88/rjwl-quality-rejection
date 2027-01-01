@@ -60,7 +60,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
 
     private HttpClient ClientFor(WebApplicationFactory<Program> app, string token)
     {
-        var c = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var c = SqlFixture.NewClient(app);
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return c;
     }

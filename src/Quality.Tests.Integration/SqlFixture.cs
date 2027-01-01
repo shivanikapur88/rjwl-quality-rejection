@@ -183,9 +183,17 @@ public sealed class SqlFixture : IAsyncLifetime
     }
 
     // ---------- API helpers ----------
+    // WebApplicationFactory tracks created clients in a mutable list for DisposeAsync.
+    // Protect only client construction. Never hold this lock during a request.
+    internal static HttpClient NewClient(WebApplicationFactory<Program> app)
+    {
+        lock (app)
+            return app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+    }
+
     public HttpClient Client(string? token = null)
     {
-        var http = Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var http = NewClient(Factory);
         if (token is not null) http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return http;
     }
