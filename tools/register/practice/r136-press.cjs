@@ -85,7 +85,7 @@ async function run({p,errors,cdp},kind,answer){
     else await wait(()=>!window.pressedF3.isConnected && document.querySelector('#new-Rejection'));
     assert.equal(await p.evaluate(()=>window.clicksF3),opens?1:0);
     assert.deepEqual(errors,[]);
-    if(opens)await p.getByRole('button',{name:'Cancel',exact:true}).click();
+    if(opens)await p.getByRole('button',{name:'Back',exact:true}).click();
     await b.waitFor({timeout:1200});
 }
 (async()=>{

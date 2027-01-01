@@ -181,7 +181,7 @@ def evaluate(doc, config, rows, now, period, day, shift, historical):
     return details | dict(status='Ready for confirmation',signal=signal)
 
 
-def reconcile(doc, now, *, historical=False):
+def reconcile(doc, now, *, historical=False, invalid=()):
     check(type(doc['schema']) is int and doc['schema']==1 and doc['synthetic'] is True, 'Synthetic rehearsal only')
     day,shift=(doc['day'],doc['shift']) if historical else clock(now.isoformat())
     check(shift in ('S1','S2') and dt.date.fromisoformat(day).isoformat()==day,'Invalid period')
@@ -216,6 +216,7 @@ def reconcile(doc, now, *, historical=False):
         pending=[]
         rows=[r for r in doc['machines'] if source_key(r)==(cfg['source'],cfg['code'])]
         try:
+            check((cfg['source'],cfg['code']) not in invalid,'Invalid numeric reading')
             approved=[a for a in doc['approved'] if a['machineId']==mid]
             pending=[x for x in doc.get('pending',[]) if x['machineId']==mid]
             if approved:
@@ -322,7 +323,29 @@ def publish(doc, folder, now):
             if isinstance(doc,Path):
                 doc=json.loads(doc.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
             seq=identifier(doc['sequence'])
-            body=canonical(doc)
+            invalid=set()
+            # Keep invalid numeric observations local to their machine. Store a
+            # distinct replay fingerprint, never emit non-finite values to JSON.
+            try:
+                body=canonical(doc)
+            except ValueError:
+                envelope={k:v for k,v in doc.items() if k!='machines'}
+                canonical(envelope)
+                machines=[]
+                for m in doc['machines']:
+                    try:
+                        canonical(m)
+                    except ValueError:
+                        key=source_key(m)
+                        if key:
+                            invalid.add(key)
+                            m=dict(source=key[0],code=key[1])
+                        else:
+                            m=None
+                    machines.append(m)
+                fingerprint=hashlib.sha256(json.dumps(doc,sort_keys=True).encode()).hexdigest()
+                doc=dict(envelope,machines=machines)
+                body=canonical(['invalid reading',fingerprint])
         except (ValueError,KeyError,TypeError,OSError):
             invalidate(folder)
             raise
@@ -340,7 +363,7 @@ def publish(doc, folder, now):
         previous=db.execute('SELECT seq,body,result FROM revisions ORDER BY seq DESC LIMIT 1').fetchone()
         if previous and previous[0]==seq:
             check(previous[1]==body,'Conflicting export')
-        output=reconcile(doc,now)
+        output=reconcile(doc,now,invalid=invalid)
         if previous and previous[0]==seq:
             # Never turn a previously disputed snapshot into a new suggestion by replay.
             old=json.loads(previous[2])
@@ -363,7 +386,7 @@ def publish(doc, folder, now):
                 # is still evidence of a reset. Keep the block across restarts.
                 paused=db.execute('SELECT peak FROM paused WHERE machine=? AND day=? AND shift=?',key).fetchone()
                 peak=max(old[1] if old else 0,paused[0] if paused else 0)
-                totals=[m['shiftTotal'] for m in records if m.get('status') in ('offline','frozen')
+                totals=[m['shiftTotal'] for m in records if m.get('status')!='online'
                         and (m.get('day'),m.get('shift'))==key[1:]
                         and type(m.get('shiftTotal')) is int and 0<=m['shiftTotal']<=99999]
                 drop=any(n<peak for n in totals) or bool(paused and 'observation' in item

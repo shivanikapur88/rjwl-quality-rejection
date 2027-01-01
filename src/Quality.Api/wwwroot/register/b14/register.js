@@ -245,7 +245,7 @@
     const more = s.length > 12 ? el('button', { type: 'button', class: 'link', text: 'Show the whole number', onclick: () => { code.textContent = s; more.remove(); } }) : null;
     return el('p', { class: 'meta', lang: 'en' }, el('span', { text: label }), ' ', code, more ? ' ' : null, more);
   }
-  function toast(msg) { const t = $('toast'); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
+  function toast(msg) { const t = $('toast'); t.classList.toggle('delivery138', ['Sent for verification.','Submitted for approval.','Saved on this tablet. Sending…','Draft kept on this device. Resume it in the same shift.'].includes(msg)); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
 
   function setNet(online) {
     S.online = online;
@@ -1260,7 +1260,11 @@
           }
           if (holdsEntry(sub, it, sess.userId)) {
             await Outbox.del(it.id).catch(() => { }); backoff = 5000;
-            if (mine()) toast(r.status === 200 ? 'Entry received. Do not enter it again.' : twoLevel() ? 'Sent for verification.' : 'Submitted for approval.');
+            if(mine()){
+              const sent=r.status === 200 ? 'Entry received. Do not enter it again.' : twoLevel() ? 'Sent for verification.' : 'Submitted for approval.';
+              const inline=document.querySelector('.guided137 .note.ok[role=status]');
+              if(inline)inline.append(el('div',{text:sent}));else toast(sent);
+            }
           } else {
             // B11 (Astra H2): a success that names a different entry is not believed on its own: the server is asked what it holds
             // under this number. Only a complete stored entry that differs is a mismatch (then a correction under a new number is
@@ -2001,7 +2005,8 @@
         held && r.resolved && !r.closurePending ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T(confirmedRules() ? 'Awaiting rejection booking or approval' : 'Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
         (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: r.holdCheckedAtUtc ? T('{0} · Checked at {1}',ageLabel(r.created,utcMs(r.holdCheckedAtUtc)),fmtShortAt(r.holdCheckedAtUtc)+' '+fmtTime(r.holdCheckedAtUtc)) : ageLabel(r.created) }) : null);
-      if(!manage && held && r.resolved && !r.finishedAt && !r.closurePending && !r.requiresReconciliation &&
+      if(r.bookingState)box.append(el('p',{class:'note',text:r.bookingState==='returned'?'Returned for correction. Correct the existing booking.':'Booking awaiting approval.'}));
+      if(!manage && !r.bookingState && held && r.resolved && !r.finishedAt && !r.closurePending && !r.requiresReconciliation &&
           confirmedRules() && r.station===shiftKey()?.station && r.ref && r.cavity && r.modelId){
         box.append(el('p',{class:'note warn',text:'Check for an existing booking before using this confirmed tag.'}));
         const st=stationOf(r.station);
@@ -2025,7 +2030,7 @@
               return operatorHome();
             }
             const item=issues.find(x=>x.id===r.id);
-            if(!item || item.issue!==8 || item.finishedAt || item.closurePending || item.requiresReconciliation ||
+            if(!item || item.issue!==8 || item.bookingState || item.finishedAt || item.closurePending || item.requiresReconciliation ||
                 item.bookingId || ['resolved','station','ref','machine','modelId','cavity'].some(k=>item[k]!==r[k]))
               return toast('The HOLD details changed. Check Alerts before booking.');
             const station=ctx.stations.find(x=>x.code===st.code && x.kinds.includes('Rejection'));
@@ -2174,6 +2179,7 @@
     async function refresh() {
       if(!status.isConnected || ctx!==S.ctx){clearInterval(timer);return;}
       const offline=S.offline || !navigator.onLine;
+      connection.classList.toggle('healthy',!preview&&!offline);
       set(connection,tr(preview?'Offline practice':offline?'Offline · entries stay on this tablet':'Network available'));
       if(!preview){
         const sample=clockSamples.get(ctx);
@@ -2196,7 +2202,7 @@
       let bytes;
       try {const est=await navigator.storage?.estimate?.();bytes=est.quota-est.usage;}catch{}
       const known=Number.isFinite(bytes),low=known && bytes<10485760;
-      capacity.className=low?'lowSpace':'';
+      capacity.className=low?'lowSpace':known?'healthy':'';
       set(capacity,!known?tr('Browser storage unknown'):low?tr('Low browser storage. Check queued entries.'):T('Browser space · about {0} MB free',fmtN(Math.floor(bytes/1048576))));
     }
     const timer=setInterval(refresh,15000);
@@ -2562,6 +2568,7 @@
         }
         toast(DRAFT_USED); return;
       }
+      if($('toast').classList.contains("delivery138"))$('toast').hidden=true;
       renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true,guided:r.guided===true,draftRevision:snapshot.texts[id]});
       const form=$('app').querySelector('form');
       await waitForDraftExit(form);
@@ -3048,7 +3055,7 @@
       ? 'Production comes from Casting. Do not enter it again.' : 'Production comes from the Machine Shop. Do not enter it again.'}));
     const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
       station.kinds.length ? null : el('p', { class: 'note', text: 'Nothing is entered at this station now.' }),   // R128 L22: never an empty card
-      el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', id: 'new-' + kind, class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
+      el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', id: 'new-' + kind, class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station, guided:true }) }))));
     const left = el('div', {}, actions, productionLinks131(station.shopId));
     // A later version must not leave an obsolete defect in the banner or Repeat.
     if (S.savedInfo && items.some(i => lastSavedId(i.id) &&
@@ -3063,7 +3070,7 @@
       })),tool('Back to Shift',renderShift));
       quick.replaceChildren(picker);picker.querySelector('button')?.focus();
     }}) : null);
-    if (recent && !recent.guided && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
+    if (recent && !confirmedRules() && !recent.guided && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
         && ['Rejection','Rework'].includes(recent.kind)) {
       quick.append(tool('Repeat last entry',async()=>{
         if (!await ask({title:'Prepare another entry?',body:[el('p',{},raw(describe(recent.kind,recent.payload).title)),
@@ -4136,7 +4143,8 @@
             !hodCorrectionDue(prior.v)&&stationOf(sub.stationCode)){
             rec.append(tool('Correct',async e=>{
               if(busy||!live()||await refuseAmbiguous(sub.submissionId,e.currentTarget))return;
-              if(!live()||!await form.leaveDraft()||!live())return;
+              const edited=opts.recovered||v.produced!=null||v.noRejectsConfirmed||v.remarks?.trim();
+              if(!live()||!(edited?await form.leaveDraft():await updateDraft(true))||!live())return;
               renderForm({kind:sub.kind,station:stationOf(sub.stationCode),initial:prior.payload,correct:sub});
             }));
           }
@@ -4189,7 +4197,7 @@
       method131=scanned131?'qr':'selection'; used131=false;
       v.machineId=id;signal131=suggested131=null;status131='';
       if(!assist){if(filtered){clearDependents();draw();}return;}
-      v.modelId=v.dieId=null;
+      if(guided)clearDependents();else v.modelId=v.dieId=null;
       if(filtered){
         const matches=assigned.filter(a=>a.machineId===id && !previousAllocationExpired(k.date,a.cell,allocation) && a.modelId>0 && a.dieId>0 && (!v.castingCell||a.cell===v.castingCell));
         if(matches.length && matches.every(a=>a.cell===matches[0].cell)){
@@ -4233,14 +4241,14 @@
           fields.querySelector('[name=machineId]:checked')?.focus();
       }
     }
-    function scan131(available){
+    function scan131(available,choose){
       const scan=el('input',{type:'text',autocomplete:'off',placeholder:'Machine QR label','aria-label':'Machine QR label'});
       function pick(){
         const hit=/^RJWLQR:M:([1-9][0-9]{0,8})(?::[^:]*)?$/i.exec(scan.value.trim());
         const m=hit&&available.find(x=>x.id===Number(hit[1]));
         if(!m){toast('Machine unavailable for this shift or cell.');return;}
         const radio=fields.querySelector('input[name=machineId][value="'+m.id+'"]');
-        if(radio&&!radio.disabled){scanned131=true;try{radio.click();fields.querySelector('[name=machineId]:checked')?.focus();}finally{scanned131=false;}}
+        if(radio&&!radio.disabled){scanned131=true;try{if(choose)return choose(radio);radio.click();fields.querySelector('[name=machineId]:checked')?.focus();}finally{scanned131=false;}}
       }
       scan.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();pick();}});
       return el('details',{class:'scan132'},el('summary',{text:'Machine QR label'}),scan,el('button',{type:'button',class:'btn',text:'Choose machine',onclick:pick}));
@@ -4850,8 +4858,22 @@
           busy=true;submit.disabled=true;
           let accepted;
           try{
-            accepted=await ask({title:T('Save {0} wheels before shift end?',fmtN(payload.produced)),
+            const original=signal131,rev=revision131;
+            accepted=await ask({title:period.ended===undefined?T('Save {0} wheels?',fmtN(payload.produced)):T('Save {0} wheels before shift end?',fmtN(payload.produced)),
               body:[el('p',{},raw(period.note))],okText:'Save'});
+            if(accepted && live() && who===S.session && seen===S.visit){
+              const latest=await readSignal(original.machineId).catch(()=>null);
+              if(!live()||who!==S.session||seen!==S.visit)return;
+              if(rev!==revision131||snapshot!==JSON.stringify(v)){showEntryError(FORM_MOVED);return;}
+              if(latest?.countRecorded||countForSignal(original,k)){
+                original.countRecorded=true;paint131();showEntryError('Count already recorded.');return;
+              }
+              const sample=clockSamples.get(S.ctx);
+              const age=sample?sample.ms+performance.now()-sample.tick-Date.parse(original.at):NaN;
+              if(latest?.state!=='current'||changedRun(original,latest.signal)||!Number.isFinite(age)||age>300000){
+                showEntryError('Reading expired or unavailable. Check the machine and try again.');return;
+              }
+            }
           }finally{busy=false;submit.disabled=false;}
           if(!accepted||!live()||who!==S.session||seen!==S.visit)return;
           if(snapshot!==JSON.stringify(v)){showEntryError(FORM_MOVED);return;}
@@ -4952,7 +4974,7 @@
             const key=recentKey(station.code,kind,payload.category || payload.reworkOperation);
             try { localStorage.setItem(key,JSON.stringify([...new Set([payload.defect,...recentDefects(key)])].slice(0,6))); } catch { /* optional shortcut */ }
           }
-          toast('Saved on this tablet. Sending…');
+          if(!guided || !next)toast('Saved on this tablet. Sending…');
           flush();
           // B8 (Astra H3): the list is read for this person and kept only while they are still on screen
           const list = await Outbox.forOwner(own).catch(() => null);
@@ -5174,7 +5196,19 @@
       panel.append(nav,heading,body);
       fields.before(panel);
       form.classList.add('guided137');
+      if($('toast').classList.contains('delivery138'))$('toast').hidden=true;
       const menu=submit.parentElement;
+      // Swallow only repeat contact at the same point. Keyboard clicks have detail zero.
+      let contact;
+      form.addEventListener('click',e=>{
+        if(!e.isTrusted || !e.detail || e.pointerType==='mouse')return;
+        const prev=contact;
+        contact={x:e.clientX,y:e.clientY,t:e.timeStamp};
+        if(prev && contact.t-prev.t<=500 && Math.hypot(prev.x-contact.x,prev.y-contact.y)<=12){
+          if(current==="castingDate")body.querySelector(".shift138 button")?.focus();
+          e.preventDefault();e.stopImmediatePropagation();
+        }
+      },true);
       const names={
         castingCell:'Casting cell', machineId:'Machine', category:'What was rejected',
         bookingPoint:'Booking point',reworkOperation:'Rework operation',
@@ -5211,9 +5245,7 @@
         heading.focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
       }
       function resetAfter(name) {
-        const list=steps(), idx=list.indexOf(name);
-        for(const key of list.slice(idx+1))if(key!=='review')v[key]=null;
-        v.castingShift=null;
+        if(name==='modelId')v.dieId=null;
         if(name==='castingCell'||name==='machineId'){
           ++revision131;signal131=suggested131=null;status131='';
         }
@@ -5232,7 +5264,8 @@
           form.dispatchEvent(new Event('input',{bubbles:true}));
         }
         const list=steps();
-        move(list[list.indexOf(name)+1]);
+        if(name==='castingCell'&&v.machineId&&assist)select131(v.machineId);
+        move(list.find(n=>!chosen(n)));
       }
       function dateStep(){
         const pick=day=>{
@@ -5241,12 +5274,22 @@
           const date=input('castingDate');
           date.value=day;date.dispatchEvent(new Event('input',{bubbles:true}));
           paint();
+          body.querySelector('.shift138 button')?.focus({preventScroll:true});
         };
         const low=addDays(k.date,-366);
         month=month||(v.castingDate>=low&&v.castingDate<=k.date?v.castingDate:k.date).slice(0,7);
         const first=month+'-01';
         const prev=addDays(first,-1).slice(0,7),after=addDays(first,32).slice(0,7);
-        const jump=delta=>{month=delta;paint();};
+        const jump=delta=>{month=delta;paint();heading.focus();};
+        const pairs=el('div',{class:'row pairs138'});
+        for(const day of [k.date,addDays(k.date,-1)])for(const code of castingShiftsOn(day)){
+          if(day===k.date && S.cal.shifts.findIndex(x=>x.shiftCode===code)>S.cal.shifts.findIndex(x=>x.shiftCode===k.shift))continue;
+          pairs.append(tool(fmtDate(day)+' · '+T('Shift {0}',code),()=>{
+            if(busy||!live()||current!=='castingDate')return;
+            pick(day);
+            choices('castingShift').find(r=>r.value===code)?.click();move('review');
+          }));
+        }
         const buttons=el('div',{class:'row quick'});
         for(const day of [k.date,addDays(k.date,-1)])buttons.append(tool(fmtDate(day),()=>pick(day)));
         const cal=el('div',{class:'days137'});
@@ -5262,7 +5305,7 @@
         }
         const backMonth=tool('Previous month',()=>jump(prev)),nextMonth=tool('Next month',()=>jump(after));
         backMonth.disabled=prev<low.slice(0,7);nextMonth.disabled=after>k.date.slice(0,7);
-        const shifts=el('div',{class:'row quick'});
+        const shifts=el('div',{class:'row quick shift138'});
         if(v.castingDate){
           shifts.append(el('strong',{},raw(fmtDate(v.castingDate))));
           for(const r of choices('castingShift')){
@@ -5271,7 +5314,7 @@
           }
           if(!shifts.querySelector('button'))shifts.append(el('p',{class:'note warn',text:'No shift is known for this casting date. Check the date or ask the Quality Manager.'}));
         }
-        body.append(buttons,shifts,el('div',{class:'row quick'},backMonth,el('strong',{},raw(month)),nextMonth),cal);
+        body.append(pairs,buttons,el('div',{class:'row'},backMonth,el('strong',{},raw(new Date(first+'T00:00Z').toLocaleDateString(locale,{month:'long',year:'numeric',timeZone:'UTC'}))),nextMonth),cal,shifts);
       }
       function matrix(name){
         const grid=el('div',{class:'grid137'}), pages=el('div',{class:'row quick'});
@@ -5281,7 +5324,14 @@
           const hint=nodes.find(n=>n.value===String(suggested131[name])&&!n.disabled);
           if(hint)body.append(el('p',{class:'note'},raw(tr('Suggested selection. Check the actual wheel before saving.')+' '+label(hint))));
         }
-        const size=window.innerWidth<540?8:16;
+        if(name==='machineId'&&assist)body.append(scan131(cellMachines(),node=>select(name,node)));
+        if(name==='modelId'){
+          for(const id of new Set([v.modelId,!signal131?.conflict&&suggested131?.modelId])){
+            const pin=id&&nodes.find(n=>!n.disabled&&n.value===String(id));
+            if(pin)body.append(tool((id===v.modelId?'✓ ':'→ ')+label(pin),()=>select(name,pin)));
+          }
+        }
+        const size=window.innerWidth<540?8:['modelId','dieId'].includes(name)?Math.max(nodes.length,1):16;
         const list=()=>{
           const eligible=nodes.filter(n=>label(n).toLowerCase().includes(query.toLowerCase()));
           page=Math.min(page,Math.max(0,Math.ceil(eligible.length/size)-1));
@@ -5290,11 +5340,11 @@
             const selected=n.value===String(v[name]);
             const b=el('button',{type:'button',class:'btn','aria-pressed':String(selected),disabled:n.disabled,
               onclick:()=>select(name,n)},raw((selected?'✓ ':'')+label(n)));
-            grid.append(b);
+            b.dataset.value=n.value;grid.append(b);
           }
           if(!eligible.length)grid.append(el('p',{class:'note warn',text:'No eligible choices. Check the previous step.'}));
           if(eligible.length>size){
-            const prev=tool('Previous page',()=>{page--;list();}),more=tool('Next page',()=>{page++;list();});
+            const prev=tool('Previous page',()=>{page--;list();grid.querySelector('button')?.focus();}),more=tool('Next page',()=>{page++;list();grid.querySelector('button')?.focus();});
             prev.disabled=!page;more.disabled=(page+1)*size>=eligible.length;
             pages.append(prev,raw((page+1)+' / '+Math.ceil(eligible.length/size)),more);
           }
@@ -5309,15 +5359,20 @@
         const list=steps(), first=list.findIndex(n=>!chosen(n));
         if(!list.includes(current)||list.indexOf(current)>first){current=list[first];query='';page=0;}
         const pos=list.indexOf(current),last=current==="review";panel.dataset.step=current;
+        const detected=form.querySelector('#whenFound');
+        if(detected)detected.parentElement.hidden=!last;
         nav.replaceChildren();
+        if(!last && first===list.length-1)nav.append(tool('Check this entry',()=>move('review')));
         if(pos)nav.append(tool('Previous step',()=>move(list[pos-1])));
         const summary=el('div',{class:'row quick'});
         for(const n of list.slice(0,pos)){
           const value=n==='machineId'?machines.find(m=>m.id===v.machineId)?.code:
             n==='modelId'?modelLabel(v.modelId):n==='dieId'?dieCavity(v.modelId,v.dieId):
             n==='castingDate'?fmtDate(v.castingDate)+' · '+v.castingShift:
+            n==='reworkOperation'?opName(v.reworkStage,v[n]):
             n==='category'?catLabel(v.category):v[n];
-          summary.append(tool(tr(names[n])+' · '+String(value),()=>move(n)));
+          const chip=tool(tr(names[n])+' · '+String(value),()=>move(n));
+          chip.dataset.choice=n;summary.append(chip);
         }
         nav.append(summary);
         heading.textContent=T('Step {0} of {1}',pos+1,list.length)+' · '+tr(names[current]);

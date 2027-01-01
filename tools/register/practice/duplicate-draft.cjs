@@ -20,13 +20,12 @@ const path = require('node:path');
       await page.check('[name=shift][value=S1]');
       await page.click('#app form button[type=submit]');
       await button(page, 'Reject');
-      await page.check('[name=category][value=MR]');
-      await page.locator('[name=machineId]').first().check();
-      await page.locator('[name=defect]').first().check();
-      await page.selectOption('[name=modelId]', { label: 'SYN-MODEL-P83' });
-      await page.locator('[name=dieId]').first().check();
-      await page.fill('[name=castingDate]', '2026-12-10');
-      await page.check('[name=castingShift][value=S1]');
+      const {choose,finish}=require('./steps138.cjs');
+      await choose(page,'machineId');await choose(page,'category','MR');await choose(page,'defect');
+      await page.locator('.grid137 button').filter({hasText:'SYN-MODEL-P83'}).first().click();
+      await choose(page,'dieId');await page.locator('.days137 button').filter({hasText:/^10$/}).click();
+      await page.locator('.shift138 button').filter({hasText:'S1'}).click();
+      await finish(page);
       if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');
     }));
     // Both tabs now share recovery storage. First prove that two distinct
@@ -76,9 +75,9 @@ const path = require('node:path');
     };
     if (process.argv.includes('--saved-owner')) {
       // Saving in one simulated shift must prevent the other tab from consuming the copy.
-      await owner.click('#app form button[type=submit]');
+      await owner.locator('.guided137 button.btn.primary:visible').last().click();
       await owner.waitForFunction(()=>window.sentNumbers.length===1);
-      await owner.waitForSelector('#app .entry');
+      await owner.waitForSelector('.guided137 .note.ok');await button(owner,'Back');await owner.waitForSelector('#app .entry');
       if(process.argv.includes('--reset')){
         owner.once('dialog',d=>d.accept());
         await owner.click('#restartDemo');
@@ -95,7 +94,7 @@ const path = require('node:path');
     }
     await closeOwner();
     await button(other,'Resume draft');
-    await other.click('#app form button[type=submit]');
+    await other.locator('.guided137 button.btn.primary:visible').last().click();await other.waitForSelector('.guided137 .note.ok');await button(other,'Back');
     await other.waitForFunction(()=>window.sentNumbers.length===1);
     await other.evaluate(([key,data])=>localStorage.setItem(key,data),[otherKey,draft]);
     await button(other,'Reject'); await button(other,'Back'); await button(other,'Resume draft');

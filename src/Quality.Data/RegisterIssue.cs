@@ -21,6 +21,8 @@ public sealed class RegisterIssue
     public Guid? EffectiveId { get; set; }
     public int? EffectiveVersion { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? BookingState { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool ClosurePending { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public DateTime? HoldReviewAtUtc { get; set; }

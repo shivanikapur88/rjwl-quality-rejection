@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const send=()=>page.locator('#app form button[type=submit]').first().click();
  const common=async()=>{await select('machineId');await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'})};
  await select('station','MC-LINE');await select('shift','S1');await send();
- await button('Reject');await select('category','MR');await common();
+ await button('Reject'); await require('./previous-form.cjs')(page);await select('category','MR');await common();
  await select('defect');await select('dieId');await page.fill('[name=castingDate]','2026-12-14');await select('castingShift','S2');
  if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await send();
  await page.getByText(/Choose a casting shift that had started/).first().waitFor();

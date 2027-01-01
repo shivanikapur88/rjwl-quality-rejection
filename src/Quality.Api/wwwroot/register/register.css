@@ -501,3 +501,15 @@ details.scan132[open] > summary::before { content:"▾" }
 .steps137 .btn:focus-visible {outline:3px solid #ad5400;outline-offset:2px}
 .guided137 [hidden] {display:none!important}
 @media(max-width:540px){.grid137{grid-template-columns:repeat(2,minmax(0,1fr))}.days137{gap:2px}.steps137 .btn{padding-inline:.2rem}}
+
+/* Keep the review, calendar and warnings in the normal reading order. */
+.guided137 > h2,.guided137 > p.muted,.guided137 .quick {margin-block:.15rem}
+.guided137 .steps137 {gap:.25rem}
+.guided137 .grid137 {gap:.32rem}
+.steps137 .shift138 {min-height:52px}
+@media(min-width:700px) {
+ .steps137:is([data-step=modelId],[data-step=dieId]) .grid137 {grid-template-columns:repeat(auto-fill,minmax(129px,1fr))}
+ .steps137 .btn {padding:.3rem;font-size:1rem}
+}
+body:has(.guided137) #net:not(.off){display:none}
+.guided137 .shiftHealth span.healthy,.guided137 .shiftHealth:not(:has(span:not(.healthy),.warn:not([hidden]))) {display:none}

@@ -410,7 +410,10 @@ function createPracticeServer(data, opts) {
   const issueView = (i, u) => {
     const live = i.bookingId ? inForce(get(i.bookingId)) : null, last = live && rows().filter(s => rootOf(s).submissionId === i.bookingId && s.status === 'Approved').sort(by(s => s.approvedAt, approvalSeq)).at(-1);
     const open = i.issue === 8 && !i.finishedAt, extra = opts.issueTimes?.(i, u);
-    return { machine: null, ref: null, modelId: null, cavity: null, resolved: null, resolvedBy: null, finishedAt: null, finishedBy: null, bookingId: null, effectiveId: null, effectiveVersion: null, closurePending: false, ...i,
+    const owner = open && i.resolved && rows().find(s=>s.kind==='Rejection' && !s.amendsSubmissionId &&
+      s.shopId===i.shopId && s.createdAt>=i.created && ['Submitted','Verified','Returned'].includes(s.status) &&
+      tagOf(s.versions.at(-1).payload)===i.ref.trim().toUpperCase());
+    return { ...(owner?{bookingState:owner.status==='Returned'?'returned':'waiting'}:{}), machine: null, ref: null, modelId: null, cavity: null, resolved: null, resolvedBy: null, finishedAt: null, finishedBy: null, bookingId: null, effectiveId: null, effectiveVersion: null, closurePending: false, ...i,
       holdReviewAtUtc: open ? new Date(Date.parse(i.created) + 86400000).toISOString() : null, holdCheckedAtUtc: open ? now() : null, requiresReconciliation: !!i.bookingId && (!live.payload || last.submissionId !== i.effectiveId), ...extra };
   };
 

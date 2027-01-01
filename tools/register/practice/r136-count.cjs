@@ -161,7 +161,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
       if(await correct.isVisible()){
         await correct.click();
         await p.waitForFunction(()=>document.querySelector("#dlg[open]") || document.querySelector("[name=produced]")?.value==="200");
-        if(await p.locator('#dlg[open]').count())await p.click('#dlgOk');
+        assert.equal(await p.locator('#dlg[open]').count(),0,'untouched count asked to discard');
         await p.waitForFunction(()=>document.querySelector('[name=produced]')?.value==='200');
       }
     }
