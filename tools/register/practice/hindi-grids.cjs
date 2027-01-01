@@ -22,6 +22,7 @@ const checkGrid = require('./defects.cjs');
       await page.check('[name=shift][value=S1]');
       await page.click('#app form button[type=submit]');
       await page.getByRole('button',{name:kind==='REWORK'?'रीवर्क':'रिजेक्ट',exact:true}).first().click();
+      await require('./previous-form.cjs')(page);
       if(kind==='REWORK') {
         await page.locator('[name=reworkOperation]').first().check();
       } else if(station!=='PT-INSP') await page.check('[name=category][value="'+kind+'"]');

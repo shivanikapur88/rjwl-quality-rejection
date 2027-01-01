@@ -268,7 +268,13 @@ async function casting_cell_first(browser, base) {
   const { st, context, page } = await onStation(browser, base, GDC);
   try {
     for (const name of ['Reject', 'Production count']) {
-      await page.getByRole('button', { name, exact: true }).first().click(); await page.locator('#app form').waitFor(); await page.locator('#app form button[type=submit]').first().click();
+      await page.getByRole('button', { name, exact: true }).first().click(); await page.locator('#app form').waitFor();
+      if(name==='Reject'){
+        await page.locator('.steps137[data-step=castingCell]').waitFor();
+        assert.equal(await page.locator('.guided137 button[type=submit]:visible').count(),0);
+        await require('../practice/previous-form.cjs')(page);
+      }
+      await page.locator('#app form button[type=submit]').first().click();
       const said = await page.locator('#app form .error:visible').first().innerText(); assert.equal(said, 'Choose the casting cell.', name); assert.equal(await page.evaluate(() => I18N.tr('Choose the casting cell.') !== ''), true);
       await page.locator('#app form').getByRole('button', { name: 'Cancel', exact: true }).click(); await sleep(150); if (await page.locator('#dlg[open]').count()) await page.locator('#dlgOk').click(); await page.locator('#actTitle').waitFor();
     }
@@ -312,6 +318,7 @@ async function save_and_next(browser, base) {
   try {
     for (const twice of [false, true]) {
       const before = st.posts.length; if (!await page.locator('#app form').count()) await page.getByRole('button', { name: 'Reject', exact: true }).first().click(); await page.locator('#app form').waitFor();
+      if(await page.locator('.guided137').count()) await require('../practice/previous-form.cjs')(page);
       await page.locator('input[name=machineId]').first().check(); await page.locator('input[name=category][value=MR]').check(); await page.fill('[name=castingDate]', W.earlier); await page.locator('input[name=castingShift]').first().check(); await page.locator('input[name=defect]').first().check();
       await page.selectOption('select[name=modelId]', { index: 1 }); await page.locator('input[name=dieId]').first().check();
       await page.getByRole('button', { name: 'Save and book the next', exact: true }).evaluate((b, twice) => { b.click(); if (twice) b.click(); }, twice);

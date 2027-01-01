@@ -245,7 +245,7 @@
     const more = s.length > 12 ? el('button', { type: 'button', class: 'link', text: 'Show the whole number', onclick: () => { code.textContent = s; more.remove(); } }) : null;
     return el('p', { class: 'meta', lang: 'en' }, el('span', { text: label }), ' ', code, more ? ' ' : null, more);
   }
-  function toast(msg) { const t = $('toast'); t.classList.toggle('delivery138', ['Sent for verification.','Submitted for approval.','Saved on this tablet. Sending…','Draft kept on this device. Resume it in the same shift.'].includes(msg)); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
+  function toast(msg) { const t = $('toast'); t.classList.toggle('delivery138', ['Shift started.','Sent for verification.','Submitted for approval.','Saved on this tablet. Sending…','Draft kept on this device. Resume it in the same shift.'].includes(msg)); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
 
   function setNet(online) {
     S.online = online;

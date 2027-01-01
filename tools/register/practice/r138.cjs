@@ -14,6 +14,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await p.click('#app form button[type=submit]');
   await p.click('#new-'+kind);
   if(!await p.locator('.guided137').count()){bad.push([width,station,kind,'classic']);continue;}
+  assert.equal(await p.locator('#toast:visible').count(),0,'The shift confirmation must not cover a guided choice');
   const step=()=>p.locator('.steps137').getAttribute('data-step');
   const state=()=>p.evaluate(()=>[document.querySelector('.steps137')?.dataset.step,document.querySelector('.steps137')?.innerText,document.querySelector('[name=castingDate]')?.value].join('|'));
   let previous;
