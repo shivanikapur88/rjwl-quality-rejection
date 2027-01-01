@@ -22,9 +22,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
    await control.scrollIntoViewIfNeeded();
    const box=await control.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
    const key=await step();
-   if(previous&&Math.hypot(x-previous.x,y-previous.y)<=14)await p.waitForTimeout(510);
+   if(previous&&Math.hypot(x-previous.x,y-previous.y)<=26)await p.waitForTimeout(510);
    previous={x,y};await p.touchscreen.tap(x,y);
    const after=await state();
+   if(key!=="castingDate")assert.notEqual(await step(),key,"first contact must advance "+key);
    console.log("contact",width,station,kind,delay,key,await step(),x,y);
    await p.waitForTimeout(delay);await p.touchscreen.tap(x,y);
    if(after!==await state())bad.push([width,station,kind,key,delay]);

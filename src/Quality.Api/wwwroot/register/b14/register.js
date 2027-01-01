@@ -3,6 +3,36 @@
 // libraries; no inline script (strict content-security policy). Text from the server is always set as text, never as HTML.
 'use strict';
 (() => {
+  // A press can replace the whole form before the next contact lands. Keep
+  // just its position and navigation intent, never a detached form or payload.
+  let lastPress, down;
+  document.addEventListener('pointerdown', e=>{
+    if(e.isTrusted && e.isPrimary) down={x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId};
+  },true);
+  document.addEventListener('input', e=>{
+    if(e.isTrusted && e instanceof InputEvent)lastPress=null;
+  },true);
+  document.addEventListener('pointercancel', e=>{if(down?.id===e.pointerId)down=null;},true);
+  document.addEventListener('click', e=>{
+    if(!e.isTrusted)return; // nested clicks on native model inputs
+    if(!e.detail){lastPress=down=null;return;} // keyboard or assistive activation
+    const point=down && (e.pointerId===down.id || e.pointerId==null)
+      ? down : {x:e.clientX,y:e.clientY,t:e.timeStamp};
+    down=null;
+    const button=e.target.closest('button');
+    const nav=button?.dataset.repeatNav;
+    const guided=button?.closest('.guided137,#choose137,#newEntry137,#new-Rejection,#new-Rework');
+    // Time the gap from handling activation to the next down. A slow repaint must not
+    // consume the interval before a finger has even left the first button.
+    if(lastPress && (lastPress.guided || guided?.matches('.guided137')) && point.t>=lastPress.t && point.t-lastPress.released<=500 &&
+       Math.hypot(point.x-lastPress.x,point.y-lastPress.y)<=24 &&
+       !(nav && nav===lastPress.nav)){
+      e.preventDefault();e.stopImmediatePropagation();
+      document.querySelector('.steps137[data-step="castingDate"] .shift138 button')?.focus({preventScroll:true});
+      return;
+    }
+    lastPress=button ? {...point,nav,guided:!!guided,released:performance.now()} : null;
+  },true);
   const SKEY = 'qr.register.session';
   const $ = id => document.getElementById(id);
   const tr = s => I18N.tr(s);
@@ -5198,17 +5228,6 @@
       form.classList.add('guided137');
       if($('toast').classList.contains('delivery138'))$('toast').hidden=true;
       const menu=submit.parentElement;
-      // Swallow only repeat contact at the same point. Keyboard clicks have detail zero.
-      let contact;
-      form.addEventListener('click',e=>{
-        if(!e.isTrusted || !e.detail || e.pointerType==='mouse')return;
-        const prev=contact;
-        contact={x:e.clientX,y:e.clientY,t:e.timeStamp};
-        if(prev && contact.t-prev.t<=500 && Math.hypot(prev.x-contact.x,prev.y-contact.y)<=12){
-          if(current==="castingDate")body.querySelector(".shift138 button")?.focus();
-          e.preventDefault();e.stopImmediatePropagation();
-        }
-      },true);
       const names={
         castingCell:'Casting cell', machineId:'Machine', category:'What was rejected',
         bookingPoint:'Booking point',reworkOperation:'Rework operation',
@@ -5304,6 +5323,7 @@
           b.setAttribute('aria-pressed',String(day===v.castingDate));cal.append(b);
         }
         const backMonth=tool('Previous month',()=>jump(prev)),nextMonth=tool('Next month',()=>jump(after));
+        backMonth.dataset.repeatNav='month-';nextMonth.dataset.repeatNav='month+';
         backMonth.disabled=prev<low.slice(0,7);nextMonth.disabled=after>k.date.slice(0,7);
         const shifts=el('div',{class:'row quick shift138'});
         if(v.castingDate){
@@ -5345,6 +5365,7 @@
           if(!eligible.length)grid.append(el('p',{class:'note warn',text:'No eligible choices. Check the previous step.'}));
           if(eligible.length>size){
             const prev=tool('Previous page',()=>{page--;list();grid.querySelector('button')?.focus();}),more=tool('Next page',()=>{page++;list();grid.querySelector('button')?.focus();});
+            prev.dataset.repeatNav=name+'-';more.dataset.repeatNav=name+'+';
             prev.disabled=!page;more.disabled=(page+1)*size>=eligible.length;
             pages.append(prev,raw((page+1)+' / '+Math.ceil(eligible.length/size)),more);
           }

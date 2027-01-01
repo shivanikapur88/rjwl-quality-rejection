@@ -45,45 +45,53 @@ for stage in ['GDC', 'Post Operations', 'Machine Shop', 'PT', 'FI']:
     screens.append((stage+' · Rework', 'Check the stage-specific operations and causes. Save one operation for the selected model and cavity.'))
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Register-R138-Screens.pdf'
-c = Canvas(str(pdf))
-c.setTitle('R138 | Shop-floor operator review')
-for font, suffix in [('regular',''), ('bold','-Bold')]:
-    pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
+# Keep the original 33 scenario captures as regression controls. Do not publish
+# them as examples of the current maker form.
+import json, subprocess
+from PIL import Image
+for i, image in enumerate(images,1):
+    assert image.name.startswith(f'{i:02d}-')
+    with Image.open(image) as original:
+        original.verify()
+subprocess.run(['node',str(Path(__file__).with_name('r139-guide.cjs')),str(kit)],check=True)
+folder=kit/'steps139'
+pages=json.loads((folder/'pages.json').read_text())
+images=[folder/r['name'] for r in pages]
+assert len(images)==len(screens)==33
+pdf=dest/'Register-R139-Screens.pdf'
 from reportlab.lib.pagesizes import A4
-from screen_parts import parts
-scale = A4[0] / 680
-h = A4[1] / scale
-for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
-    assert im.name.startswith(f'{i:02d}-')
-    lines = simpleSplit(note,'regular',13,610)
-    room = h - 130 - len(lines)*20
-    found, more = parts(im, room)
-    for part, piece in enumerate(found, 1):
-        c.setPageSize(A4)
-        c.scale(scale, scale)
-        c.setFillColorRGB(.03,.35,.36)
-        c.setFont('bold',11)
-        c.drawString(32,h-32,'R138    /    SYNTHETIC REVIEW')
-        c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}' + (f'    PART {part} / {len(found)}' if len(found) > 1 else ''))
-        c.setFillColorRGB(.07,.18,.26)
-        c.setFont('bold',20)
-        if part == 1:
-            c.bookmarkPage(im.stem)
-            c.addOutlineEntry(f'{i:02d}  {title}', im.stem)
-        c.drawString(32,h-64,title + ('  (continued)' if part > 1 else ''))
-        c.setFont('regular',13)
-        for n, line in enumerate(lines):
-            c.drawString(32,h-91-20*n,line)
-        if more and part == len(found):
-            c.setFont('regular',10); c.drawString(32,14,'The screen goes on below this point. Open the practice page or Management-review.pdf for all of it.')
-        width, height = piece.size
-        size = min(height * 616 / width, room)
-        display = size * width / height
-        c.drawImage(ImageReader(piece),(680-display)/2,h-110-len(lines)*20-size,display,size)
-        c.showPage()
+w,h=A4
+c=Canvas(str(pdf),pagesize=A4)
+c.setTitle('R139 | Booking steps · synthetic review')
+for font,suffix in [('regular',''), ('bold','-Bold')]:
+    pdfmetrics.registerFont(TTFont(font,'/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
+for i,(row,im) in enumerate(zip(pages,images),1):
+    c.bookmarkPage(im.stem)
+    c.addOutlineEntry(f"{i:02d}  "+row['title'],im.stem)
+    c.setFillColorRGB(.045,.16,.24)
+    c.rect(0,h-67,w,67,stroke=0,fill=1)
+    c.setFillColorRGB(.65,.92,.86)
+    c.setFont('bold',10)
+    c.drawString(24,h-23,'R139    /    SYNTHETIC PRACTICE')
+    c.drawRightString(w-24,h-23,f'SCREEN {i:02d} / 33')
+    c.setFillColorRGB(1,1,1)
+    c.setFont('bold',18)
+    c.drawString(24,h-50,row['title'])
+    c.setFillColorRGB(.06,.21,.30)
+    c.setFont('regular',11)
+    lines=simpleSplit(row['note'],'regular',11,w-48)
+    assert len(lines)<=2
+    for j,line in enumerate(lines):
+        c.drawString(24,h-85-j*15,line)
+    scale=min((w-42)/row['width'],(h-129)/row['height'])
+    assert row['min']*scale>=9,(im.name,row['min']*scale)
+    width,height=row['width']*scale,row['height']*scale
+    c.drawImage(ImageReader(str(im)),(w-width)/2,h-109-height,width,height)
+    c.setFont('regular',9)
+    c.drawString(24,10,'Review draft     /     Practice data only     /     Open 01-TRY-IN-BROWSER.html to try this step.')
+    c.showPage()
 c.save()
-with ZipFile(dest/'Register-R138-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Register-R139-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     from integration_example import examples
     assisted,board=examples(kit)
     (dest/'03-Dashboard-Practice.html').write_text(assisted,encoding='utf-8')

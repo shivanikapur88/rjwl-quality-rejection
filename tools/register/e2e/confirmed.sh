@@ -47,3 +47,5 @@ start daily-allocation
 run r101-connected "$OUT/flow-daily.json"
 run r138-connected
 run r138-volume
+run r139-layout
+run r139
