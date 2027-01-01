@@ -18,7 +18,7 @@ const path = require('node:path');
     const radio=(name,v)=>page.locator('[name='+name+']'+(v?'[value="'+v+'"]':'')).first().check();
     const submit=()=>page.locator('#app form button[type=submit]').first().click();
     await radio('station','MC-LINE'); await radio('shift','S1'); await submit();
-    await click('Reject'); await radio('category','MR'); await radio('machineId');
+    await click('Reject'); await require('./previous-form.cjs')(page); await radio('category','MR'); await radio('machineId');
     await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});
     await radio('defect'); await radio('dieId');
     const defect=await page.locator('[name=defect]:checked').inputValue();

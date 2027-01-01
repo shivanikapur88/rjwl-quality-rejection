@@ -56,7 +56,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 revision.EffectiveVersion != record.EffectiveVersion;
         // Recover from an interrupted post-approval close without writing on GET.
         // The hint grants no rights. Candidates and Finish repeat all checks.
-        if (ctx.ConfirmedRules && ctx.RegisterRole != RegisterRoles.Operator)
+        if (ctx.ConfirmedRules)
         {
             var waiting = list.Where(x=>x.Issue==8 && x.FinishedAt==null && x.Resolved!=null && x.Ref!=null);
             foreach (var shop in waiting.GroupBy(x=>x.ShopId))
@@ -69,6 +69,16 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                     while (entry.AmendsSubmissionId is Guid parent && seen.Add(parent) &&
                         families.TryGetValue(parent, out var up)) entry=up;
                     return entry.SubmissionId;
+                }
+                // Return only a state, never the related booking or another maker's details.
+                var pending = approved.Where(s => s.Kind == RegisterKinds.Rejection && s.AmendsSubmissionId == null &&
+                    s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned)
+                    .ToLookup(s => s.Current.HoldTag?.Trim() ?? "", StringComparer.OrdinalIgnoreCase);
+                foreach (var item in shop)
+                {
+                    var owner = pending[item.Ref!.Trim()].FirstOrDefault(s => s.CreatedAt >= item.Created);
+                    if (owner != null)
+                        item.BookingState = owner.Status == SubmissionStatus.Returned ? "returned" : "waiting";
                 }
                 // An approved amendment can supply the first tag. Match rechecks
                 // the latest effective version, including reversals and recycled tags.

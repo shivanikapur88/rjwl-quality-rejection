@@ -39,7 +39,7 @@ const path = require('node:path');
   assert.equal(Date.parse(stamp.holdReviewAtUtc)-Date.parse(stamp.created),86400000);
   assert.equal(stamp.holdCheckedAtUtc,stamp.resolved);
   await shot('24-confirmation');
-  await page.click('#dlgOk');await click('Reject');await pick('category','MR');await pick('machineId');await pick('defect');
+  await page.click('#dlgOk');await click('Reject'); await require('./previous-form.cjs')(page);await pick('category','MR');await pick('machineId');await pick('defect');
   await model();await pick('dieId');await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');
   await page.fill('[name=holdTag]','SYN-100');await send();await rows(1);
   const held=await page.evaluate(async()=> (await (await fetch('/api/register/submissions?from=2026-12-14&shift=S1')).json())[0].submission.versions[0].payload);

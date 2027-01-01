@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const button=name=>p.getByRole('button',{name,exact:true}).first().click();
   await p.check('[name=station][value=GDC-CAST]');await p.check('[name=shift][value=S1]');
   await p.locator('#app form button[type=submit]').first().click();
-  await button(kind);const cell=p.locator('[name=castingCell]');
+  await button(kind);if(kind!=='Production count')await require('./previous-form.cjs')(p);const cell=p.locator('[name=castingCell]');
   const code=await cell.locator('option:not([value=""])').last().getAttribute('value');
   assert.equal(code,"SYN-B");await cell.selectOption('SYN-A');
   const machines=p.locator('input[name=machineId]'); assert.equal(await machines.count(),6);

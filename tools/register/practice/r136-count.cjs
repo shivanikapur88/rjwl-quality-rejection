@@ -159,9 +159,22 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
       const correct=p.locator('#countRecorded136 button');
       check(await correct.isVisible(),'no direct correction for pending count');
       if(await correct.isVisible()){
+        for(const field of ['remarks','noRejects','produced']){
+          const control=p.locator('[name='+field+']');
+          if(field==='noRejects')await control.check();
+          else await control.fill(field==='remarks'?'Test pending correction':'123');
+          await correct.click();
+          await p.locator('#dlg[open]').waitFor();
+          await p.click('#dlgCancel');
+          if(field==='noRejects'){
+            assert.ok(await control.isChecked());await control.uncheck();
+          }else{
+            assert.ok(await control.inputValue());await control.fill('');
+          }
+        }
         await correct.click();
         await p.waitForFunction(()=>document.querySelector("#dlg[open]") || document.querySelector("[name=produced]")?.value==="200");
-        if(await p.locator('#dlg[open]').count())await p.click('#dlgOk');
+        assert.equal(await p.locator('#dlg[open]').count(),0,'untouched count asked to discard');
         await p.waitForFunction(()=>document.querySelector('[name=produced]')?.value==='200');
       }
     }

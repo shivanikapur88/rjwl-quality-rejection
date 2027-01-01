@@ -21,7 +21,13 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  }
  async function open2(login){const ctx=await b.newContext({timezoneId:'Asia/Kolkata',viewport:{width:800,height:1200}});const p=await ctx.newPage();p.setDefaultTimeout(15000);await p.goto(base+'/register/');await p.fill('#user',login);await p.fill('#pass',PW);await Promise.all([p.waitForResponse(r=>r.url().includes("/context")),p.click("#loginForm button[type=submit]")]);await p.waitForSelector('#signout:visible');await sleep(1500);p.ctx=ctx;return p;}
  const form=p=>p.locator('#app form').first();
- const save=async p=>{await form(p).locator('button[type=submit]').first().click();await sleep(700);if(await p.locator('#dlgOk').isVisible()){const t=(await p.locator('dialog[open]').innerText().catch(()=>'')).replace(/\s+/g,' ');await p.click('#dlgOk');return 'dialog: '+t.slice(0,200);}return '';};
+ const guidedSave=async p=>{
+   await p.locator('.guided137 button.btn.primary:visible').last().click();
+   await p.waitForSelector('.guided137 .note.ok');
+   await p.getByRole('button',{name:'Back',exact:true}).first().click();
+ };
+ const {choose:stepPick,finish}=require('../practice/steps138.cjs');
+ const save=async p=>{if(await p.locator('.guided137').count())return guidedSave(p);await form(p).locator('button[type=submit]').first().click();await sleep(700);if(await p.locator('#dlgOk').isVisible()){const t=(await p.locator('dialog[open]').innerText().catch(()=>'')).replace(/\s+/g,' ');await p.click('#dlgOk');return 'dialog: '+t.slice(0,200);}return '';};
  const kind=async(p,k)=>{await p.click('#new-'+k);};
  assert.equal(daily.filter(a=>a.cell==='SYN-2').length,1);
  const failures=[];
@@ -46,6 +52,11 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    assert.ok(!(await result.text()).includes(result.request().postDataJSON().payload.selectionTrace.proof));
    assert.equal(result.status(),201);
    assisted??=result.request().postDataJSON();
+   if(await p.locator('.guided137').count()){
+     await p.locator('.guided137 .note.ok').filter({hasText:'Sent for verification.'}).waitFor();
+     assert.doesNotMatch(await p.locator('#app').innerText(),/NOT saved|Compare with the register/);
+     return;
+   }
    await p.locator('#toast').filter({hasText:'Sent for verification.'}).waitFor();
    await p.waitForSelector('.shiftWork');
    await p.waitForFunction(()=>document.querySelector('#maker131')&&!document.body.innerText.includes('Sending…'));
@@ -71,33 +82,57 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    await output(p);assert.ok(await p.evaluate(()=>!!document.activeElement.closest('form')));
    await p.getByText('Use displayed count').click();assert.equal(await p.evaluate(()=>document.activeElement.name),'produced');
  });
+ // Hold the real confirmation open, then invalidate the source independently.
+ for(const fault of ['expired','otherRun','offline']){
+  await scenario('R138 confirmation '+fault,async()=>{
+   const p=await open('op.mc','MC-LINE'),id=M['SYN-M1'];
+   rows(row(id,200,1));
+   await kind(p,'Production');await choose(p,id);await output(p);
+   await p.getByText('Use displayed count').click();
+   await p.fill('[name=produced]','199');
+   await p.fill('[name=remarks]','Synthetic manual count checked');
+   let writes=0;
+   p.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/submissions'))writes++;});
+   await form(p).locator('button[type=submit]').first().click();
+   await p.locator('#dlg[open]').waitFor();
+   if(fault==='expired')rows(row(id,200,302));
+   if(fault==='otherRun')rows({...row(id,200,0),run:'OTHER'});
+   if(fault==='offline')await p.route('**/production-preview?*',r=>r.abort());
+   await p.click('#dlgOk');
+   await p.locator('#entryError:visible').filter({hasText:/Reading expired or unavailable/}).waitFor();
+   assert.equal(await p.inputValue('[name=produced]'),'199');
+   assert.equal(writes,0);
+  });
+ }
  await scenario('M12 both cavities',async()=>{
    const p=await open('op.gdc','GDC-CAST');rows(cast(1));await kind(p,'Rejection');
-   await p.check('[name=category][value=Casting]');await choose(p,g);
+   await stepPick(p,'castingCell','SYN-2');await stepPick(p,'machineId',g);await stepPick(p,'category','Casting');
    const note=await p.getByText('Published allocation:').innerText();
    assert.match(note,/S2.*S1/);
  });
  await scenario('H1 H3 M7 assisted rejection then repeat',async()=>{
    const p=await open('op.gdc','GDC-CAST');rows(cast(2));
    let n=0;const act=async f=>{await f();n++};
-   await act(()=>kind(p,'Rejection'));await act(()=>p.check('[name=category][value=Casting]'));
+   await act(()=>kind(p,'Rejection'));
    rows({...cast(2),origin:'Monitor',physicalTool:'TOOL-42',mappingRevision:'Rev-A',run:'c'.repeat(64)});
-   await act(()=>choose(p,g));await output(p);
-   await act(()=>p.locator('[name=defect]').nth(3).check());
-   const trace=async()=>{
-     assert.equal(await p.inputValue('[name=castingDate]'),'');assert.equal(await p.locator('[name=castingShift]:checked').count(),0);
-     await act(()=>p.fill('[name=castingDate]',seed.day));await act(()=>p.check('[name=castingShift][value='+seed.shift+']'));
+   await act(()=>stepPick(p,'castingCell','SYN-2'));await act(()=>stepPick(p,'machineId',g));await output(p);
+   await act(()=>stepPick(p,'category','Casting'));
+   const wheel=async()=>{
+    await act(()=>p.locator('.grid137 button').nth(3).click());
+    for(const key of ['modelId','dieId'])await act(()=>stepPick(p,key));
+    assert.equal(await p.inputValue('[name=castingDate]'),'');assert.equal(await p.locator('[name=castingShift]:checked').count(),0);
+    await act(()=>p.locator('.pairs138 button').filter({hasText:seed.shift}).first().click());
+    await act(()=>p.locator('.guided137 button.btn.primary:visible').last().click());
    };
-   await trace();await act(()=>dispatch(p));console.log('Maker GDC actions',n);
+   await dispatch(p,wheel);console.log('Maker GDC actions',n);
    assert.equal(assisted.payload.selectionTrace.physicalTool,'TOOL-42');
    assert.equal(assisted.payload.selectionTrace.runRef,'c'.repeat(64));
    const repeat=p.getByRole('button',{name:/^repeat last entry$/i});
-   await repeat.waitFor();
-   await p.waitForFunction(()=>document.querySelector('#maker131 strong')?.textContent==='1');
-   assert.match(await p.locator('#maker131').innerText(),/Rejected wheels\s+1/);
-   n=0;await act(()=>repeat.click());await act(()=>p.click('#dlgOk'));await output(p);await trace();
-   if(!await p.locator('[name=dieId]:checked').count())await act(()=>p.locator('[name=dieId]').first().check());
-   await act(()=>dispatch(p));console.log('Repeat actions',n);
+   assert.equal(await repeat.count(),0);
+   const first=await open('op.gdc','GDC-CAST');await first.waitForFunction(()=>document.querySelector('#maker131 strong')?.textContent==='1');
+   assert.match(await first.locator('#maker131').innerText(),/Rejected wheels\s+1/);await first.ctx.close();
+   n=0;await output(p);await dispatch(p,wheel);console.log('Next wheel actions',n);
+   await p.getByRole('button',{name:'Back',exact:true}).first().click();
    await p.waitForFunction(()=>document.querySelector('#maker131 strong')?.textContent==='2');
    assert.match(await p.locator('#maker131').innerText(),/Rejected wheels\s+2/);
  });
@@ -171,15 +206,10 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  async function mc(p){
    rows();
    await kind(p,'Rejection');
-   await p.check('[name=category][value=MR]');
-   await p.getByText('Machine QR label').first().click();
-   const t=p.getByPlaceholder('Machine QR label');await t.fill('RJWLQR:M:'+M['SYN-M1']);await t.press('Enter');
+   await p.locator('.steps137 .scan132 summary').click();
+   const t=p.locator('.steps137 .scan132 input');await t.fill('RJWLQR:M:'+M['SYN-M1']);await t.press('Enter');
    await p.waitForFunction(()=>document.querySelector('[name=machineId]:checked'));
-   await p.locator('[name=defect]').first().check();
-   await p.selectOption('[name=modelId]',{index:1});
-   await p.locator('[name=dieId]').first().check();
-   await p.fill('[name=castingDate]',seed.day);
-   await p.check('[name=castingShift][value='+seed.shift+']');
+   await stepPick(p,'category','MR');await finish(p);
  }
  const posted=p=>p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/submissions'));
  await scenario('N2 correct scanned cavity without a reading',async()=>{
@@ -210,7 +240,7 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
    await p.locator('#toast').filter({hasText:'Sent for verification.'}).waitFor();
    await sleep(700);await p.mouse.up();
    assert.equal(await p.evaluate(()=>window.presses),1);
-   await p.waitForSelector('[name=category][value=MR]');
+   await p.waitForSelector(".steps137[data-step=machineId]");await stepPick(p,"machineId");await p.waitForSelector(".grid137 [data-value=MR]");
  });
  await scenario('N4 real expiry kept at handover',async()=>{
    const p=await open('op.mc','MC-LINE');await mc(p);

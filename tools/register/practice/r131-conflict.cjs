@@ -28,9 +28,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
    return [a.id,b.id];
  });
  await p.check('[name=station][value=GDC-CAST]');await p.check('[name=shift][value=S1]');await p.click('#app form button[type=submit]');
- await p.click('#new-Rejection');await p.check('[name=category][value=Casting]');
- if(!(await p.locator('[name=machineId]').count()))await p.selectOption('[name=castingCell]','SYN-CELL-1');
- await p.locator('[name=machineId]').first().check();
+ await p.click('#new-Rejection');const {choose}=require('./steps138.cjs');
+ await choose(p,'castingCell','SYN-CELL-1');await choose(p,'machineId');await choose(p,'category','Casting');
  await p.getByText(/Published allocation:/).first().waitFor();
  assert.equal(await p.inputValue('[name=modelId]'),'');
  for(const id of ids)assert.equal(await p.locator('[name=modelId] option[value="'+id+'"]').count(),1);

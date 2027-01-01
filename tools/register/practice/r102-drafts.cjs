@@ -1,3 +1,4 @@
+const {step,choose,finish}=require('./steps138.cjs');
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
@@ -14,7 +15,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await p.locator('#app form button[type=submit]').first().click();
   await button(kind);const cell=p.locator('[name=castingCell]');
   const code=await cell.locator('option:not([value=""])').last().getAttribute('value');
-  assert.ok(code);await cell.selectOption(code);await p.fill('[name=remarks]','SYN-'+kind);
+  assert.ok(code);if(kind==='Production count')await cell.selectOption(code);
+  else{await choose(p,'castingCell',code);await finish(p);}await p.fill('[name=remarks]','SYN-'+kind);
   assert.equal(await cell.inputValue(),code);
   await button('Keep draft');
   await p.getByRole('button',{name:'Resume draft',exact:true}).first().waitFor();

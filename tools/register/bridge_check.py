@@ -324,7 +324,7 @@ class Bridge(unittest.TestCase):
                 self.assertEqual([],json.loads((folder/'preview.json').read_text()))
 
     def test_highest_paused_total_survives_restart(self):
-        for state in ('offline','frozen'):
+        for state in ('offline','frozen','maintenance','OFFLINE','','unknown'):
             for middle,resumed,blocked in ((210,240,True),(230,215,True),(230,230,False)):
                 with self.subTest(state=state,middle=middle,resumed=resumed):
                     folder=self.root/f'{state}-{middle}-{resumed}'
@@ -345,7 +345,7 @@ class Bridge(unittest.TestCase):
                                 self.assertEqual('Counter under review',rows[2]['status'])
 
     def test_paused_drop_stays_blocked(self):
-        for state in ('offline','frozen'):
+        for state in ('offline','frozen','maintenance','OFFLINE','','unknown'):
             for n in (0,180,200):
                 with self.subTest(state=state,count=n):
                     folder=self.root/(state+str(n))
@@ -364,6 +364,20 @@ class Bridge(unittest.TestCase):
                             if i>2: self.assertIn('counter',rows[2]['status'].lower())
                         else:
                             self.assertIn('signal',rows[2])
+
+    def test_unusable_machine_number(self):
+        for i,number in enumerate((float('nan'),float('inf'),float('-inf'))):
+            for field in ('shiftTotal','total'):
+                with self.subTest(number=number,field=field):
+                    d=fixture()
+                    m=d['machines'][0]
+                    (m if field=='shiftTotal' else m['runs'][0])[field]=number
+                    out=self.root/(field+str(i))
+                    rows=publish(d,out,NOW)
+                    self.assertNotIn('signal',rows[0])
+                    self.assertTrue(rows[0]['status'])
+                    self.assertEqual([2,3,4],[r['machineId'] for r in json.loads((out/'preview.json').read_text())])
+                    self.assertEqual(rows,publish(d,out,NOW))
 
     def test_safe_board(self):
         self.m['code']=self.cfg['code']='<script>'

@@ -22,7 +22,7 @@ const grid=require('./defects.cjs');
    const send=()=>p.locator('#app form button[type=submit]').first().click();
    await pick('station',station);await pick('shift','S1');await send();
    const name=rework?(hi?'रीवर्क':'Rework'):(hi?'रिजेक्ट':'Reject');
-   await p.getByRole('button',{name,exact:true}).first().click();
+   await p.getByRole('button',{name,exact:true}).first().click(); await require('./previous-form.cjs')(p);
    if(!i)await p.selectOption('[name=castingCell]',{index:1});
    if(!i||i===2)await pick('machineId');else assert.equal(await p.locator('[name=machineId]').count(),0);
    if(!rework&&(!i||i===2))await pick('category',i?'MR':'Casting');

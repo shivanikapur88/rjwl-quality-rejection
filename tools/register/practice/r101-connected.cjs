@@ -1,3 +1,4 @@
+const {step,choose,finish}=require('./steps138.cjs');
 // Only for a fresh synthetic fixture on loopback with the confirmed profile and a daily allocation (confirmed.sh).
 //   node r101-connected.cjs BASE DAILY.json
 // R128: the casting cell is chosen first; the machine, model and cavity lists must then be exactly what the allocation permits.
@@ -49,7 +50,8 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
      await q.waitForSelector('.shiftWork');
      await click(action);
      const code=c.castingCells.at(-1);
-     await q.selectOption('[name=castingCell]',code);
+     if(action==='Production count')await q.selectOption('[name=castingCell]',code);
+     else {await choose(q,'castingCell',code);await finish(q);}
      await q.fill('[name=remarks]','SYN-'+action);
      await click('Keep draft');
      await q.getByRole('button',{name:'Resume draft',exact:true}).first().waitFor();
@@ -69,33 +71,29 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
     assert.deepEqual(await values(p,'[name=castingCell] option'),cells);
     for(cell of [...cells].reverse()){
      const machines=set(plan.filter(a=>a.cell===cell),'machineId');
-     await p.selectOption('[name=castingCell]',cell);
+     await choose(p,'castingCell',cell);
      await p.waitForFunction(want=>[...document.querySelectorAll('[name=machineId]')].map(x=>x.value).sort().join()===want,machines.join());
      assert.equal(await p.locator('[name=machineId]:checked').count(),0,'a machine of the other cell stayed chosen');
      machine=machines[0];
-     await p.check('[name=machineId][value="'+machine+'"]');
+     await choose(p,'machineId',machine);
      const mine=plan.filter(a=>a.cell===cell && String(a.machineId)===machine);
      assert.deepEqual(await values(p,'[name=modelId] option'),set(mine,'modelId'),cell+': models');
      for(const model of set(mine,'modelId')){
-      await p.selectOption('[name=modelId]',model);
+      if(await step(p)!=='modelId'&&await step(p)!=='dieId')await finish(p);
+      await choose(p,'modelId',model);
       assert.deepEqual(await values(p,'[name=dieId]'),set(mine.filter(a=>String(a.modelId)===model),'dieId'),cell+': cavities');
      }
     }
     console.log('PASS: each casting cell offers exactly its allocated machines, models and cavities');
    } else {
-    await p.locator('[name=machineId]').first().check();
+    await choose(p,'machineId');
     machine=await p.locator('[name=machineId]:checked').inputValue();
    }
-   await p.fill('[name=castingDate]',calendar.productionDate);
-   await p.check('[name=castingShift][value='+calendar.currentShift+']');
-   await p.locator('[name=reworkOperation]').first().check();
-   await p.locator('[name=defect]').first().check();
-   const model=p.locator('[name=modelId] option:not([value=""])').first();
-   await model.waitFor({state:'attached'});
-   await p.selectOption('[name=modelId]',await model.getAttribute('value'));
-   await p.locator('[name=dieId]').first().check();
+   await finish(p);
+   await p.locator('.trail137 [data-choice=castingDate]').click();
+   await p.locator('.pairs138 button').filter({hasText:calendar.currentShift}).first().click();
    const response=p.waitForResponse(r=>r.url().endsWith('/submissions')&&r.request().method()==='POST');
-   await send();
+   await p.locator('.guided137 button.btn.primary:visible').last().click();
    const r=await response;
    assert.equal(r.status(),201);
    const {payload}=r.request().postDataJSON();
@@ -106,6 +104,8 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
    if(station==='GDC-CAST')assert.equal(payload.castingCell,cell);
    else assert.equal(payload.bookingPoint,'3A');
    assert.equal(String(payload.machineId),machine);
+   await p.locator('.guided137 .note.ok').waitFor();
+   await p.getByRole('button',{name:'Back',exact:true}).first().click();
    await p.locator('.shiftWork').waitFor();
    await p.getByText(/Pending For Verification/i).first().waitFor();
    // the stored entry, read again: what was chosen, waiting for the Section Incharge, nothing decided

@@ -11,7 +11,7 @@ async function check(shift,now,expected,drift,space,online) {
   let poll, disposed=false;
   const env={
     S:{ctx,cal:{shifts:[{shiftCode:'S2',startTime:'18:00:00'},{shiftCode:'S1',startTime:'06:00:00'}]}},
-    el:()=>({isConnected:true,append(...children){this.children=children}}),
+    el:()=>({classList:{toggle(name,flag){assert.equal(name,'healthy');assert.equal(flag,online);}},isConnected:true,append(...children){this.children=children}}),
     tr:x=>x,T:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[n]),fmtN:String,
     visitPreview:()=>false, isoDay:()=>true, plantMinute:()=>now, addDays:()=>'2031-06-04',
     setInterval:f=>{poll=f}, clearInterval:()=>{disposed=true},queueMicrotask:()=>{},

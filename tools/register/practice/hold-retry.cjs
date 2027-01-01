@@ -13,7 +13,7 @@ const assert=require('node:assert/strict');
   await page.check('[name=station][value="MC-LINE"]');
   await page.check('[name=shift][value=S1]');
   await page.click('#app form button[type=submit]');
-  await button('Reject');
+  await button('Reject'); await require('./previous-form.cjs')(page);
   await page.check('[name=category][value=MR]');
   await page.evaluate(()=>{
    const send=window.fetch;

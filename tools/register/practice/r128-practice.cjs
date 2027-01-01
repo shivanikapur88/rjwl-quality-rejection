@@ -39,7 +39,7 @@ const T = {
       };
       const entries = () => page.evaluate(async () => (await (await fetch('/api/register/submissions')).json()).length);
       const books = async (kind, fill) => {   // one saved booking, by the form
-        const before = await entries(); await button(kind); await fill(); await send();
+        const before = await entries(); await button(kind); if(kind==='Reject') await require('./previous-form.cjs')(page); await fill(); await send();
         if (await page.locator('#dlgOk').isVisible()) await answer();
         assert.equal(await entries(), before + 1, kind + ' was not saved: ' + (await app.innerText()).slice(-600));
       };
@@ -61,7 +61,7 @@ const T = {
       await books('Reject', async () => { await pick('category', 'MR'); await pick('machineId'); await pick('defect'); await model(); await pick('dieId'); await cast(); });
       assert.match(await page.innerText('#app'), new RegExp(t.preview));
       // a wheel on HOLD
-      await button('Reject'); await pick('category', 'MR'); await pick('machineId'); await model(); await button('Record HOLD'); await page.fill('#holdTag', 'SYN-TAG-7'); await answer();
+      await button('Reject'); await require('./previous-form.cjs')(page); await pick('category', 'MR'); await pick('machineId'); await model(); await button('Record HOLD'); await page.fill('#holdTag', 'SYN-TAG-7'); await answer();
       assert.match(await app.locator('h2').first().textContent(), await named('Wheel placed on HOLD')); await shot('hold');
 
       // the Section Incharge confirms the cavity; nothing is approved yet
@@ -131,7 +131,7 @@ const T = {
       await button('Handover & close'); await page.waitForTimeout(400); await shot('handover');
       assert.equal(await app.locator('nav.tabs button').count(), 6, 'a tab without a practice answer is offered');
       if (process.env.PRACTICE_AXE) for (const id of [9, 8, 7]) { if (id !== 9) await as(id); const found = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map(v => v.id + ' ' + v.nodes[0].target)); assert.deepEqual(found, []); }
-      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R137/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
+      if (lang === 'hi') { const bar = await page.innerText('#roleBar') + await page.innerText('.trybar'); assert.doesNotMatch(bar.replace(/HOD|R138/g, ''), /[A-Za-z]{3}/, 'English in the Hindi role bar'); }
 
       // Reset, and a plain reload, start again as the maker with nothing kept
       await page.click('#restartDemo'); await page.waitForFunction(() => document.querySelector('#roles [data-role="7"]')?.getAttribute('aria-pressed') === 'true'); await page.waitForTimeout(500);

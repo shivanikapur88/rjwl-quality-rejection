@@ -21,7 +21,7 @@ const checkGrid=require('./defects.cjs');
    const send=()=>p.locator('#app form button[type=submit]').first().click();
    const btn=name=>p.getByRole('button',{name,exact:true}).first().click();
    await pick('station',station);await pick('shift','S1');await send();
-   await btn('Rework');
+   await btn('Rework'); await require('./previous-form.cjs')(p);
    assert.equal(await p.locator('[name=castingCell]').count(),i===0?1:0);
    assert.equal(await p.locator('[name=machineId]').count()>0,i===0||i===2);
    assert.equal(await p.locator('[name=reworkOperation]').count(),sizes[i].length);
@@ -52,8 +52,8 @@ const checkGrid=require('./defects.cjs');
    const text=await p.locator('#ledger').textContent();
    for(const value of ['Rework','2026-12-10','S2','SYN-MODEL-P83',...(!i?['SYN-CELL-1']:[])])assert.ok(text.includes(value),value);
    if (!i) {
-    await btn('Repeat last entry');
-    await p.click('#dlgOk');
+    assert.equal(await p.getByRole('button',{name:'Repeat last entry'}).count(),0);
+    await btn('Rework'); await require('./previous-form.cjs')(p);await p.selectOption('[name=castingCell]','SYN-CELL-1');
     assert.equal(await p.inputValue('[name=castingCell]'),'SYN-CELL-1');
     assert.equal(await p.locator('#ledger tr').count(),2);
    }

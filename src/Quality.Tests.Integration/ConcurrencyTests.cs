@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Data.SqlClient;
@@ -116,13 +117,30 @@ public sealed class ConcurrencyTests(SqlFixture f) : SqlTest(f)
             });
             await validated.Task;
 
+            // Observe this exact pair of connections, not another test's lock wait.
+            var deleting = delScope.ServiceProvider.GetRequiredService<Quality.Data.MasterDbContext>().Database;
+            await deleting.OpenConnectionAsync(TestContext.Current.CancellationToken);
+            var waiter = ((SqlConnection)deleting.GetDbConnection()).ServerProcessId;
+            var holder = ((SqlConnection)entryScope.ServiceProvider.GetRequiredService<Quality.Data.MasterDbContext>().Database.GetDbConnection()).ServerProcessId;
             var delete = Task.Run(() => machines.DeleteAsync(SqlFixture.Actor(adminId, RoleNames.Administrator), machineId));
-            await Task.Delay(1500);
-            Assert.False(delete.IsCompleted, "Delete must wait for the in-flight entry save (before the fix it checked usage immediately and deleted).");
-
-            mayCommit.SetResult();
+            var blocked = false;
+            try
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!delete.IsCompleted && timer.ElapsedMilliseconds < 3000)
+                {
+                    if (await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE session_id={waiter} AND blocking_session_id={holder} AND wait_type LIKE N'LCK%'") > 0)
+                    {
+                        blocked = !delete.IsCompleted;
+                        break;
+                    }
+                    await Task.Delay(15, TestContext.Current.CancellationToken);
+                }
+            }
+            finally { mayCommit.TrySetResult(); }
             await save;
             var result = await delete;
+            Assert.True(blocked, "Delete must wait for the in-flight entry save.");
             Assert.False(result.IsSuccess);
             Assert.Equal("machine_in_use", result.Error!.Code);
         }

@@ -27,7 +27,7 @@ const assert=require('node:assert/strict');
    await check('machineId');await model();await p.fill('[name=produced]','50');
    if(stage==='GDC')await check('dieId');else assert.equal(await p.locator('[name=dieId]').count(),0);
    if(stage==='GDC')await shot('25-casting-production');
-   await send();} await button('Reject');
+   await send();} await button('Reject'); await require('./previous-form.cjs')(p);
    if(stage==='GDC')await p.selectOption('[name=castingCell]','SYN-CELL-1');
    if(stage==='GDC'||stage==='MC')await check('category',stage==='MC'?'MR':'Casting');
    if(direct)await check('machineId');else assert.equal(await p.locator('[name=machineId]').count(),0);await check('defect');await model();await check('dieId');

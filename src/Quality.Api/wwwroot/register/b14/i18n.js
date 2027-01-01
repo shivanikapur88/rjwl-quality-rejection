@@ -10,6 +10,10 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Booking awaiting approval.": "बुकिंग मंज़ूरी के इंतज़ार में है।",
+    "Returned for correction. Correct the existing booking.": "सुधार के लिए लौटाई गई। मौजूदा बुकिंग सुधारें।",
+    "Save {0} wheels?": "{0} पहिये सेव करें?",
+    "Reading expired or unavailable. Check the machine and try again.": "रीडिंग पुरानी या उपलब्ध नहीं है। मशीन जाँचकर फिर कोशिश करें।",
     "Saved on this tablet. Check the next wheel.": "इस टैबलेट पर सेव हुआ। अगला पहिया जाँचें।",
     "Check this entry": "यह एंट्री जाँचें",
     "No eligible choices. Check the previous step.": "कोई मान्य विकल्प नहीं है। पिछला चरण जाँचें।",

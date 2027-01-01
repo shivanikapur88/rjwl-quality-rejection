@@ -45,7 +45,7 @@ async function audit(p, tag) {
     const pick = (k, v) => p.locator(`[name=${k}][value="${v}"]`).first().check();
     await pick('station', 'GDC-CAST'); await pick('shift', 'S1'); await p.locator('#app form button[type=submit]').first().click();
     const reject = p.getByRole('button', { name: hi ? 'रिजेक्ट' : 'Reject', exact: true }).first(); await reject.waitFor(); await audit(p, tag + ' board');
-    await reject.click(); await p.waitForSelector('#app form'); await audit(p, tag + ' reject form');
+    await reject.click(); await require('./previous-form.cjs')(p); await p.waitForSelector('#app form'); await audit(p, tag + ' reject form');
     // Save with nothing chosen: the error is announced, focused and readable at this size
     await p.locator('#app form button[type=submit]').first().click(); await p.waitForTimeout(150); await audit(p, tag + ' form with errors');
     await ctx.close();
