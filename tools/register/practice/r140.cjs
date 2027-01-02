@@ -3,7 +3,7 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('path');
 const file=process.argv[2],sql=/^http:\/\/127\.0\.0\.1:\d+$/.test(file);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const plans=[[0,300],[0,300,600],[0,200,400,600],[0,700],[0,300],[0,300],[0,300],[0,300]];
+const plans=[[0,300],[0,300,600],[0,200,400,600],[0,700],[0,300],[0,300],[0,300],[0,300],[0,818],[0,1000]];
 // Optional sharding only for supplemental load runs. The suite always runs every pattern.
 const index=process.env.R140_PATTERN;
 const indices=process.env.R140_CYCLES&&index!=null?[Number(index)]:plans.map((_,i)=>i);
@@ -38,16 +38,23 @@ assert(Number.isInteger(cycles)&&cycles>=1);
   const enter=l=>l.press('Enter'),panel=p.locator('.steps137'),step=()=>panel.getAttribute('data-step');
   const posts=[];
   p.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/submissions'))posts.push(r.postDataJSON())});
-  for(const i of indices)for(let attempt=0,valid=0;valid<cycles;attempt++){
+  for(const i of indices){
+   const hits={};
+   for(let attempt=0,valid=0;valid<cycles;attempt++){
    assert(attempt<cycles*3+5,'excess timing misses');
    const plan=plans[i],device=['touch','mouse','pen'][(attempt+i)%3],cpu=(attempt+i)%2?6:1;
-   let measured=true;
+   let measured=true;const observed={};
    await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
    async function burst(l,name){
     await p.waitForFunction(()=>!document.querySelector('[data-settling]'));
-    await l.scrollIntoViewIfNeeded();
-    const b=await l.boundingBox(),x=Math.floor(b.x+b.width/2),y=Math.floor(b.y+b.height/2);
-    const dx=i>=4?[25,32,40,48][i-4]:0;
+    // Resolve and measure the live target together, even if a board refresh
+    // replaced the earlier node while the request was being scheduled.
+    const b=await l.evaluate(el=>{
+     el.scrollIntoView({block:'nearest',behavior:'instant'});
+     const {x,y,width,height}=el.getBoundingClientRect();
+     return {x,y,width,height};
+    }),x=Math.floor(b.x+b.width/2),y=Math.floor(b.y+b.height/2);
+    const dx=i>=4&&i<8?[25,32,40,48][i-4]:0;
     const n=await p.evaluate(()=>events140.length),t=performance.now();
     for(const delay of plan){
      await sleep(Math.max(0,t+delay-performance.now()));
@@ -62,6 +69,7 @@ assert(Number.isInteger(cycles)&&cycles>=1);
     const hit=times.every((ms,j)=>Math.abs(ms-plan[j])<=50);
     console.log('burst',i,attempt,name,device,cpu,dx,times.join('/'),hit?'measured':'timing miss');
     measured&&=hit;
+    observed[name]=(observed[name]??true)&&hit;
    }
    await p.locator('.shiftWork').waitFor();
    const start=posts.length;
@@ -117,7 +125,12 @@ assert(Number.isInteger(cycles)&&cycles>=1);
      await enter(p.locator('.support button').first());await p.locator('.shiftWork').waitFor();
     }
    }
-   if(measured)valid++;else misses++;
+   if(!measured)misses++;
+   for(const [key,ok] of Object.entries(observed))hits[key]=(hits[key]||0)+Number(ok);
+   assert.equal(Object.keys(hits).length,9);
+   valid=Math.min(...Object.values(hits));
+   console.log("completed",attempt,"minimum per target",valid,JSON.stringify(hits));
+   }
   }
   console.log('verified',cycles*indices.length,'timing retries',misses,'bookings checked',stored);
  }finally{await browser.close()}

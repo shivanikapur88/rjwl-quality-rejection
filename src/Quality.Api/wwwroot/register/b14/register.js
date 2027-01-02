@@ -5,8 +5,11 @@
 (() => {
   // Gate a newly displayed choice from the first paint, including transitions
   // following an asynchronous save. Ignore the entire burst, not every other tap.
-  const readMs=360, repeatMs=800, radius=48;
+  const readMs=360, repeatMs=1250, radius=48;
   let lastPress, down, surface, visibleAt=0, timer;
+  // An asynchronous response can spend most of a burst loading. Count
+  // nearby protection from the first paint or the last contact, whichever is later.
+  const protectedFrom=()=>Math.max(lastPress.released,surface?.isConnected?visibleAt:0);
   const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<=radius;
   const route=b=>b?.closest('.guided137,#choose137,#newEntry137,#new-Rejection,#new-Rework');
   function clearGate(){
@@ -21,7 +24,7 @@
   function readiness(){
     clearGate();
     if(!lastPress?.guided||!surface?.isConnected)return;
-    const now=performance.now(),reading=visibleAt+readMs-now,repeat=lastPress.released+repeatMs-now;
+    const now=performance.now(),reading=visibleAt+readMs-now,repeat=protectedFrom()+repeatMs-now;
     if(reading<=0&&repeat<=0){surface=null;return;}
     // Show the affected targets, without moving them or covering the form.
     surface.dataset.settling=reading>0?'reading':'nearby';
@@ -31,10 +34,10 @@
         b.dataset.guard140='';b.setAttribute('aria-disabled','true');
       }
     }
-    timer=setTimeout(readiness,Math.max(1,Math.ceil(reading>0?reading:repeat)));
+    if(Number.isFinite(visibleAt))timer=setTimeout(readiness,Math.max(1,Math.ceil(reading>0?reading:repeat)));
   }
   function newStep(root){
-    clearGate();surface=root;visibleAt=performance.now();
+    clearGate();surface=root;visibleAt=Infinity;
     if(!lastPress?.guided){surface=null;return;}
     readiness();
     requestAnimationFrame(()=>{
@@ -45,7 +48,8 @@
   }
   function separateAction(){lastPress=down=null;clearGate();}
   document.addEventListener('pointerdown',e=>{
-    if(e.isTrusted&&e.isPrimary)down={x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId,button:e.target.closest('button')};
+    if(e.isTrusted&&e.isPrimary)down={x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId,button:e.target.closest('button'),
+      guarded:!!e.target.closest('[data-guard140]')};
   },true);
   document.addEventListener('input',e=>{if(e.isTrusted&&e instanceof InputEvent)separateAction();},true);
   document.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat)separateAction();},true);
@@ -63,8 +67,10 @@
     const now=performance.now();
     if((point.button&&point.button!==button&&guided)||
        (lastPress?.guided&&!wanted&&(
-          (surface?.contains(button)&&point.t<visibleAt+readMs)||
-          (point.t-lastPress.released<=repeatMs&&near(point,lastPress))))){
+          // A delayed timer must not enable an answer while the button
+          // still looks guarded. A long press retains its down-time state.
+          point.guarded||(surface?.contains(button)&&point.t<visibleAt+readMs)||
+          (point.t-protectedFrom()<=repeatMs&&near(point,lastPress))))){
       e.preventDefault();e.stopImmediatePropagation();
       lastPress={...lastPress,x:point.x,y:point.y,released:now};
       readiness();
