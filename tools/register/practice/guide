@@ -1,8 +1,8 @@
-R139    |    QUALITY REGISTER    |    REVIEW GUIDE
+R140    |    QUALITY REGISTER    |    REVIEW GUIDE
 
 Extract the ZIP and open 01-TRY-IN-BROWSER.html in Chrome or Edge.
 No installation or login is needed. If your organisation blocks local HTML,
-open 02-Screens.pdf and use its bookmarks to find the 33 screens.
+open 02-Screens.pdf and use its bookmarks to find the 48 screens.
 
 Choose English or Hindi before entering anything. Changing language,
 reloading the page or using Reset clears practice entries. Use invented
@@ -18,20 +18,20 @@ Reject and Rework also start the steps directly. Old drafts retain their origina
 
 The screen guide shows selected steps from each route. Earlier drafts,
 Correct, Production, Transfer and prepared HOLD entries use the longer form.
-A nearby second press on a different control within half a second can
-be ignored. Month and page navigation can be pressed repeatedly.
+A dotted outline marks a choice that is still settling. Wait for it to clear.
+Try three quick presses on one defect. Verify the next model stays blank. Month and page navigation can be pressed repeatedly.
 Try moving back four months and then forward four months.
 
-R139 QUICK CHECK
-Open 03, choose GDC and S1, and expand Start from machine.
-Choose a rejection. Confirm the casting date and shift together.
+R140 QUICK CHECK
+Open 03, choose GDC and S1, and press Reject for guided entry.
+Start from machine opens a separate form. Confirm the casting date and shift together.
 Use Save and book the next. Check the date and shift are asked again.
-Check the configured end of shift. Saving a running reading needs a second confirmation.
+Return to Production count. Check the configured end of shift. Saving a running reading needs a second confirmation.
 Try Cancel first. After Save, reopen the count and look for Correct before verification.
 Check the Changed or returned filter in a verifier queue.
 Record unexpected results and count taps in both languages.
 
-R139    |    DASHBOARD PRACTICE
+R140    |    DASHBOARD PRACTICE
 
 Open 03-Dashboard-Practice.html for the simulated production feed.
 Start GDC on S1. Choose production and SYN-G1. Check the suggested cell,

@@ -20,6 +20,11 @@ if not catalogue_only:
   fixture['makerOperations']=[dict(point=point,name=f"SYN operation {i}",causes=[f"SYN cause {i}.{n+1}" for n in range(count)])
    for point,counts in zip(['1','2','3A','4','5'],[[7,2],[7,2,2],[3,1,2,3],[7,3,2,3],[7,4,1]])
    for i,count in enumerate(counts,1)]
+# Label synthetic cavity examples separately from the shift codes.
+if not catalogue_only and not flow:
+ for model in fixture['models']:
+  for die in model['dies']:
+   if die['cavityNo'] in ('S1','S2'): die['cavityNo']='CAV-'+die['cavityNo'][1:]
 h=(r/'index.html').read_text()
 h=re.sub(r'<link .*?>|<script src=.*?</script>','',h)
 h=h.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">""")

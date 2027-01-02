@@ -106,7 +106,7 @@ const rows=(...r)=>{fs.writeFileSync(snap+'.tmp',JSON.stringify(r));fs.renameSyn
  }
  await scenario('M12 both cavities',async()=>{
    const p=await open('op.gdc','GDC-CAST');rows(cast(1));await kind(p,'Rejection');
-   await stepPick(p,'castingCell','SYN-2');await stepPick(p,'machineId',g);await stepPick(p,'category','Casting');
+   await stepPick(p,'castingCell','SYN-2');await stepPick(p,'machineId',g);await p.getByText('Published allocation:').waitFor();await stepPick(p,'category','Casting');
    const note=await p.getByText('Published allocation:').innerText();
    assert.match(note,/S2.*S1/);
  });

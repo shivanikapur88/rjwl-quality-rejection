@@ -10,11 +10,11 @@ The output directory must already exist. The practice builder reads report.json 
 2. Run the worked shift unit test with REGISTER_WORKED_SHIFT_DIR set to OUT. Run `python tools/register/practice/workbook.py "$OUT"` and `python tools/register/practice/master.py "$OUT"`. The files are generated outside Git.
 3. Run `python tools/register/practice/build.py "$OUT"`. The simulator uses the register sources plus a local adapter. It isolates its practice outbox, disables service worker installation and uses synthetic replies. It is a review aid only.
 4. Run `node tools/register/practice/test.cjs "$OUT"` with the same Chromium and Playwright environment as the register browser tests. This exercises the page with intercepted navigation and network disabled after loading. Save an 800-pixel-wide screenshot through the machining download panel of the synthetic management Sheets view as screens/12-monthly.jpg inside OUT. See the [review guide](../../../docs/register/R87_REVIEW.md).
-5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/r102-drafts.cjs "$OUT"`, `node tools/register/practice/r100.cjs "$OUT"` and `node tools/register/practice/r101.cjs "$OUT"` to verify the confirmed rules and generate images 29–33. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 33 screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
+5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/r102-drafts.cjs "$OUT"`, `node tools/register/practice/r100.cjs "$OUT"` and `node tools/register/practice/r101.cjs "$OUT"` to verify the confirmed rules and generate images 29–33. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 48 guided and supporting screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
 
 ## Review before sharing
 
-Extract the ZIP into a clean directory and rerun the browser test on that directory. The script writes disposable screenshots in its lowercase screens directory. Keep the original ZIP intact. Test the start screen, expanded guide, MR form and problem dialog at 360, 390, 800 and 1280 CSS pixels. Check that only the wide tables scroll horizontally and verify keyboard focus on each table. Check the calculator with a blank field, with three rejects out of 4,000, and with S2 rejects lacking S2 production. Confirm that all 33 PDF bookmarks match the numbered images and that all three embedded Excel downloads match the files in the ZIP.
+Extract the ZIP into a clean directory and rerun the browser test on that directory. The script writes disposable screenshots in its lowercase screens directory. Keep the original ZIP intact. Test the start screen, expanded guide, MR form and problem dialog at 360, 390, 800 and 1280 CSS pixels. Check that only the wide tables scroll horizontally and verify keyboard focus on each table. Check the calculator with a blank field, with three rejects out of 4,000, and with S2 rejects lacking S2 production. Confirm that all 48 PDF bookmarks match the numbered images and that all three embedded Excel downloads match the files in the ZIP.
 
 For the register report flow run `node tools/register/practice/support.cjs http://127.0.0.1:5091` against a disposable loopback API with the synthetic walkthrough accounts. This checks separate operator views and Quality Manager resolution on the same browser profile. The preview button is available only in the generated simulator.
 Run `node tools/register/practice/buttons.cjs "$OUT"` on the extracted kit to check the downloads, English and Hindi buttons, keyboard focus, contrast and touch targets.
@@ -111,7 +111,7 @@ See [R102](../../../docs/register/R102_REVIEW.md) for the connected reload and o
 
 ## R103 private cell roster
 
-Build from a fresh R139 template. Run the following from the repository root with
+Build from a fresh R140 template. Run the following from the repository root with
 the synthetic practice folder, Python, Playwright and Chromium available.
 
     python tools/register/practice/private_sample_check.py "$OUT"
@@ -129,7 +129,7 @@ workbook or use private labels in tests. See [R103](../../../docs/register/R103_
 
 ## R104 review and daily lists
 
-Use a fresh directory and the matching R139 assets. For connected review run
+Use a fresh directory and the matching R140 assets. For connected review run
 `node tools/register/practice/r104-connected.cjs http://127.0.0.1:5193`
 against a disposable, seeded confirmed profile with the synthetic maker
 matrix and no daily assignments. Run `python tools/register/practice/r104_masters_test.py`
@@ -154,7 +154,7 @@ No step deploys a configuration. See [R104](../../../docs/register/R104_REVIEW.m
 
 Run stages.cjs with the generated kit directory to check the Coverage column.
 Run verify.py in the distribution directory with the matching report.json,
-Register-R139-Browser-Kit.zip and Register-R139-Screens.pdf. Keep the synthetic release
+Register-R140-Browser-Kit.zip and Register-R140-Screens.pdf. Keep the synthetic release
 separate from any private handover. See [R107](../../../docs/register/R107_REVIEW.md).
 
 The [R107 checks](../../../docs/register/R107_REVIEW.md#regression-checks)

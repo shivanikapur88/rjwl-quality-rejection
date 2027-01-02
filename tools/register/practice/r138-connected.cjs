@@ -49,6 +49,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
      const key=await step(p);if(key==='review')break;
      if(key==='castingDate')await p.locator('.pairs138 button').filter({hasText:calendar.currentShift}).first().click();
      else if(key==='machineId'&&wheel===0){
+       await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
        const machine=p.locator('.grid137 button').first();
        await machine.scrollIntoViewIfNeeded();const rect=await machine.boundingBox(), x=rect.x+rect.width/2,y=rect.y+rect.height/2;
        await p.touchscreen.tap(x,y);const after=await step(p);

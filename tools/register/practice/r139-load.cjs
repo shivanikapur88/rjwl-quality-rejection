@@ -36,6 +36,7 @@ const tests=[
     await separate((await step()==='category'?grid.filter({hasText:/Casting defect$|Machining defect/}):grid).first());
    }
    assert.equal(await step(),key);
+   await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
    const btn=p.locator(key==='castingDate'?'.days137 button:enabled,.pairs138 button':'.grid137 button').nth(i);
    await btn.scrollIntoViewIfNeeded();
    const rect=await btn.boundingBox(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;

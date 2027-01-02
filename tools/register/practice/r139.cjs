@@ -17,11 +17,11 @@ const enter=async l=>{await l.scrollIntoViewIfNeeded();await l.press('Enter');};
  p.setDefaultTimeout(8000);
  await p.addInitScript(()=>{window.starts=[];addEventListener('pointerdown',e=>starts.push(e.timeStamp),true)});
  const cdp=await p.context().newCDPSession(p);
- let maker,api,shift='S1';
+ let maker,api,day,shift='S1';
  if(connected){
   api=require('../e2e/seed.js');maker=await api.login(user);
   const ctx=api.ok(await api.call(maker,'GET','/api/register/context'),'synthetic profile');
-  assert(ctx.context.synthetic&&ctx.context.confirmedRules);shift=ctx.calendar.currentShift;
+  assert(ctx.context.synthetic&&ctx.context.confirmedRules);shift=ctx.calendar.currentShift;day=ctx.calendar.productionDate;
   await p.goto(file+'/register/');await p.fill('#user',user);await p.fill('#pass',api.PW);
   await p.click('#loginForm button[type=submit]');
   if(!ctx.context.openShift){
@@ -41,6 +41,7 @@ const enter=async l=>{await l.scrollIntoViewIfNeeded();await l.press('Enter');};
  const bad=(...a)=>{failed.push([station,width,...a]);console.log('FAIL',station,width,...a)};
  let previous;
  async function pair(btn,name,onFirst){
+  await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
   const i=pairs++,delay=[100,150,300,450][i%4],distance=[0,10,14,20][(i+Math.floor(i/4))%4];
   const device=width===1440?'mouse':i%13===6?'pen':(i+Math.floor(i/16))%2?'touch':'mouse';
   await btn.scrollIntoViewIfNeeded();const box=await btn.boundingBox(),x=Math.floor(box.x+box.width/2),y=Math.floor(box.y+box.height/2);
@@ -65,6 +66,7 @@ const enter=async l=>{await l.scrollIntoViewIfNeeded();await l.press('Enter');};
  await p.locator('.shiftWork').waitFor();
  for(const kind of ['Rejection','Rework'])for(const picker of [false,true]){
   try{
+   const intended={castingShift:shift,castingDate:day};
    const direct=p.locator('#new-'+kind),label=await direct.innerText();
    if(picker){
     await pair(p.locator('#newEntry137'),'New');
@@ -126,7 +128,9 @@ const enter=async l=>{await l.scrollIntoViewIfNeeded();await l.press('Enter');};
        if(pg)await enter(p.getByRole('button',{name:'Previous page',exact:true}));
       }
      }
-     await pair(key==='category'?grid.filter({hasText:/Casting defect$|Machining defect/}).first():grid.first(),key);
+     const target=key==='category'?grid.filter({hasText:/Casting defect$|Machining defect/}).first():grid.first();
+     intended[key]=await target.getAttribute('data-value');
+     await pair(target,key);
     }
    }
    assert.equal(await step(),'review');
@@ -145,6 +149,8 @@ const enter=async l=>{await l.scrollIntoViewIfNeeded();await l.press('Enter');};
     const sent=posts[n];
     const row=api.ok(await api.call(maker,'GET','/api/register/submissions/'+sent.submissionId),'receipt').submission;
     assert.equal(row.kind,kind);assert.equal(row.status,'Submitted');
+    for(const [key,value] of Object.entries(intended))
+     assert.equal(String(row.versions.at(-1).payload[key]),value,'intended '+key);
     for(const k of ['defect','modelId','dieId','castingDate','castingShift','machineId','category','reworkOperation'])
      assert.equal(row.versions.at(-1).payload[k]??null,sent.payload[k]??null,k);
    }else{await p.waitForFunction(async n=>(await(await fetch('/api/register/submissions')).json()).length>n,n,{timeout:8000});assert.equal(await count(),n+1)}

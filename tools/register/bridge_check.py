@@ -344,6 +344,69 @@ class Bridge(unittest.TestCase):
                             if blocked:
                                 self.assertEqual('Counter under review',rows[2]['status'])
 
+    def test_r140_previous_invalid_marker(self):
+        import sqlite3
+        folder=self.root/'legacy'
+        for seq in (1,2):
+            doc=fixture(NOW)
+            doc['sequence']=seq
+            if seq==2:doc['machines'][0]['shiftTotal']=float('nan')
+            publish(doc,folder,NOW)
+        with sqlite3.connect(folder/'observations.sqlite') as db:
+            db.execute("UPDATE revisions SET body=? WHERE seq=2", ('["invalid reading","legacy"]',))
+        later=NOW+dt.timedelta(minutes=1)
+        older=fixture(NOW-dt.timedelta(seconds=1))
+        older['sequence']=3
+        with self.assertRaisesRegex(ValueError,'clock reversed'):
+            publish(older,folder,later)
+        doc=fixture(NOW)
+        doc["received"]=later.isoformat()
+        doc['sequence']=3
+        self.assertIn('signal',publish(doc,folder,later)[0])
+
+    def test_r140_resume_after_nonfinite(self):
+        for mi in (0,2):
+            for guard in ('clean','reset','paused','approved'):
+                for j,bad in enumerate((float('nan'),float('inf'),float('-inf'))):
+                    folder=self.root/f'recover-{mi}-{guard}-{j}'
+                    for seq in range(1,6):
+                        now=NOW+dt.timedelta(minutes=seq)
+                        doc=fixture(NOW)
+                        doc["received"]=now.isoformat()
+                        doc['sequence']=seq
+                        m=doc['machines'][mi]
+                        if guard=='approved' and seq<3:doc['approved']=[dict(machineId=mi+1,day=doc['day'],shift=doc['shift'],approved=True,produced=199)]
+                        if seq==2 and guard=='reset':m['anomalies']=['reset']
+                        if seq==2 and guard=='paused':m['status']='offline'
+                        if seq==3:m['shiftTotal']=bad
+                        rows=publish(doc,folder,now)
+                        if seq==3:
+                            self.assertNotIn('signal',rows[mi])
+                            older=fixture(NOW)
+                            older['sequence']=seq+1
+                            with self.assertRaisesRegex(ValueError,'clock reversed'):
+                                publish(older,folder,now)
+                        if seq>=4:
+                            self.assertIn('signal',rows[3])
+                            self.assertEqual('signal' in rows[mi],guard not in ('reset','approved'),(mi,guard,seq,rows[mi]['status']))
+
+    def test_r140_unknown_paused_counter(self):
+        for mi in (0,2):
+            for j,bad in enumerate(('0',-1,0.0,100000,False,None,float('nan'))):
+                for state in ('frozen','offline'):
+                    folder=self.root/f'unknown-{mi}-{j}-{state}'
+                    for i in range(3):
+                        now=NOW+dt.timedelta(minutes=i)
+                        doc=fixture(NOW)
+                        doc["received"]=now.isoformat()
+                        doc['sequence']=i+1
+                        if i==1:
+                            doc['machines'][mi].update(status=state,shiftTotal=bad)
+                        rows=publish(doc,folder,now)
+                        if i==2:
+                            self.assertNotIn('signal',rows[mi])
+                            self.assertIn('signal',rows[3])
+
     def test_paused_drop_stays_blocked(self):
         for state in ('offline','frozen','maintenance','OFFLINE','','unknown'):
             for n in (0,180,200):

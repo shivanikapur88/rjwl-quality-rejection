@@ -53,16 +53,19 @@ for i, image in enumerate(images,1):
     assert image.name.startswith(f'{i:02d}-')
     with Image.open(image) as original:
         original.verify()
+from integration_example import examples
+assisted,board=examples(kit)
+(kit/'03-Dashboard-Practice.html').write_text(assisted,encoding='utf-8')
 subprocess.run(['node',str(Path(__file__).with_name('r139-guide.cjs')),str(kit)],check=True)
 folder=kit/'steps139'
 pages=json.loads((folder/'pages.json').read_text())
 images=[folder/r['name'] for r in pages]
-assert len(images)==len(screens)==33
-pdf=dest/'Register-R139-Screens.pdf'
+assert len(images)==48 and len(screens)==33
+pdf=dest/'Register-R140-Screens.pdf'
 from reportlab.lib.pagesizes import A4
 w,h=A4
 c=Canvas(str(pdf),pagesize=A4)
-c.setTitle('R139 | Booking steps · synthetic review')
+c.setTitle('R140 | Booking steps · synthetic review')
 for font,suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font,'/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 for i,(row,im) in enumerate(zip(pages,images),1):
@@ -72,8 +75,8 @@ for i,(row,im) in enumerate(zip(pages,images),1):
     c.rect(0,h-67,w,67,stroke=0,fill=1)
     c.setFillColorRGB(.65,.92,.86)
     c.setFont('bold',10)
-    c.drawString(24,h-23,'R139    /    SYNTHETIC PRACTICE')
-    c.drawRightString(w-24,h-23,f'SCREEN {i:02d} / 33')
+    c.drawString(24,h-23,'R140    /    SYNTHETIC PRACTICE')
+    c.drawRightString(w-24,h-23,f'SCREEN {i:02d} / 48')
     c.setFillColorRGB(1,1,1)
     c.setFont('bold',18)
     c.drawString(24,h-50,row['title'])
@@ -91,9 +94,7 @@ for i,(row,im) in enumerate(zip(pages,images),1):
     c.drawString(24,10,'Review draft     /     Practice data only     /     Open 01-TRY-IN-BROWSER.html to try this step.')
     c.showPage()
 c.save()
-with ZipFile(dest/'Register-R139-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
-    from integration_example import examples
-    assisted,board=examples(kit)
+with ZipFile(dest/'Register-R140-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     (dest/'03-Dashboard-Practice.html').write_text(assisted,encoding='utf-8')
     z.writestr('03-Dashboard-Practice.html',assisted)
     z.writestr('04-Production-Review.html',board)

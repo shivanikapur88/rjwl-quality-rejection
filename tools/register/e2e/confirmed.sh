@@ -48,4 +48,6 @@ run r101-connected "$OUT/flow-daily.json"
 run r138-connected
 run r138-volume
 run r139-layout
+run r140-sizes
 run r139
+run r140
