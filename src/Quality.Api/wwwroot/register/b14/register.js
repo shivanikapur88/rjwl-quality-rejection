@@ -3,35 +3,75 @@
 // libraries; no inline script (strict content-security policy). Text from the server is always set as text, never as HTML.
 'use strict';
 (() => {
-  // A press can replace the whole form before the next contact lands. Keep
-  // just its position and navigation intent, never a detached form or payload.
-  let lastPress, down;
-  document.addEventListener('pointerdown', e=>{
-    if(e.isTrusted && e.isPrimary) down={x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId};
-  },true);
-  document.addEventListener('input', e=>{
-    if(e.isTrusted && e instanceof InputEvent)lastPress=null;
-  },true);
-  document.addEventListener('pointercancel', e=>{if(down?.id===e.pointerId)down=null;},true);
-  document.addEventListener('click', e=>{
-    if(!e.isTrusted)return; // nested clicks on native model inputs
-    if(!e.detail){lastPress=down=null;return;} // keyboard or assistive activation
-    const point=down && (e.pointerId===down.id || e.pointerId==null)
-      ? down : {x:e.clientX,y:e.clientY,t:e.timeStamp};
-    down=null;
-    const button=e.target.closest('button');
-    const nav=button?.dataset.repeatNav;
-    const guided=button?.closest('.guided137,#choose137,#newEntry137,#new-Rejection,#new-Rework');
-    // Time the gap from handling activation to the next down. A slow repaint must not
-    // consume the interval before a finger has even left the first button.
-    if(lastPress && (lastPress.guided || guided?.matches('.guided137')) && point.t>=lastPress.t && point.t-lastPress.released<=500 &&
-       Math.hypot(point.x-lastPress.x,point.y-lastPress.y)<=24 &&
-       !(nav && nav===lastPress.nav)){
-      e.preventDefault();e.stopImmediatePropagation();
-      document.querySelector('.steps137[data-step="castingDate"] .shift138 button')?.focus({preventScroll:true});
-      return;
+  // Gate a newly displayed choice from the first paint, including transitions
+  // following an asynchronous save. Ignore the entire burst, not every other tap.
+  const readMs=360, repeatMs=800, radius=48;
+  let lastPress, down, surface, visibleAt=0, timer;
+  const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<=radius;
+  const route=b=>b?.closest('.guided137,#choose137,#newEntry137,#new-Rejection,#new-Rework');
+  function clearGate(){
+    clearTimeout(timer);
+    if(surface){
+      surface.removeAttribute('data-settling');
+      for(const b of surface.querySelectorAll('[data-guard140]')){
+        b.removeAttribute('aria-disabled');delete b.dataset.guard140;
+      }
     }
-    lastPress=button ? {...point,nav,guided:!!guided,released:performance.now()} : null;
+  }
+  function readiness(){
+    clearGate();
+    if(!lastPress?.guided||!surface?.isConnected)return;
+    const now=performance.now(),reading=visibleAt+readMs-now,repeat=lastPress.released+repeatMs-now;
+    if(reading<=0&&repeat<=0){surface=null;return;}
+    // Show the affected targets, without moving them or covering the form.
+    surface.dataset.settling=reading>0?'reading':'nearby';
+    for(const b of surface.querySelectorAll('button:not([aria-disabled])')){
+      const rect=b.getBoundingClientRect();
+      if(rect.width && (reading>0||near(lastPress,{x:rect.x+rect.width/2,y:rect.y+rect.height/2}))){
+        b.dataset.guard140='';b.setAttribute('aria-disabled','true');
+      }
+    }
+    timer=setTimeout(readiness,Math.max(1,Math.ceil(reading>0?reading:repeat)));
+  }
+  function newStep(root){
+    clearGate();surface=root;visibleAt=performance.now();
+    if(!lastPress?.guided){surface=null;return;}
+    readiness();
+    requestAnimationFrame(()=>{
+      if(surface===root&&root.isConnected&&lastPress?.guided){
+        visibleAt=performance.now();readiness();
+      }
+    });
+  }
+  function separateAction(){lastPress=down=null;clearGate();}
+  document.addEventListener('pointerdown',e=>{
+    if(e.isTrusted&&e.isPrimary)down={x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId,button:e.target.closest('button')};
+  },true);
+  document.addEventListener('input',e=>{if(e.isTrusted&&e instanceof InputEvent)separateAction();},true);
+  document.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat)separateAction();},true);
+  document.addEventListener('pointercancel',e=>{if(down?.id===e.pointerId)down=null;},true);
+  document.addEventListener('click',e=>{
+    if(!e.isTrusted)return;
+    if(!e.detail){separateAction();return;}
+    const point=down&&(e.pointerId===down.id||e.pointerId==null)?down:
+      {x:e.clientX,y:e.clientY,t:e.timeStamp};
+    down=null;
+    const button=e.target.closest('button'), guided=!!route(button);
+    if(!button)return; // a gap between buttons must not reset the sequence
+    const nav=button.dataset.repeatNav,day=button.closest('.days137')&&button.getAttribute('aria-label');
+    const wanted=lastPress&&((nav&&nav===lastPress.nav)||(day&&lastPress.day&&day!==lastPress.day));
+    const now=performance.now();
+    if((point.button&&point.button!==button&&guided)||
+       (lastPress?.guided&&!wanted&&(
+          (surface?.contains(button)&&point.t<visibleAt+readMs)||
+          (point.t-lastPress.released<=repeatMs&&near(point,lastPress))))){
+      e.preventDefault();e.stopImmediatePropagation();
+      lastPress={...lastPress,x:point.x,y:point.y,released:now};
+      readiness();
+      document.querySelector('.steps137[data-step="castingDate"] .shift138 button')?.focus({preventScroll:true});return;
+    }
+    clearGate();
+    lastPress={x:point.x,y:point.y,nav,day,guided,released:now};
   },true);
   const SKEY = 'qr.register.session';
   const $ = id => document.getElementById(id);
@@ -3098,7 +3138,7 @@
       const picker=el('div',{class:'actions',id:'choose137'},station.kinds.map(kind=>tool(kindLabel(kind),()=>{
         if(picker.isConnected && !endedHere(S.ctx.openShift?.id))renderForm({kind,station,guided:true});
       })),tool('Back to Shift',renderShift));
-      quick.replaceChildren(picker);picker.querySelector('button')?.focus();
+      quick.replaceChildren(picker);newStep(picker);picker.querySelector('button')?.focus();
     }}) : null);
     if (recent && !confirmedRules() && !recent.guided && recent.visit === S.visit && recent.key === JSON.stringify(k) && station.kinds.includes(recent.kind)
         && ['Rejection','Rework'].includes(recent.kind)) {
@@ -4142,6 +4182,7 @@
         ['run','day','shift','machineId','modelId','dieId','source','cell','physicalTool','mappingRevision','origin'].some(x=>prev[x]!==fresh[x])||
         fresh.actual<prev.actual || (fresh.actual!==prev.actual && at===prior);
     }
+    let refreshHint;
     function paint131(){
       if(!signal131){notice.hidden=true;notice.textContent='';}
       autoBox.replaceChildren();
@@ -4259,11 +4300,13 @@
           signal131.conflict=true;
           signal131.assigned=names.join(', ');
           suggested131={modelId:s.modelId,dieId:s.dieId};
-          v.modelId=v.dieId=null;status131='';draw();return;
+          status131='';
+          if(guided){paint131();refreshHint?.();return;}
+          v.modelId=v.dieId=null;draw();return;
         }
         if((!v.modelId || (isGdc && v.modelId===s.modelId && !v.dieId && s.dieId)) && (!isGdc||s.cell===v.castingCell))fill131(s.modelId,s.dieId);
         if(s.modelId!==v.modelId || (isGdc&&s.dieId!==v.dieId))suggested131={modelId:s.modelId,dieId:s.dieId};
-        draw();
+        if(guided){paint131();refreshHint?.();}else draw();
       }catch{if(current()){status131='No reliable dashboard reading. Check the entry manually.';paint131();}}
       finally{
         if(pending131===rev)pending131=null;
@@ -5257,7 +5300,7 @@
         return !!v[name] && choices(name).some(r=>!r.disabled && r.value===String(v[name]) &&
           (r.tagName==='SELECT'||r.checked));
       };
-      let current,month,query='',page=0;
+      let displayed,current,month,query='',page=0;
       function move(name){
         if(!live()||busy)return;
         page=0;query='';month=null;current=name;paint();
@@ -5339,17 +5382,31 @@
       function matrix(name){
         const grid=el('div',{class:'grid137'}), pages=el('div',{class:'row quick'});
         const nodes=input(name)?.tagName==='SELECT'?[...input(name).options].filter(o=>o.value):choices(name);
-        const label=n=>n.closest('label')?.textContent.trim()||n.textContent.trim()||n.value;
-        if(suggested131&&!signal131?.conflict&&(name==='modelId'||(name==='dieId'&&v.modelId===suggested131.modelId))){
-          const hint=nodes.find(n=>n.value===String(suggested131[name])&&!n.disabled);
-          if(hint)body.append(el('p',{class:'note'},raw(tr('Suggested selection. Check the actual wheel before saving.')+' '+label(hint))));
-        }
+        const label=n=>{
+          const span=n.closest('label')?.querySelector('span');
+          return span?[...span.childNodes].map(c=>c.textContent.trim()).filter(Boolean).join(' '):n.textContent.trim()||n.value;
+        };
         if(name==='machineId'&&assist)body.append(scan131(cellMachines(),node=>select(name,node)));
-        if(name==='modelId'){
-          for(const id of new Set([v.modelId,!signal131?.conflict&&suggested131?.modelId])){
-            const pin=id&&nodes.find(n=>!n.disabled&&n.value===String(id));
-            if(pin)body.append(tool((id===v.modelId?'✓ ':'→ ')+label(pin),()=>select(name,pin)));
-          }
+        if(name==='modelId'&&v.modelId){
+          const pin=nodes.find(n=>!n.disabled&&n.value===String(v.modelId));
+          if(pin)body.append(tool('✓ '+label(pin),()=>select(name,pin)));
+        }
+        if(assist&&(name==='modelId'||name==='dieId')){
+          // Reserve the same slot even while the source is silent. Only this
+          // non-selecting hint changes when a delayed reply reaches this step.
+          const slot=el('div',{class:'suggest140','aria-live':'polite'});
+          body.append(slot);
+          refreshHint=()=>{
+            const id=!signal131?.conflict && (name==='modelId'||v.modelId===suggested131?.modelId)&&suggested131?.[name];
+            const hint=id&&nodes.find(n=>n.value===String(id)&&!n.disabled);
+            slot.replaceChildren();
+            if(hint){
+              slot.append(el('span',{},raw(tr('Suggested selection. Check the actual wheel before saving.'))));
+              if(name==='modelId'&&id!==v.modelId)slot.append(tool('→ '+label(hint),()=>select(name,hint)));
+              else slot.append(el('strong',{},raw(label(hint))));
+            }
+          };
+          refreshHint();
         }
         const size=window.innerWidth<540?8:['modelId','dieId'].includes(name)?Math.max(nodes.length,1):16;
         const list=()=>{
@@ -5397,12 +5454,13 @@
         }
         nav.append(summary);
         heading.textContent=T('Step {0} of {1}',pos+1,list.length)+' · '+tr(names[current]);
-        body.replaceChildren();
+        refreshHint=null;body.replaceChildren();
         for(const child of fields.children)child.hidden=!(child===autoBox || child.id==='formAllocationMissing' ||
           child.id==='formNoMachines'||(last&&(child.id==='oneWheel'||child.querySelector('[name=remarks],[name=holdTag],[name=operations],[name=quantity]'))));
         menu.hidden=!last;
         if(current==='castingDate')dateStep();
         else if(!last)matrix(current);
+        if(displayed!==current){displayed=current;newStep(form);}
       }
       guidedRefresh=paint;
       form.addEventListener('submit',e=>{

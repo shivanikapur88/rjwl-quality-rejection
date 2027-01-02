@@ -25,6 +25,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
  const {choose}=require('../practice/steps138.cjs');
  await choose(p,'machineId',seed.machines['SYN-M1']);
  await choose(p,'category','MR');await choose(p,'defect');await choose(p,'modelId');
+ await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
  await p.locator('.steps137[data-step=dieId] > div:last-child > button').last().click();
  await p.fill('#holdTag',tag);
  await p.selectOption('#holdModel',{index:1});
@@ -74,6 +75,17 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
      await p.waitForSelector('.shiftWork');
    }
  }
+ // Keep another tablet on the live confirmation while the first books.
+ const peer=await b.newPage({timezoneId:'Asia/Kolkata',viewport:{width:800,height:1280}});
+ peer.setDefaultTimeout(8000);
+ await peer.goto(base+'/register/');
+ await peer.fill('#user','op.mc');await peer.fill('#pass',PW);
+ await peer.click('#loginForm button[type=submit]');
+ await peer.locator('.shiftWork').waitFor();
+ await peer.getByRole('button',{name:'Alerts',exact:true}).first().click();
+ await peer.locator('.issueRow').filter({hasText:tag}).getByRole('button',{name:'Prepare HOLD details'}).click();
+ await peer.locator('#dlgOk').waitFor();
+ if(hi)await peer.context().setOffline(true);
  await prepare();await p.click('#dlgOk');
  assert.equal(await p.inputValue('form [name=holdTag]'),tag);
  assert.equal(Number(await p.inputValue('[name=machineId]:checked')),seed.machines['SYN-M1']);
@@ -98,6 +110,11 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
  const held=p.locator('.issueRow').filter({hasText:tag});
  await held.getByText(hi?'बुकिंग मंज़ूरी के इंतज़ार में है।':'Booking awaiting approval.').waitFor();
  assert.equal(await held.getByRole('button',{name:hi?'होल्ड का विवरण तैयार करें':'Prepare HOLD details'}).count(),0);
+ if(hi)await peer.context().setOffline(false);
+ await peer.click('#dlgOk');
+ await peer.locator('#toast').filter({hasText:/HOLD details changed/}).waitFor();
+ assert.equal(await peer.locator('form [name=holdTag]').count(),0);
+ await peer.close();
  const twice=await p.request.post(base+'/api/register/submissions',{headers,data:{...entry,submissionId:require('node:crypto').randomUUID()}});
  assert.equal(twice.status(),409);
  assert.match((await twice.json()).code,/hold/);

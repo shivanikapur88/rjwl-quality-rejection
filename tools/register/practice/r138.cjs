@@ -19,6 +19,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const state=()=>p.evaluate(()=>[document.querySelector('.steps137')?.dataset.step,document.querySelector('.steps137')?.innerText,document.querySelector('[name=castingDate]')?.value].join('|'));
   let previous;
   async function twice(control){
+   await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
    await control.scrollIntoViewIfNeeded();
    const box=await control.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
    const key=await step();
@@ -48,8 +49,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
    await twice(key==='category'?options.filter({hasText:/Casting defect$|Machining defect/}).first():options.first());
   }
   assert.equal(await step(),'review');
+  await p.waitForFunction(()=>!document.querySelector('[data-settling]'));
   const before=await p.locator('.trail137').innerText();
   await p.locator('.trail137 button').filter({hasText:/^Defect|^Cause/}).first().click();
+  await p.waitForFunction(()=>!document.querySelector('[data-settling]'));
   await p.locator('.grid137 button[aria-pressed=true]').first().click();
   assert.equal(await step(),'review');assert.equal(await p.locator('.trail137').innerText(),before);
   assert.equal(await p.evaluate(async()=>(await(await fetch('/api/register/submissions')).json()).length),0);

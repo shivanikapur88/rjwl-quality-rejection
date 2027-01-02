@@ -6,6 +6,7 @@ const lastPoint=new WeakMap();
 function remember(p,x,y){lastPoint.set(p,{x,y,time:Date.now()});}
 async function separate(button){
  const p=button.page(),prev=lastPoint.get(p);
+ await p.waitForFunction(()=>!document.querySelector("[data-settling]"));
  await button.scrollIntoViewIfNeeded();
  const box=await button.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
  if(prev&&Math.hypot(prev.x-x,prev.y-y)<=26){

@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 module.exports=async function previousForm(page) {
  await page.locator('.guided137').waitFor();
+ await page.waitForFunction(()=>!document.querySelector('[data-settling]'));
  const keys=await page.evaluate(()=>Object.keys(localStorage));
  const resume=page.getByRole('button',{name:/^(Resume draft|ड्राफ़्ट खोलें)$/i});
  await page.getByRole('button',{name:/^(Keep draft|ड्राफ़्ट रखें)$/i}).click();

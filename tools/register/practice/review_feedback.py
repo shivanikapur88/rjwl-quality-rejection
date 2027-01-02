@@ -37,9 +37,9 @@ def table(name,title,note,headers,widths,rows,write=(),h=49):
  s.page_setup.fitToWidth=1
  s.page_setup.fitToHeight=0
  s.print_title_rows='1:4'
- s.oddFooter.left.text='R139   /   PRIVATE REVIEW'
+ s.oddFooter.left.text='R140   /   PRIVATE REVIEW'
  s.oddFooter.right.text='&P   /   &N'
- for i,line in enumerate([[title],[note],['R139     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
+ for i,line in enumerate([[title],[note],['R140     /     INTERNAL REVIEW ONLY      •      Return feedback through the approved channel.'],headers]+rows,1):
   if i<4:s.merge_cells(start_row=i,end_row=i,start_column=1,end_column=len(headers))
   s.row_dimensions[i].height=[0,35,36,25,30][i] if i<5 else h
   for j,v in enumerate(line,1):
@@ -87,7 +87,7 @@ table('Confirmed','02   /   Rules in this review','These are the current instruc
  ['Comparison','Use the start of the production day as the Plant Head baseline.','Review the approval movements example.',''],
  ['Coverage',f'{casting} casting and {machining} machining numbers, {models} models and {len(pairs)} model–cavity pairs.',f'{len({(c[0],c[1]) for c in choices if c[4]=="Rework"})} operations and {sum(c[4]=="Rework" for c in choices)} causes. The PO, PT and FI machines are examples.','']],[4],51)
 toc=fitz.open(out/'02-Screens.pdf').get_toc()
-assert len(toc)==33
+assert len(toc)==48
 s=table('Screen feedback','03   /   Screen review','Use the bookmark number in 02-Screens.pdf. Choose a result and explain any requested change.',['Page','Screen','Review result','Comment'],[12,52,23,65],[[i,t[1][2:].strip(),'',''] for i,t in enumerate(toc,1)],[3,4],43)
 dv=DataValidation(type='list',formula1='"OK,Change,Question,Not tested"',allow_blank=True)
 s.add_data_validation(dv);dv.add('C5:C37')

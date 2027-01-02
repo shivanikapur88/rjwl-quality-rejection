@@ -339,13 +339,14 @@ def publish(doc, folder, now):
                         key=source_key(m)
                         if key:
                             invalid.add(key)
-                            m=dict(source=key[0],code=key[1])
+                            m=dict(source=key[0],code=key[1],status=m.get('status'),
+                                   day=m.get('day'),shift=m.get('shift'))
                         else:
                             m=None
                     machines.append(m)
                 fingerprint=hashlib.sha256(json.dumps(doc,sort_keys=True).encode()).hexdigest()
                 doc=dict(envelope,machines=machines)
-                body=canonical(['invalid reading',fingerprint])
+                body=canonical(dict(received=doc['received'],invalidReading=fingerprint))
         except (ValueError,KeyError,TypeError,OSError):
             invalidate(folder)
             raise
@@ -375,7 +376,14 @@ def publish(doc, folder, now):
                     b['register']=a['register']
         else:
             if previous:
-                check(timestamp(doc['received'])>=timestamp(json.loads(previous[1])['received']),'Export clock reversed')
+                # R139 stored only a fingerprint for invalid numbers. That marker
+                # has no recoverable clock. Use the last timestamp still on file.
+                for stored, in db.execute('SELECT body FROM revisions ORDER BY seq DESC'):
+                    prior_doc=json.loads(stored)
+                    if isinstance(prior_doc,list) and prior_doc[:1]==['invalid reading']:
+                        continue
+                    check(timestamp(doc['received'])>=timestamp(prior_doc['received']),'Export clock reversed')
+                    break
             for item in output:
                 key=(item['machineId'],doc['day'],doc['shift'])
                 prior=db.execute('SELECT approved,reset FROM protected WHERE machine=? AND day=? AND shift=?',key).fetchone() or (None,0)
@@ -386,14 +394,15 @@ def publish(doc, folder, now):
                 # is still evidence of a reset. Keep the block across restarts.
                 paused=db.execute('SELECT peak FROM paused WHERE machine=? AND day=? AND shift=?',key).fetchone()
                 peak=max(old[1] if old else 0,paused[0] if paused else 0)
-                totals=[m['shiftTotal'] for m in records if m.get('status')!='online'
-                        and (m.get('day'),m.get('shift'))==key[1:]
-                        and type(m.get('shiftTotal')) is int and 0<=m['shiftTotal']<=99999]
+                paused_values=[m.get('shiftTotal') for m in records if m.get('status')!='online'
+                               and (m.get('day'),m.get('shift'))==key[1:]]
+                totals=[n for n in paused_values if type(n) is int and 0<=n<=99999]
+                unknown=len(totals)!=len(paused_values)
                 drop=any(n<peak for n in totals) or bool(paused and 'observation' in item
                                                         and item['actual']<paused[0])
                 if totals:
                     db.execute('INSERT OR REPLACE INTO paused VALUES(?,?,?,?)',key+(max(peak,max(totals)),))
-                reset=int(bool(prior[1] or anomaly or drop))
+                reset=int(bool(prior[1] or anomaly or drop or unknown))
                 db.execute('INSERT OR REPLACE INTO protected VALUES(?,?,?,?,?)',key+(item.get('register',prior[0]),reset))
                 if reset or (prior[0] is not None and 'register' not in item):
                     if prior[0] is not None:

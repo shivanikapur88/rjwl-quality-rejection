@@ -37,6 +37,10 @@ async function audit(p, tag) {
   for (const hi of [false, true]) for (const [size, width, height, scale] of SIZES) {
     const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: scale, timezoneId: 'Asia/Kolkata', reducedMotion: hi ? 'reduce' : 'no-preference' });
     const p = await ctx.newPage(); p.setDefaultTimeout(20000); const tag = `${hi ? 'hi' : 'en'} ${size}`;
+    if(process.env.R140_SLOW==='1'){
+      const cpu=await ctx.newCDPSession(p);
+      await cpu.send('Emulation.setCPUThrottlingRate',{rate:6});
+    }
     p.on('pageerror', e => bad.push(`${tag}: page error ${e.message}`)); p.on('dialog', d => d.accept());
     await p.route('**/*', r => r.request().url() === url ? r.fulfill({ path: kit, contentType: 'text/html' }) : r.abort());
     await p.goto(url); await p.waitForSelector('#app form');
